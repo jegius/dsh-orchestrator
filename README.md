@@ -1,5 +1,7 @@
 # DSH Orchestrator
 
+[![CI](https://github.com/jegius/dsh-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/jegius/dsh-orchestrator/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/jegius/dsh-orchestrator)](https://github.com/jegius/dsh-orchestrator/releases) [![License](https://img.shields.io/github/license/jegius/dsh-orchestrator)](LICENSE)
+
 > Плагин-оркестратор для DeepSeek Harness: динамические пайплайны, эксперты-субагенты, обязательный независимый ревьюер, Jev-роутинг, библиотека скилов и живая canvas-доска.
 
 **Статус: M0 — scaffold + проверенный demo/live-контур; JEV-9B Core ML и fallback моделей проверены live.** Плагин установлен в текущий `desktop`-профиль DSH и подхвачен HMR. Live-режим проверен реальными субагентами: Jev-маршрутизация `quick_answer` (`source=jev`, `mode=decide`, `http://100.69.142.107:8011/decide`, уверенность 0.97; эксперт `qwen-tailscale`, ревьюер — `deepseek-account/deepseek-flash`) с реальной доработкой после blocker-находки, и `review_only` с fallback для task/reviewer. Smart-роли настроены на **DeepSeek V4.1 Flash (Alfagen)** как primary, но корпоративный VPN сейчас не подключён (DNS `10.171.84.19` не отвечает), поэтому live использует документированный fallback `deepseek-account/deepseek-flash` (видно в событиях `task.model_fallback`/`run.model_fallback` и evidence). Live coding/fullstack/bugfix и primary Alfagen **не проверялись** (см. [ограничения](#ограничения-и-что-дальше)).
@@ -47,6 +49,7 @@
 ## Публикация, установка и релизы
 
 - **Публичный репозиторий:** [github.com/jegius/dsh-orchestrator](https://github.com/jegius/dsh-orchestrator) (GitHub; GitVerse-зеркало/публикация — см. «GitVerse» ниже).
+- **Релиз v0.1.0:** [github.com/jegius/dsh-orchestrator/releases/tag/v0.1.0](https://github.com/jegius/dsh-orchestrator/releases/tag/v0.1.0) — ассеты `dsh-orchestrator-0.1.0.tgz` (проверен SHA-256), `SHA256SUMS`, `install-release.sh`; CI и Release workflows зелёные.
 - **Установка из релиза:** скачайте `dsh-orchestrator-<version>.tgz` (и `SHA256SUMS`) из раздела Releases и запустите `bash scripts/install-release.sh ./dsh-orchestrator-<version>.tgz` — скрипт проверит checksum, распакует плагин и установит его в DSH-профиль (см. [docs/INSTALL.md](docs/INSTALL.md)). Установка из исходников: `bash scripts/install-desktop.sh`.
 - **CI/CD:** `.github/workflows/ci.yml` + `release.yml` и `.gitverse/workflows/ci.yml` + `release.yml`: на push/PR — `pnpm verify` + сборка артефакта; на тег `v*` — проверка версии, `pnpm verify:release`, публикация `dist/dsh-orchestrator-<version>.tgz` + `SHA256SUMS` как workflow-артефакта и ассета релиза.
 - **GitVerse:** публикация в GitVerse требует валидного токена и владельца репозитория (см. [docs/INSTALL.md](docs/INSTALL.md)); API-совместимые workflow уже лежат в `.gitverse/workflows/`, а `ORCHESTRATOR_REPO_PROVIDER=gitverse` включает PR-адаптер GitVerse (`https://api.gitverse.ru`). В этой сессии GitVerse-токен в `~/.config/cv-gitverse/env` оказался placeholder'ом, поэтому фактически опубликован GitHub-репозиторий; для GitVerse достаточно создать публичный репозиторий и выполнить `git push` + `git push --tags`.
