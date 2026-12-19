@@ -24,6 +24,7 @@ import type {
 } from '../core/types.ts'
 import { DEFAULT_SETTINGS, mergeSettings, type SettingsMergePatch } from '../core/settings.ts'
 import { BUILTIN_ROLES, mergeRoleConfig } from '../core/roles.ts'
+import { repairRunArtifact } from '../core/run-artifact.ts'
 import { loadBuiltinSkills, skillFromMarkdown, skillHash, slugifySkillId } from './skills.ts'
 import { atomicWrite, readJsonFile } from './store-fs.ts'
 export { defaultStateDir, resolveStateDir } from './store-fs.ts'
@@ -39,7 +40,6 @@ export interface StoreOptions {
   now?: () => Date
   warn?: (message: string) => void
 }
-
 export interface StoreSnapshot {
   settings: OrchestratorSettings
   roles: RoleConfig[]
@@ -47,10 +47,8 @@ export interface StoreSnapshot {
   runs: Run[]
   activeRunId?: RunId
 }
-
 const MAX_RUNS = 24
 const MAX_EVENT_FILE_BYTES = 4 * 1024 * 1024
-
 export class StateStore {
   readonly rootDir: string
   readonly packageRoot: string
@@ -141,7 +139,10 @@ export class StateStore {
       loaded.push(run)
     }
     loaded.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
-    for (const run of loaded.slice(0, MAX_RUNS)) this.runs.set(run.id, run)
+    const kept = loaded.slice(0, MAX_RUNS)
+    const repaired = kept.filter(run => repairRunArtifact(run))
+    for (const run of kept) this.runs.set(run.id, run)
+    await Promise.all(repaired.map(run => atomicWrite(join(this.runsDir, run.id, 'run.json'), JSON.stringify(run, null, 2))))
   }
 
   getSettings(): OrchestratorSettings {
@@ -395,7 +396,6 @@ export class StateStore {
     }
   }
 }
-
 /** Helper to build a deterministic sample skill id for tests. */
 export function testSkillId(name: string): string {
   return createHash('sha1').update(name).digest('hex').slice(0, 8)

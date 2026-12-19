@@ -1,7 +1,7 @@
 /** Final run artifact must keep full task content (regression for two-heading quick_answer artifacts). */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildRunArtifact, type Artifact, type Run, type Task } from '../src/core/index.ts'
+import { buildRunArtifact, repairRunArtifact, type Artifact, type Run, type Task } from '../src/core/index.ts'
 
 function task(key: string, artifact: Artifact | undefined, title = key): Task {
   return {
@@ -79,4 +79,22 @@ await test('buildRunArtifact: runs without artifacts, demo flag and content-less
   const demo = buildRunArtifact(run([task('answer', { summary: 'Only a summary' })], true), 'Demo done')
   assert.equal(demo.content, 'Only a summary', 'missing content falls back to the summary instead of vanishing')
   assert.equal(demo.demo, true)
+})
+
+await test('repairRunArtifact: heading-only legacy final artifact is rebuilt from full task content; healthy/other runs untouched', () => {
+  const answer = task('answer', { summary: '# Замыкания в JavaScript — простым языком', content: ARTICLE })
+  const legacy = run([answer])
+  legacy.artifact = { summary: 'All tasks passed review. Playbook quick_answer does not require a separate final gate. (1/1 tasks done)', content: '# Answer the request\n# Замыкания в JavaScript — простым языком' }
+  assert.equal(repairRunArtifact(legacy), true)
+  assert.equal(legacy.artifact.content, ARTICLE, 'stored run artifact recovers the full article')
+  assert.equal(legacy.artifact.summary, '# Замыкания в JavaScript — простым языком')
+  assert.equal(repairRunArtifact(legacy), false, 'second repair is a no-op')
+  const healthy = buildRunArtifact(run([answer]), REVIEW_SUMMARY)
+  const healthyRun = run([answer])
+  healthyRun.artifact = healthy
+  assert.equal(repairRunArtifact(healthyRun), false)
+  const running = run([answer])
+  running.status = 'running'
+  running.artifact = { summary: 'partial', content: 'x' }
+  assert.equal(repairRunArtifact(running), false, 'non-completed runs are never rewritten')
 })

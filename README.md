@@ -77,7 +77,7 @@ pnpm build          # tsc -p tsconfig.build.json (host/core) + esbuild browser b
 pnpm typecheck      # root (IDE/all) + build (host) + client
 pnpm lint           # строгий ESLint + burn-down baseline (новые находки = fail)
 pnpm arch           # 300 строк/слои/запрет подавлений
-pnpm test           # 119 тестов: core (27) + host (9) + scout (2) + rules (5) + skill-review (5) + skill-review-host (4) + role-design (7) + role-design-host (5) + role-design-store (2) + lead-model (4) + tool-pr (7) + tool-pr-host (4) + session-integration (4) + chat-artifact-state (2) + model-usage (3) + loop-guard (4) + child-observer (3) + subagent-child (4) + live-parent (2) + nested-orchestrator-run-repro (4) + model-refresh (3) + chat-sessions (4) + run-artifact (3) + run-delete (2)
+pnpm test           # 120 тестов: core (27) + host (9) + scout (2) + rules (5) + skill-review (5) + skill-review-host (4) + role-design (7) + role-design-host (5) + role-design-store (2) + lead-model (4) + tool-pr (7) + tool-pr-host (4) + session-integration (4) + chat-artifact-state (2) + model-usage (3) + loop-guard (4) + child-observer (3) + subagent-child (4) + live-parent (2) + nested-orchestrator-run-repro (4) + model-refresh (3) + chat-sessions (4) + run-artifact (3) + run-delete (2) + run-artifact repair
 pnpm bench          # микробенч горячих путей core
 pnpm verify         # build + typecheck + lint + arch + test + verify.mjs
 node scripts/verify.mjs   # 10 проверок артефактов/манифеста/бандла

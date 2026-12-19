@@ -37,3 +37,19 @@ export function buildRunArtifact(run: Run, finalSummary: string): Artifact {
     ...(run.demo ? { demo: true } : {}),
   }
 }
+
+/**
+ * Repair legacy completed runs whose final artifact was built from summary
+ * headings only (pre-fix bug): rebuild from full task content when that yields
+ * more text. Returns true when the run artifact was replaced.
+ */
+export function repairRunArtifact(run: Run): boolean {
+  if (run.status !== 'completed' || run.artifact === undefined) return false
+  const hasContent = run.tasks.some(task => (task.artifact?.content ?? '').trim() !== '')
+  if (!hasContent) return false
+  const finalSummary = run.artifact.summary.replace(/ \(\d+\/\d+ tasks done\)$/, '')
+  const rebuilt = buildRunArtifact(run, finalSummary)
+  if ((rebuilt.content?.length ?? 0) <= (run.artifact.content?.length ?? 0)) return false
+  run.artifact = rebuilt
+  return true
+}

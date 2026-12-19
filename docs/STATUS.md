@@ -31,7 +31,7 @@
 ## 2. Что проверено и чем
 
 - **Артефакт/удаление:** `run-artifact` (3): полный контент вместо заголовков; `run-delete` (2) + preview E2E: cancel/delete запусков; скриншот `dsh-run-delete.png`.
-- **Автотесты:** 119/119 (`pnpm test`), 0 новых lint/arch, `pnpm verify` PASS, бандл ~715 KB (бюджет 750 KB).
+- **Автотесты:** 120/120 (`pnpm test`), 0 новых lint/arch, `pnpm verify` PASS, бандл ~715 KB (бюджет 750 KB).
 - **Модели/сессии/loop guard:** `test/model-refresh` (3), `test/chat-sessions` (4); preview E2E сессий чата (new → empty, select → restored); loop guard 120/240/120; run-3a resumed: `reproduce` прошёл ревью (deepseek, pass), `root-cause` ревью упало на старом 180-секундном лимите (теперь таймауты читаются из текущих Settings).
 - **Preview E2E:** чат/артефакт (disabled → generating → ready → viewer), токены/активность (live → done), доска/команда/скилы/настройки.
 - **Реальный DSH:** demo-run `run-b5491ed0`; live quick_answer/review_only; реплей реальных событий сессии (1174 usage events, суммы совпали); live quick_answer `6b33434e` (автор qwen → ревьюер fallback deepseek → revise; прерван HMR).
