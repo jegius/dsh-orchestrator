@@ -9,8 +9,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Run, RunStatus, TaskStatus } from '../core/types.ts'
+import type { CreateRunRequest as CreateRunInput } from '../core/protocol.ts'
 import type { OrchestratorService } from './service.ts'
 import { loadCommunityTools } from './community-tools.ts'
+import { registerOrchestratorSessionPrompt } from './session-prompt.ts'
 
 const RUN_STATUSES: RunStatus[] = ['planning', 'running', 'needs_human', 'completed', 'failed', 'cancelled']
 const TASK_STATUSES: TaskStatus[] = ['backlog', 'ready', 'in_progress', 'in_review', 'changes_requested', 'blocked', 'done', 'failed', 'cancelled']
@@ -30,14 +32,54 @@ function summaryText(run: Run): string {
   return clip(artifact, 1800) + ' [' + done + '/' + run.tasks.length + ' tasks done, ' + reviewCount(run) + ' review rounds]'
 }
 
+export interface OrchestratorRunToolArgs {
+  request: string
+  playbookId?: string
+  mode?: 'live' | 'demo'
+  cwd?: string
+  leadProvider?: string
+  leadModel?: string
+}
+
+function trimmed(value: string | undefined): string | undefined {
+  const text = value?.trim()
+  return text === undefined || text === '' ? undefined : text
+}
+
+function leadOverride(args: OrchestratorRunToolArgs): { provider: string; model: string } | undefined {
+  const provider = args.leadProvider?.trim()
+  const model = args.leadModel?.trim()
+  if ((provider === undefined) !== (model === undefined)) throw new Error('leadProvider and leadModel must be provided together (or both omitted).')
+  if (provider === undefined || model === undefined) return undefined
+  if (provider === '' || model === '') throw new Error('leadProvider and leadModel must be non-empty when provided.')
+  return { provider, model }
+}
+
+/** Pure mapping from model-facing tool args to createRun input (unit-testable). */
+export function buildOrchestratorRunInput(args: OrchestratorRunToolArgs): CreateRunInput {
+  const lead = leadOverride(args)
+  const playbookId = trimmed(args.playbookId)
+  const cwd = trimmed(args.cwd)
+  return {
+    request: args.request,
+    ...(playbookId !== undefined ? { playbookId } : {}),
+    ...(args.mode !== undefined ? { mode: args.mode } : {}),
+    ...(cwd !== undefined ? { cwd } : {}),
+    ...(lead !== undefined ? { overrides: { leadModel: lead } } : {}),
+  }
+}
+
 export function registerOrchestratorTools(ctx: Context, service: OrchestratorService): void {
   ctx.tools.register(defineTool({
     name: 'orchestrator_run',
-    description: 'Run a self-validating multi-agent pipeline for a request. The orchestrator routes to a playbook (quick_answer, research, design, bugfix, coding, fullstack, review_only), creates a task DAG, assigns expert roles, and forces every artifact through an independent reviewer gate before delivery. Blocks until the run completes or needs human attention. Use it for substantial multi-step work; use plain subagents for one trivial lookup. Returns the run id, status, summary and review count. Live mode requires a calling agent and uses DSH subagents; demo mode is a deterministic simulation for UI/UX checks.',
+    description: 'Run the DSH Orchestrator: a self-validating multi-agent pipeline with a teamlead, expert DSH subagents, an independent reviewer gate on every task and a final gate. Prefer it in an ordinary DSH session for substantial multi-step work (coding, fullstack, design, bugfix, research, reviews) instead of doing every step inline; use plain tools for trivial lookups or small edits. Playbooks: auto (Jev/heuristic) or explicit quick_answer, research, design, bugfix, coding, fullstack, review_only, skill_review, role_design, tool_pr (tool_pr opens a human-gated PR and never merges). Blocks until the run completes or needs human attention and returns the run id, status, summary, tasks and review count. Live mode requires a calling agent and uses DSH subagents; demo is deterministic. leadProvider+leadModel pin the teamlead model for this run (e.g. a local qwen-tailscale/qwen-station model); cwd defaults to the current session workspace.',
     parameters: {
       request: { type: 'string', required: true, description: 'The user request in full. Include relevant constraints, acceptance criteria and repository context the experts need.' },
-      playbookId: { type: 'string', description: 'Optional explicit playbook override: quick_answer, research, design, bugfix, coding, fullstack or review_only. Omit to let Jev/heuristics route.' },
+      playbookId: { type: 'string', description: 'Optional explicit playbook: quick_answer, research, design, bugfix, coding, fullstack, review_only, skill_review, role_design, tool_pr. Omit to let Jev/heuristics route.' },
       mode: { type: 'string', enum: ['live', 'demo'], description: 'live (default): real DSH subagents and models. demo: deterministic simulation without models.' },
+      cwd: { type: 'string', description: 'Optional working directory for the run; defaults to the current session workspace.' },
+      leadProvider: { type: 'string', description: 'Optional teamlead model provider for this run only (DSH catalogue, e.g. qwen-tailscale for a local model). Requires leadModel.' },
+      leadModel: { type: 'string', description: 'Optional teamlead model id for this run only (e.g. Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw). Requires leadProvider.' },
     },
     output: {
       schema: {
@@ -65,11 +107,9 @@ export function registerOrchestratorTools(ctx: Context, service: OrchestratorSer
       if (mode === 'live' && !exec.agent) {
         throw new Error('orchestrator_run live mode requires a calling agent; use mode "demo" without one.')
       }
-      const created = await service.createRun({
-        request: args.request,
-        mode,
-        ...(args.playbookId ? { playbookId: args.playbookId } : {}),
-      }, { ...(mode === 'live' && exec.agent ? { parent: exec.agent } : {}) })
+      const input = buildOrchestratorRunInput({ ...args, mode })
+      const parent = mode === 'live' ? exec.agent : undefined
+      const created = await service.createRun(input, parent !== undefined ? { parent } : {})
       const run = await service.waitForRun(created.run.id, exec.signal)
       const doneCount = run.tasks.filter(task => task.status === 'done').length
       return {
@@ -174,6 +214,11 @@ export function registerOrchestratorTools(ctx: Context, service: OrchestratorSer
       return { runId: result.run.id, status: result.run.status }
     },
   }))
+  // Make ordinary DSH sessions aware of the orchestrator tools/policy (disposed on unload/HMR).
+  ctx.effect(() => {
+    const dispose = registerOrchestratorSessionPrompt(ctx)
+    return () => { dispose?.() }
+  })
   // Human-merged community tools (added via tool PRs) load dynamically after the built-ins.
   void loadCommunityTools(ctx, service)
 

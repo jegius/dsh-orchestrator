@@ -244,3 +244,13 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - **Publish/release:** public repo github.com/jegius/dsh-orchestrator; GitHub Actions CI + Release **success**, release **v0.1.0** published with tgz/SHA256SUMS/install-release.sh (download + checksum verified); package-release + install-release + docs/INSTALL; GitHub/GitVerse ci/release workflows; artifact tgz + SHA256SUMS on tag. GitVerse publication blocked: `~/.config/cv-gitverse/env` contains placeholder user/token, API 401; no GitVerse repo created. GitHub is the actual public mirror; GitVerse-ready workflows/adapters are in place.
 - **Checks:** 81/81 tests; lint 701 baseline/0 new; arch 27 baseline/0 new; verify PASS; bundle grew (LeadModelPicker) — PERFORMANCE budget updated; new files ≤300/0 lint.
 - **Open:** GitVerse token/owner to publish mirror; live `tool_pr`/role_design/skill_review completion in temp; local OpenAI-compatible runner (currently local = DSH catalog provider); merge PR #1 only by human after CI review; no UI merge button by design.
+
+---
+
+## Lead addendum 10 (2026-12-20 00:20 MSK): integration into ordinary DSH sessions (like this one)
+
+- **Tools already in standard sessions:** `orchestrator_run/status/cancel` are host tools visible in the current standard DSH session (`orchestrator_status` verified); orchestrator_run extended with `cwd`, `leadProvider`/`leadModel`, explicit playbooks incl. skill_review/role_design/tool_pr, updated description.
+- **Prompt policy:** global `orchestrator:session-policy` section (order 2850) via optional `ctx.get('systemPrompt')` + `ctx.effect`; tells any session to delegate substantial work to orchestrator_run, how to pass local lead model/cwd, human gate, status/cancel, no nested runs from subagents; 4 TDD tests.
+- **Preset:** `preset-orchestrator` (id `orchestrator` / «Orchestrator Teamlead») in bundle patch: persona + agent-instructions/time/tool-fs/fs-search/bash/pwsh/jobs/ask-user/todo/compaction; verified in temp web UI: menu lists Standard/PTC/Minimal/Creator/Orchestrator Teamlead and selecting it works; boot clean; screenshot docs/assets/dsh-session-preset.png.
+- **Not verified:** live orchestrator_run from an ordinary session in temp (models unavailable); preset visibility in the running Desktop profile requires DSH restart/reload after bundle patch change; nested run prevention is prompt-only.
+- **Checks:** 85/85 tests; lint 701 baseline/0 new; arch 27 baseline/0 new; new files ≤300; bundle/size within budget.
