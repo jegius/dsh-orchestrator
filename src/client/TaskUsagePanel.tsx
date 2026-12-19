@@ -44,6 +44,19 @@ function Cell({ label, value, sub, cellKey }: { label: string; value: string; su
   )
 }
 
+function CacheCell({ usage, lang, copy }: { usage: ModelUsage; lang: Lang; copy: ReturnType<typeof taskUsageCopy> }): ReactElement | null {
+  if (usage.cacheReadTokens === undefined && usage.cacheWriteTokens === undefined) return null
+  const read = usage.cacheReadTokens ?? 0
+  const write = usage.cacheWriteTokens ?? 0
+  return (
+    <Cell
+      label={copy.cache}
+      value={numberText(read + write, lang)}
+      sub={copy.cacheRead + ' ' + numberText(read, lang) + (write > 0 ? ' · ' + copy.cacheWrite + ' ' + numberText(write, lang) : '')}
+    />
+  )
+}
+
 function UsageCells({ usage, lang, copy }: { usage: ModelUsage; lang: Lang; copy: ReturnType<typeof taskUsageCopy> }): ReactElement {
   const reasoning = usage.reasoningTokens
   const partial = reasoning !== undefined && usage.reasoningRequests !== undefined && usage.reasoningRequests < usage.requests
@@ -59,7 +72,8 @@ function UsageCells({ usage, lang, copy }: { usage: ModelUsage; lang: Lang; copy
         value={reasoning === undefined ? copy.none : numberText(reasoning, lang)}
         {...(reasoning === undefined ? { sub: copy.reasoningMissing } : partial !== undefined ? { sub: partial } : {})}
       />
-      <Cell label={copy.total} value={numberText(usage.totalTokens, lang)} cellKey="total" />
+      <CacheCell usage={usage} lang={lang} copy={copy} />
+      <Cell label={copy.total} value={numberText(usage.totalTokens, lang)} sub={copy.totalHint} cellKey="total" />
       <Cell label={copy.requests} value={numberText(usage.requests, lang)} />
       <Cell label={copy.steps} value={numberText(usage.steps, lang)} sub={'/ ' + String(DEFAULT_LOOP_LIMITS.maxSteps)} />
       <Cell label={copy.toolCalls} value={numberText(usage.toolCalls, lang)} sub={'/ ' + String(DEFAULT_LOOP_LIMITS.maxToolCalls)} />

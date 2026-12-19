@@ -71,8 +71,8 @@ await test('observer: triggers onLoop once on repeated identical tool calls and 
 
 await test('observer: loop guard catches step exhaustion too (no tool calls)', () => {
   const { observer, loops, emit } = harness()
-  for (let index = 0; index < 41; index += 1) emit({ type: 'step/start' })
+  for (let index = 0; index <= 80; index += 1) emit({ type: 'step/start' })
   assert.equal(loops.length, 1)
-  assert.match(loops[0] ?? '', /exceeded 40 steps/)
+  assert.match(loops[0] ?? '', /exceeded 80 steps/)
   observer.dispose()
 })

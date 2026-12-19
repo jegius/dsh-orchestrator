@@ -12,6 +12,10 @@ export interface TaskUsageCopy {
   reasoningMissing: string
   reasoningPartial: string
   total: string
+  totalHint: string
+  cache: string
+  cacheRead: string
+  cacheWrite: string
   requests: string
   steps: string
   toolCalls: string
@@ -34,6 +38,10 @@ const RU: TaskUsageCopy = {
   reasoningMissing: 'провайдер не сообщил',
   reasoningPartial: 'в {reported} из {requests} запросов',
   total: 'Всего',
+  totalHint: 'вход + кэш + выход',
+  cache: 'Кэш',
+  cacheRead: 'чтение',
+  cacheWrite: 'запись',
   requests: 'Запросов',
   steps: 'Шагов',
   toolCalls: 'Инструментов',
@@ -56,6 +64,10 @@ const EN: TaskUsageCopy = {
   reasoningMissing: 'not reported by provider',
   reasoningPartial: 'in {reported} of {requests} requests',
   total: 'Total',
+  totalHint: 'input + cache + output',
+  cache: 'Cache',
+  cacheRead: 'read',
+  cacheWrite: 'write',
   requests: 'Requests',
   steps: 'Steps',
   toolCalls: 'Tool calls',

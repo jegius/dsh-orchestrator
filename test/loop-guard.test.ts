@@ -25,10 +25,10 @@ await test('loop guard: too many steps or tool calls is reported', () => {
   const steps = emptyLoopGuard()
   for (let i = 0; i <= DEFAULT_LOOP_LIMITS.maxSteps; i++) observeLoopEvent(steps, step)
   const stepReason = observeLoopEvent(steps, step)
-  assert.match(stepReason ?? '', /exceeded 40 steps/)
+  assert.match(stepReason ?? '', /exceeded 80 steps/)
   const calls = emptyLoopGuard()
   for (let i = 0; i < DEFAULT_LOOP_LIMITS.maxToolCalls; i++) observeLoopEvent(calls, tool('bash', 'echo ' + String(i)))
-  assert.match(observeLoopEvent(calls, tool('bash', 'echo last')) ?? '', /more than 80 tool calls/)
+  assert.match(observeLoopEvent(calls, tool('bash', 'echo last')) ?? '', /more than 160 tool calls/)
 })
 
 await test('loop guard: identical calls, consecutive repeats and same-tool hammering are detected', () => {
@@ -48,7 +48,7 @@ await test('loop guard: identical calls, consecutive repeats and same-tool hamme
   const sameTool = emptyLoopGuard()
   let reason: string | undefined
   for (let i = 0; i < DEFAULT_LOOP_LIMITS.maxSameTool + 2 && reason === undefined; i++) reason = observeLoopEvent(sameTool, tool('bash', 'echo ' + String(i)))
-  assert.match(reason ?? '', /tool bash called 31 times/)
+  assert.match(reason ?? '', /tool bash called 81 times/)
 })
 
 await test('loop guard: whitespace-only argument changes count as the same signature; independent states do not leak', () => {

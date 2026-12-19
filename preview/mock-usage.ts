@@ -28,7 +28,7 @@ function authorUsage(task: Task, active: boolean): ModelUsage {
   const input = 780 + (seed % 620) + reviews * 140
   const output = Math.round((150 + (seed % 130) + reviews * 45) * (active ? 0.45 : 1))
   const reasoning = Math.round((55 + (seed % 80) + reviews * 22) * (active ? 0.45 : 1))
-  const base = addTokenSample(undefined, { inputTokens: input, outputTokens: output, reasoningTokens: reasoning, model: EXPERT_MODEL })
+  const base = addTokenSample(undefined, { inputTokens: input, outputTokens: output, reasoningTokens: reasoning, cacheReadTokens: 2600 + (seed % 1700), model: EXPERT_MODEL })
   return withActivity(base, 2 + reviews * 2 + (active ? 1 : 0), 1 + reviews)
 }
 
@@ -38,6 +38,7 @@ function reviewUsage(review: Review, index: number): ModelUsage {
     inputTokens: 430 + (seed % 320),
     outputTokens: 85 + (seed % 90),
     reasoningTokens: 28 + (seed % 55),
+    cacheReadTokens: 1100 + (seed % 900),
     model: review.reviewerModel ?? REVIEW_MODEL,
   })
   return withActivity(base, 1, 0)
@@ -58,6 +59,7 @@ function finalUsage(run: Run): ModelUsage | undefined {
     inputTokens: 720 + (seed % 360),
     outputTokens: 95 + (seed % 70),
     reasoningTokens: 35 + (seed % 50),
+    cacheReadTokens: 1800 + (seed % 800),
     model: FINAL_MODEL,
   })
   return withActivity(base, 2, 0)
