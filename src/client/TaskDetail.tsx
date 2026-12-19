@@ -5,6 +5,7 @@
  * human actions (retry, manual accept with a recorded reason, cancel run).
  */
 import { useEffect, useRef, useState } from 'react'
+import { useDialogFocus } from './dialog.ts'
 import type { EvidenceItem, OrchestratorState, Run, Task, TaskId } from '../core/types.ts'
 import { Icon, type IconName } from './icons.tsx'
 import {
@@ -62,6 +63,8 @@ export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManu
   useEffect(() => {
     panelRef.current?.focus({ preventScroll: true })
   }, [])
+  // Trap Tab inside the inspector and restore focus to the task card on close.
+  useDialogFocus(panelRef)
 
   const role = roleView(state, task.roleId)
   const review = latestReview(task)
@@ -115,7 +118,8 @@ export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManu
       className="orch-inspector"
       ref={panelRef}
       tabIndex={-1}
-      role="complementary"
+      role="dialog"
+      aria-modal="true"
       aria-label={t('detail.aria')}
       data-task-id={task.id}
     >
@@ -124,7 +128,7 @@ export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManu
           <span className="orch-card-key" title={task.key}>{task.key}</span>
           <RoleLabel role={role} />
           <span className="orch-chip">{stageLabel(t, task.stage)}</span>
-          <button type="button" className="orch-insp-close" onClick={onClose} aria-label={t('detail.close')} title={t('detail.close')}>
+          <button type="button" className="orch-insp-close" onClick={onClose} aria-label={t('detail.close')} title={t('detail.close')} data-autofocus>
             <Icon name="x" size={15} />
           </button>
         </div>

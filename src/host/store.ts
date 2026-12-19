@@ -20,6 +20,7 @@ import type {
   OrchestratorSettings,
   RoleConfig,
   Run,
+  ChatTurn,
   RunId,
   SkillRecord,
   SkillTrust,
@@ -121,6 +122,7 @@ export class StateStore {
   private userSkills = new Map<string, SkillRecord>()
   private runs = new Map<RunId, Run>()
   private activeRunId?: RunId
+  private chatTurns: ChatTurn[] = []
   private initialized = false
 
   constructor(options: StoreOptions) {
@@ -167,6 +169,8 @@ export class StateStore {
     for (const skill of await loadBuiltinSkills(this.builtinSkillsDir)) {
       this.builtinSkills.set(skill.id, skill)
     }
+    this.chatTurns = await readJsonFile<ChatTurn[]>(join(this.rootDir, 'chat.json'), [])
+    if (!Array.isArray(this.chatTurns)) this.chatTurns = []
     const saved = await readJsonFile<SkillRecord[]>(join(this.rootDir, 'user-skills.json'), [])
     this.userSkills = new Map()
     if (Array.isArray(saved)) {
@@ -245,6 +249,15 @@ export class StateStore {
   async setActiveRun(runId: RunId | undefined): Promise<void> {
     this.activeRunId = runId
     await atomicWrite(join(this.rootDir, 'active-run.json'), JSON.stringify({ runId: runId ?? null }, null, 2))
+  }
+
+  getChatTurns(): ChatTurn[] {
+    return [...this.chatTurns]
+  }
+
+  async appendChatTurn(turn: ChatTurn): Promise<void> {
+    this.chatTurns = [...this.chatTurns.slice(-199), turn]
+    await atomicWrite(join(this.rootDir, 'chat.json'), JSON.stringify(this.chatTurns, null, 2))
   }
 
   async restoreActiveRunId(): Promise<void> {

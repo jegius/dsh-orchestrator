@@ -23,6 +23,8 @@ import type {
   ArtifactReadResponse,
   ArtifactRevisionRequest,
   ArtifactRevisionResponse,
+  ChatRequest,
+  ChatResponse,
   CreateRunRequest,
   CreateRunResponse,
   ImportSkillRequest,
@@ -476,6 +478,26 @@ export class MockOrchestratorClient implements OrchestratorClient {
     )
     this.touch()
     return { state: this.snapshot() }
+  }
+
+  async sendChatMessage(input: ChatRequest, signal?: AbortSignal): Promise<ChatResponse> {
+    await this.wait(signal, 220)
+    const message = input.message.trim()
+    if (message === '') throw new OrchestratorApiError('bad_request', 'message is required.', 400)
+    const mode = input.mode === 'demo' ? 'demo' : 'live'
+    const run = this.createRunInternal(message, input.playbookId, mode, undefined)
+    run.origin = 'chat'
+    const turn = {
+      id: 'chat-preview-' + String(++this.runSeq),
+      roleId: 'teamlead' as const,
+      text: message,
+      runId: run.id,
+      mode,
+      createdAt: new Date().toISOString(),
+    }
+    this.state.chat = [...(this.state.chat ?? []), turn]
+    this.touch()
+    return { turn: clone(turn), run: clone(run), state: this.snapshot() }
   }
 
   async readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse> {

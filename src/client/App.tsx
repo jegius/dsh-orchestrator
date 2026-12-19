@@ -21,6 +21,7 @@ import {
   runStats,
 } from './model.ts'
 import { ArtifactViewer } from './ArtifactViewer.tsx'
+import { ChatPanel } from './ChatPanel.tsx'
 import { NewRunModal, type NewRunInput } from './NewRunModal.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
 import { SkillsPanel } from './SkillsPanel.tsx'
@@ -40,7 +41,7 @@ export interface AppProps {
   onToggleTheme?: () => void
 }
 
-type TabId = 'board' | 'team' | 'skills' | 'settings'
+type TabId = 'chat' | 'board' | 'team' | 'skills' | 'settings'
 
 interface Toast {
   id: number
@@ -50,7 +51,7 @@ interface Toast {
 
 type Connection = 'connecting' | 'online' | 'offline'
 
-const TAB_ORDER: readonly TabId[] = ['board', 'team', 'skills', 'settings']
+const TAB_ORDER: readonly TabId[] = ['chat', 'board', 'team', 'skills', 'settings']
 
 export function App({ client: providedClient, lang: forcedLang, preview = false, theme, onToggleTheme }: AppProps) {
   const lang = useMemo<Lang>(() => forcedLang ?? detectLang(), [forcedLang])
@@ -63,7 +64,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
   const [pollError, setPollError] = useState<unknown>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [refreshNonce, setRefreshNonce] = useState(0)
-  const [tab, setTab] = useState<TabId>('board')
+  const [tab, setTab] = useState<TabId>('chat')
   const [selectedRunId, setSelectedRunId] = useState<RunId | null>(null)
   const [selectedTaskId, setSelectedTaskId] = useState<TaskId | null>(null)
   const [newRunOpen, setNewRunOpen] = useState(false)
@@ -90,6 +91,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
     return active ?? state.runs[0]
   }, [state, selectedRunId])
   const selectedRunIsActive = selectedRun !== undefined && isActiveRunStatus(selectedRun.status)
+  const anyRunActive = state !== null && state.runs.some(run => isActiveRunStatus(run.status))
   const selectedTask = selectedRun !== undefined && selectedTaskId !== null
     ? selectedRun.tasks.find(task => task.id === selectedTaskId)
     : undefined
@@ -132,7 +134,9 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
     let timer: number | undefined
     let inFlight = false
     let controller: AbortController | null = null
-    const interval = selectedRunIsActive ? 1000 : 4000
+    // Poll fast while any run is active so the teamlead chat and board stay live
+    // even when the selected run is an older completed one.
+    const interval = selectedRunIsActive || anyRunActive ? 1000 : 4000
     const tick = async () => {
       if (cancelled || inFlight) return
       inFlight = true
@@ -166,7 +170,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
       if (timer !== undefined) window.clearTimeout(timer)
       controller?.abort()
     }
-  }, [client, selectedRunIsActive, refreshNonce])
+  }, [client, selectedRunIsActive, anyRunActive, refreshNonce])
 
   const refresh = useCallback(() => {
     setRefreshing(true)
@@ -316,6 +320,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
 
   const tabs = useMemo(() => {
     const defs: { id: TabId; icon: IconName; labelKey: StringKey; count?: number }[] = [
+      { id: 'chat', icon: 'message', labelKey: 'tab.chat', ...(state !== null && (state.chat?.length ?? 0) > 0 ? { count: state.chat?.length ?? 0 } : {}) },
       { id: 'board', icon: 'board', labelKey: 'tab.board', ...(selectedRun !== undefined ? { count: runStats(selectedRun).total } : {}) },
       { id: 'team', icon: 'users', labelKey: 'tab.team', ...(state !== null ? { count: state.roles.length } : {}) },
       { id: 'skills', icon: 'book', labelKey: 'tab.skills', ...(state !== null ? { count: state.skills.length } : {}) },
@@ -508,7 +513,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
               </button>
             ))}
           </nav>
-          {selectedRun !== undefined ? (
+          {selectedRun !== undefined && tab !== 'board' && tab !== 'chat' ? (
             <div className="orch-request-line">
               <span className="orch-request-label">{t('run.requestLabel')}</span>
               <span className="orch-request-text" title={selectedRun.request}>“{selectedRun.request}”</span>
@@ -534,6 +539,20 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
         ) : null}
 
         <div className="orch-tabpanel" id={`orch-panel-${tab}`} role="tabpanel" aria-labelledby={`orch-tab-${tab}`}>
+          {tab === 'chat' ? (
+            <div className="orch-panel-view orch-panel-view-chat">
+              <ChatPanel
+                state={state}
+                client={client}
+                t={t}
+                lang={lang}
+                onSnapshot={commitSnapshot}
+                notify={notify}
+                onOpenRun={runId => { selectRun(runId); setTab('board') }}
+                onOpenArtifact={runId => { setSelectedRunId(runId); setArtifactOpen(true) }}
+              />
+            </div>
+          ) : null}
           {tab === 'board' ? (
             selectedRun !== undefined ? (
               <BoardView
@@ -624,6 +643,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
           onClose={() => setArtifactOpen(false)}
           onSnapshot={commitSnapshot}
           onOpenRun={runId => { selectRun(runId); setTab('board') }}
+          onRevisionStarted={runId => { setSelectedRunId(runId); setArtifactOpen(false) }}
           notify={notify}
         />
       ) : null}

@@ -35,12 +35,14 @@
 - **Финальный гейт:** для `design`/`bugfix`/`coding`/`fullstack`/`research` отдельный финальный ревьюер проверяет весь run: все задачи done, у каждой есть **независимый** pass-ревьюер (не `manual`), последние ревью без blocker/major, каждый критерий приёмки каждой задачи трассирован, проверки/evidence покрыты. `revise/reject` или непокрытый критерий → `needs_human`, не auto-pass. `quick_answer`/`review_only` не имеют отдельного финального гейта, но каждая их задача всё равно проходит независимое ревью; run с manual-only задачей не завершается.
 - **Jev:** фактический сервис — **JEV-9B Core ML** (`:8011`, `POST /decide`) на машине Qwen Station; `mode: auto` определяет его по `/health`, `mode: decide` — явно; также `systemone` (JevStyle/Kev), `openai` (AutoJev/LLM-router, `source: llm-router`), `heuristic`. Fallback при недоступности/низкой уверенности/абстракции; ключ не уходит на авто-обнаруженный хост.
 - **Скилы:** 15 встроенных курируемых `SKILL.md` (экспертные + ревью), библиотека в UI, создание/редактирование, импорт по URL **всегда в карантин**, **Skill Scout** — поиск лучших скилов в интернете (GitHub), анализ эвристикой + LLM и загрузка лучших в карантин; версия/hash.
-- **Canvas:** 6 колонок (Backlog, In Progress, In Review, Changes Requested, Blocked, Done), pipeline strip, статистика, карточки, детали задачи (критерии, артефакт, evidence, findings, checks, история ревью), табы Team / Skills / Settings, New Run, RU/EN, светлая/тёмная тема, polling с last-good snapshot.
+- **Чат с тимлидом (по умолчанию):** вкладка «Чат» — внешне обычный чат; каждое сообщение создаёт оркестрируемый run (по умолчанию живой, можно переключить на демо). Тимлид показывает маршрут, команду, ревью и прогресс задач, затем итог; кнопки «Открыть процесс» (доска с этим run) и «Итоговый артефакт». История чата сохраняется в chat.json, чат по умолчанию связан с тимлидом.
+- **Итоговый артефакт:** просмотр README/текста с нумерацией строк, открытие в VS Code/IntelliJ IDEA (редактор по умолчанию — в Настройках), точечные комментарии и отправка тимлиду на доработку (revision-run с независимым ревью и финальным гейтом).
+- **Canvas:** вкладки **Чат** (по умолчанию) / Доска / Команда / Скилы / Настройки; 6 колонок (Backlog, In Progress, In Review, Changes Requested, Blocked, Done), pipeline strip, статистика, карточки, детали задачи (критерии, артефакт, evidence, findings, checks, история ревью), New Run, RU/EN, светлая/тёмная тема, polling с last-good snapshot (1 с, пока активен любой run).
 - **Host:** durable state (`$DSH_HOME/orchestrator`), atomic JSON + `events.ndjson`, восстановление прерванных run'ов в `needs_human`, owner-only HTTP-маршруты DSH (`/api/orchestrator/*`), tools `orchestrator_run/status/cancel`.
 - **Demo-режим:** детерминированная симуляция без моделей; задачи реально двигаются по колонкам, ревью находит дефекты и возвращает на доработку. Проверено в реальном DSH.
 - **Live-режим:** `DshSubagentAdapter` (anchor/live agent + `ctx.subagents.startActivation`, `outputSchema` для ревьюера) и `runVerification` (shell-команды + evidence) реализованы и **проверены** на реальных субагентах для `quick_answer` (с Jev-маршрутизацией) и `review_only`; fallback primary→degraded-модель с аудитом; coding/fullstack/bugfix live и primary Alfagen — ещё нет.
 
-Скриншоты (preview, мок-данные): [доска RU](docs/assets/canvas-preview-ru.png), [EN](docs/assets/canvas-preview.png), [dark](docs/assets/canvas-preview-dark.png), [детали задачи](docs/assets/canvas-preview-detail.png), [команда](docs/assets/canvas-preview-team.png), [скилы](docs/assets/canvas-preview-skills.png), [настройки](docs/assets/canvas-preview-settings.png), [пустое состояние](docs/assets/canvas-preview-empty.png), [mobile](docs/assets/canvas-preview-mobile.png). Реальный DSH: [доска](docs/assets/dsh-real-canvas.png), [селектор моделей DSH в тёмной теме](docs/assets/dsh-team-models.png), [Skill Scout в тёмной теме](docs/assets/dsh-skills-scout.png).
+Скриншоты (preview, мок-данные): [доска RU](docs/assets/canvas-preview-ru.png), [EN](docs/assets/canvas-preview.png), [dark](docs/assets/canvas-preview-dark.png), [детали задачи](docs/assets/canvas-preview-detail.png), [команда](docs/assets/canvas-preview-team.png), [скилы](docs/assets/canvas-preview-skills.png), [настройки](docs/assets/canvas-preview-settings.png), [пустое состояние](docs/assets/canvas-preview-empty.png), [mobile](docs/assets/canvas-preview-mobile.png). Реальный DSH: [доска](docs/assets/dsh-real-canvas.png), [селектор моделей DSH в тёмной теме](docs/assets/dsh-team-models.png), [Skill Scout в тёмной теме](docs/assets/dsh-skills-scout.png), [чат с тимлидом](docs/assets/dsh-chat-done.png), [пустой чат](docs/assets/dsh-chat-empty.png), [доработка в чате](docs/assets/dsh-chat-revision.png), [доработка выполняется](docs/assets/dsh-chat-revision-running.png), [доска после чата](docs/assets/dsh-chat-process.png).
 
 ---
 
@@ -112,15 +114,16 @@ bash scripts/install-desktop.sh          # бэкап package.json + link + bund
 
 ## Как пользоваться
 
-1. **Orchestrator → Новый запуск.** Опишите результат; выберите режим:
+1. **Чат (по умолчанию).** Напишите задачу тимлиду как в обычном чате и нажмите Enter. Тимлид покажет маршрут/команду/ревью и прогресс; по завершении — итог и кнопки «Открыть процесс» / «Итоговый артефакт». Чат по умолчанию связан с тимлидом; режим «Живой»/«Демо» переключается в композере.
+2. **Orchestrator → Новый запуск.** Опишите результат; выберите режим:
    - **Демо** — детерминированная симуляция (модели не вызываются, задачи двигаются по доске, ревью находит дефект и возвращает на доработку).
    - **Живой** — реальные DSH-субагенты; требует настроенных провайдеров/моделей и рабочей папки (опционально).
    Плейбук можно оставить «Авто» (Jev/heuristic) или выбрать вручную.
-2. **Доска.** Наблюдайте задачи в колонках; клик по карточке открывает детали: критерии приёмки со статусами, артефакт и evidence, находки ревью с severity/evidence/requiredFix, проверки, историю раундов, кнопки Retry / Manual accept / Cancel run.
-3. **Команда.** Редактор ролей: DSH-провайдер/модель или OpenAI-совместимый URL + имя env с ключом; набор скилов; системный промпт; предупреждение, если модель ревьюера совпадает с моделью автора.
-4. **Скилы.** Библиотека, редактор `SKILL.md`, импорт по URL (попадает в карантин; в задачи не подключается, пока не подтверждён/отредактирован), теги/роли/версия.
-5. **Настройки.** Jev (режим, URL, таймаут, порог, ключ-env), режим выполнения по умолчанию, конкурентность, лимиты ревью; кнопка **Test Jev**.
-6. **В чате/headless.** Модель может вызвать tools: `orchestrator_run` (блокируется до завершения/эскалации), `orchestrator_status`, `orchestrator_cancel`. `orchestrator_run` в live-режиме использует вызывающего агента как parent для субагентов.
+3. **Доска.** Наблюдайте задачи в колонках; клик по карточке открывает детали: критерии приёмки со статусами, артефакт и evidence, находки ревью с severity/evidence/requiredFix, проверки, историю раундов, кнопки Retry / Manual accept / Cancel run.
+4. **Команда.** Редактор ролей: DSH-провайдер/модель или OpenAI-совместимый URL + имя env с ключом; набор скилов; системный промпт; предупреждение, если модель ревьюера совпадает с моделью автора.
+5. **Скилы.** Библиотека, редактор `SKILL.md`, импорт по URL (попадает в карантин; в задачи не подключается, пока не подтверждён/отредактирован), теги/роли/версия.
+6. **Настройки.** Jev (режим, URL, таймаут, порог, ключ-env), режим выполнения по умолчанию, конкурентность, лимиты ревью; кнопка **Test Jev**.
+7. **В чате/headless.** Модель может вызвать tools: `orchestrator_run` (блокируется до завершения/эскалации), `orchestrator_status`, `orchestrator_cancel`. `orchestrator_run` в live-режиме использует вызывающего агента как parent для субагентов.
 
 ### Статусы и гейт
 
@@ -129,6 +132,17 @@ bash scripts/install-desktop.sh          # бэкап package.json + link + bund
 - `revise` → `changes_requested`, задача возвращается тому же эксперту с feedback и прошлым артефактом; попытки ограничены (`maxRevisionsPerTask`, `maxRevisionsPerRun`).
 - `reject` или исчерпание бюджета → `blocked` + run `needs_human`; ручное принятие возможно только явным действием с причиной и помечается `source: manual`. Повторная попытка (`retry_task`/`replan`/`unblock`) даёт ещё один проход эксперта, но не сбрасывает счётчик ревизий: при исчерпанном бюджете любой `revise` снова эскалирует; clean `pass` принимается. После manual-accept задача становится `done`, пайплайн может продолжить зависимые задачи, но финальный гейт (или no-final-gate ветка) не завершит run, пока у каждой задачи нет независимого pass-ревью: manual-only run остаётся `needs_human`.
 - Ошибка/мусор в ответе ревьюера → один повтор, затем `blocked`/`needs_human`; **auto-pass невозможен**.
+
+---
+
+## Чат с тимлидом: задача как в обычном чате
+
+- **Вход:** вкладка **«Чат»** открывается по умолчанию; чат по умолчанию связан с тимлидом (бейдж «По умолчанию: тимлид»). Внешне — обычный чат: сообщения пользователя, ответы тимлида, композер, Enter — отправить, Shift+Enter — новая строка, история сохраняется между перезагрузками.
+- **Доработка из чата:** «Итоговый артефакт» → комментарий → «Отправить на доработку» остаётся в чате: тимлид показывает «Доработка #N: роль · скилы», прогресс и итог ревизионного run; «Открыть процесс»/«Итоговый артефакт» ведут на последний ревизионный run. Вкладка не прыгает на доску.
+- **Под капотом:** каждое сообщение — обычный оркестрируемый run (run.origin = 'chat'): маршрут Jev/эвристика, playbook, роли/скилы, DAG задач, независимое ревью и финальный гейт. Режим по умолчанию — **живой**; переключатель «Живой/Демо» в композере (демо — быстрая симуляция без моделей).
+- **Что видно в чате:** маршрут/playbook, команда (роли), глубина ревью и число задач; во время работы — прогресс-бар, статусы задач и текущая задача; по завершении — итог и фрагмент артефакта; при needs_human — причина и ссылка на процесс. Кнопки **«Открыть процесс»** (доска с выбранным run) и **«Итоговый артефакт»** (просмотрщик с комментариями/доработкой).
+- **API/хранение:** POST /api/orchestrator/chat {message, mode?, playbookId?} → {turn, run, state}; ChatTurn {id, roleId: 'teamlead', text, runId, mode, createdAt}; транскрипт — $DSH_HOME/orchestrator/chat.json, в state.chat; новые сообщения доступны после завершения предыдущего чат-run (во время работы композер подсказывает открыть процесс).
+- **Проверено (реальный DSH Web GUI, temp-профиль, demo):** вкладка «Чат» по умолчанию; сообщение → run origin: chat, coding, 4 задачи, финальный гейт pass, completed; в чате — маршрут, команда, прогресс и итог; «Итоговый артефакт» открывает README (11 строк); «Открыть процесс» переключает на доску с выбранным run (4 карточки); после перезагрузки история чата и результат восстанавливаются из chat.json/state; 38/38 тестов.
 
 ---
 
@@ -187,6 +201,21 @@ bash scripts/install-desktop.sh          # бэкап package.json + link + bund
 
 ---
 
+## UI/UX: дизайн-ревью и отступы
+
+Полное дизайн-ревью — [docs/UI-UX-REVIEW.md](docs/UI-UX-REVIEW.md) (независимый аудит + что исправлено). Ключевые изменения:
+
+- **Единый ритм отступов:** один gutter **20 px** для header, табов и контента (раньше header/tabs — 18–20 px, main — 18 px, а board/chat — 20–24 px: рассинхрон 2–6 px); шкала --orch-space-1..4 (4/8/12/16 px). На 420 px gutter — 7 px; горизонтального overflow нет.
+- **Плотность и воздух:** увеличены отступы карточек и колонок доски (карточка 11/11/10/13, колонка 10/8/9, gap 8), баннера run (14/16/13), модалок (header 16/18/13, body 14/18, footer 12/18/14), настроек (head 13/15/11, body 13/15/15), карточек команды (14/14/12/16) и Skill Scout (16); межсекционные gap — 12 px.
+- **Настройки:** «Параметры выполнения» — 3 колонки вместо 5 (селект «Редактор по умолчанию» больше не обрезается «Visual Studio C…»); на ≤1100 px — 2 колонки, на ≤640 px — 1.
+- **Модалка «Новый запуск»:** убран дубль «(опционально) опционально» у рабочей папки; аналогично у «Лицензии» скила.
+- **Чат:** новый экран с пустым состоянием, подсказками-примерами, пузырями, планом (маршрут/ревью + команда на всю ширину), прогрессом, итогом (excerpt в 3 строки), действиями и композером; убраны дублирующий индикатор «печатает» и toast; при занятом тимлиде Enter — no-op; header/composer выровнены по одной оси 980 px; revision-loop отражается в чате; existing-run card в пустом чате.
+- **Второй раунд по независимому аудиту:** focus-trap + restore в Artifact/New Run/Inspector (`role=dialog`, `aria-modal`); revision-loop (см. выше); доска перепаковывается под инспектор (`container-type` на scroll: 6 колонок в 1078 px); 5 табов помещаются на 420 px (cw=sw=404); pinned-autoscroll; light fallback `ink-3 #5b667a`; полные примеры-подсказки; request-line скрыт на Board/Chat; touch-targets 36/40–44 (частично).
+- **Доступность/движение:** prefers-reduced-motion отключает анимации; focus-visible сохранён; disabled-кнопки чуть контрастнее (opacity 0.6).
+- **Проверка:** замеры getBoundingClientRect — табы и контент на x=20 px (mobile x=7), header/main padding 20 px (mobile 7 px), overflowX=false на 1600×1000 и 420×900; скриншоты в docs/assets/dsh-chat-*.png, docs/assets/dsh-ui-*.png.
+
+---
+
 ## Multi-machine (задел)
 
 M0/M1 — локальный in-process рантайм. Ядро уже отделяет control plane от execution plane: задачи/артефакты/ревью/лимиты не зависят от того, кто исполняет. В `types.ts` зарезервирован `TaskLease`; `ExecutionAdapter` — точка расширения для `RemoteWorkerRunner`. План: worker daemon с регистрацией возможностей, lease/heartbeat, git worktree/branch на задачу, артефакты через commit/diff, аутентификация воркеров. DSH-субагенты остаются локальным исполнителем; распределённый рантайм — M3. Подробнее — §11 DESIGN.
@@ -233,6 +262,9 @@ dsh-orchestrator/
 - финальный гейт при `revise/reject` эскалирует человеку (не переоткрывает задачи автоматически); `quick_answer`/`review_only` не имеют отдельного финального гейта (но каждая задача независимо ревьюится); manual-only run не завершается;
 - импорт скилов по URL не проверяет SSRF/redirect-цепочки (owner-only маршрут; лимит 250 КБ, content-length, NUL/HTML-проверки); write scopes — advisory, пересечения не блокируются;
 - `needs_human`-run можно отменить; повторный cancel — no-op; ручное принятие доступно для `blocked`/`changes_requested`.
+- UI/UX второй раунд: P0 закрыты (focus-trap/restore, revision-loop, доска+инспектор); P1 частично — touch-targets не везде 44 px, light-контраст в реальном DSH (fallback исправлен), мобильный topbar 3 ряда, Team-карточки не свёрнуты, радиусы не унифицированы полностью; независимый `ui-reviewer` передал находки сообщением (без отдельного файла), они интегрированы в `docs/UI-UX-REVIEW.md` §8;
+- чат с тимлидом: demo-прогон в реальном DSH проверен end-to-end (создание run, прогресс, итог, доска, артефакт, перезагрузка); live-чат отдельно не E2E-проверялся в temp-профиле из-за network-ошибок deepseek-account в temp (в Desktop аккаунт доступен; live quick_answer проверен ранее); live coding/fullstack по-прежнему не проверены;
+- UI/UX: ревью и замеры — на preview и реальном DSH (1600×1000, 420×900, RU/EN, dark/light); полный визуальный аудит на реальном Electron-окне с системными шрифтами и масштабированием ОС не проводился;
 - просмотр артефакта/доработка: реальный запуск VS Code/IDEA не выполнялся (проверены `dryRun` и наличие приложений); live-revision с LLM-планировщиком тимлида в temp-профиле не завершён из-за network-ошибок `deepseek-account` и параллельных прогонов (fallback на qwen реализован); demo-доработка с эвристическим планировщиком проверена в UI; запись изменений в реальные файлы репозитория (diff/commit) при доработке не реализована — revision-run создаёт новый текстовый артефакт.
 
 **Ближайшие шаги (M1):** подключить корпоративный VPN и проверить primary DeepSeek 4.1 Flash (Alfagen) в live; живой golden-набор на 5–8 задачах для coding/fullstack/bugfix/design/research (Jev quick_answer и review_only уже прошли live), замер first-pass rate / caught defects / escaped defects / cost; добавить verification-команды и auto-detection; LLM-план тимлида; отчёт по метрикам. Затем M2 (SSE, worktree, расширение Skill Scout на другие источники, метрики) и M3 (multi-machine).
@@ -243,6 +275,7 @@ dsh-orchestrator/
 
 - [docs/DESIGN.md](docs/DESIGN.md) — требования, 11 корректировок, архитектура, гейт, Jev, UI, API, multi-machine, roadmap, риски, ADR.
 - [docs/verification.md](docs/verification.md) — артефакты, команды, реальные результаты M0 и что не проверено.
+- [docs/UI-UX-REVIEW.md](docs/UI-UX-REVIEW.md) — дизайн-ревью, замеры отступов, приоритетные находки и что исправлено.
 - [docs/research/dsh-plugin-contract.md](docs/research/dsh-plugin-contract.md) — точный контракт DSH 0.2.2-rc.3, проверенный spike.
 - [docs/research/jev-integration.md](docs/research/jev-integration.md) — System One API, локальные Jev-варианты, пороги, безопасность, открытые вопросы; фактический JEV-9B Core ML (`:8011/decide`) описан в README и [DESIGN §8](docs/DESIGN.md).
 - [docs/review/M0-REVIEW.md](docs/review/M0-REVIEW.md) — независимый аудит M0 (verdict: ship-ready-for-scaffold; R1/R2/R3 закрыты после отчёта — см. docs/verification.md).

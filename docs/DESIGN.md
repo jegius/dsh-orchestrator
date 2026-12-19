@@ -839,6 +839,27 @@ trust: curated
 - **Отправка тимлиду:** `requestArtifactRevision` создаёт **revision-run**: тимлид-планировщик (LLM `deepseek-account/deepseek-flash` с fallback на `qwen-tailscale`/другую модель; при недоступности — эвристика) выбирает одну роль-субагента (не teamlead/reviewer) и 1–4 скила; задача `stage: revision` (текстовая доработка, без code-evidence-гейта), критерии = комментарии + базовые + до 3 критериев тимлида; обязательное независимое ревью и финальный гейт (`finalReview.required=true`, reviewer teamlead).
 - **Связь и аудит:** `run.revisionOf = sourceRunId`; `sourceRun.artifactRevisions[]` (комментарии, план, статус); события `artifact.revision_requested` / `artifact.revision_updated`; статус синхронизируется из revision-run при завершении/отмене; исходный run остаётся `completed` и не переоткрывается. Исходный артефакт не перезаписывается: результат — новый run и его артефакт; история доработок видна в просмотрщике.
 
+### 9.8. Чат с тимлидом (задача как в обычном чате)
+
+- **Вкладка «Чат» — по умолчанию.** Внешне обычный чат: пузыри пользователя/тимлида, композер, Enter — отправить, Shift+Enter — новая строка, подсказки-примеры в пустом состоянии, история между перезагрузками (chat.json). Чат по умолчанию связан с тимлидом (roleId: 'teamlead', бейдж «По умолчанию: тимлид»).
+- **Под капотом — оркестратор.** POST /api/orchestrator/chat вызывает обычный createRun: Jev/эвристика выбирает playbook/роли/скилы, создаётся DAG задач с независимым ревью и финальным гейтом; run.origin = 'chat'; сообщение сохраняется как ChatTurn {id, roleId: 'teamlead', text, runId, mode, createdAt}. Режим чата по умолчанию — live; в композере переключатель «Живой/Демо» (демо — симуляция без моделей); новые сообщения блокируются, пока предыдущий чат-run активен (композер подсказывает открыть процесс), чтобы чат оставался диалогом «вопрос → результат».
+- **Ответы тимлида выводятся из run, а не хранятся отдельно:** маршрут (playbook), команда (роли), глубина ревью и число задач; во время работы — прогресс (done/total), статусы и текущая задача; по завершении — итог/фрагмент артефакта; при needs_human — причина. Действия: «Открыть процесс» (доска + выбор run) и «Итоговый артефакт» (просмотрщик с комментариями/доработкой). Так один и тот же процесс виден и в чате, и на доске, и в артефакте.
+- **Доработка из чата:** после отправки комментариев в artifact viewer вкладка не меняется; `onRevisionStarted` выбирает revision-run, а пузырь тимлида показывает последнюю ревизию как sub-state: статус/прогресс/итог ревизионного run, строку «Доработка #N: роль · скилы», кнопки на последний run/артефакт; старый «Completed» не показывается, пока ревизия идёт. Открытие процесса ведёт на ревизионный run.
+- **Focus/доступность:** `useDialogFocus` (trap + restore) для Artifact modal, New Run и Inspector (`role=dialog`, `aria-modal`); thread — `role=log aria-live=polite`; autoscroll только при pinned/новом turn; busy Enter — no-op.
+- **Polling:** интервал 1 с, если активен любой run (не только выбранный), иначе 4 с — чат и доска обновляются синхронно.
+- **Проверено:** реальный DSH Web GUI (temp, demo): вкладка «Чат» по умолчанию; сообщение → run origin chat, coding, 4 задачи, финальный гейт pass; прогресс/итог; «Итоговый артефакт» (README 11 строк); «Открыть процесс» → доска с выбранным run (4 карточки); перезагрузка восстанавливает историю; chat.json/state; 38/38 тестов. Live-чат отдельно не E2E-проверялся в temp (deepseek-account network), но использует тот же live createRun, что проверенный live quick_answer.
+
+### 9.9. Дизайн-ревью и система отступов
+
+- **Ревью:** независимый аудит UI/UX + замеры в preview и реальном DSH (1600×1000, 1280×900, 420×900; RU/EN; dark/light) — docs/UI-UX-REVIEW.md; находки P0/P1/P2 и что исправлено.
+- **Gutter:** единый 20 px для header, таббара и контента (раньше 18/20/18/20–24 → рассинхрон 2–6 px); на ≤640 px — 7 px. Токены --orch-gutter и --orch-space-1..4 (4/8/12/16 px) в .orch-root.
+- **Ритм:** межсекционные gap 12 px (team/skills/settings/panel); карточки: роль 14/14/12/16, настройки head 13/15/11 + body 13/15/15, Skill Scout 16, баннер run 14/16/13, колонка 10/8/9 + gap 8, карточка задачи 11/11/10/13 + gap 7; модалки: head 16/18/13, body 14/18, footer 12/18/14; artifact viewer 14/16.
+- **Настройки:** «Параметры выполнения» — 3 колонки (≤1100 — 2, ≤640 — 1), чтобы селект редактора не обрезался; убраны дубли «(опционально) опционально» в «Новом запуске» и у лицензии скила.
+- **Чат:** план в 2 колонки (маршрут+ревью) и команда на всю ширину; прогресс внутри пузыря тимлида (без дублирующего «печатает»); excerpt итога в 3 строки; без toast, перекрывающего подсказку; Enter при занятом тимлиде — no-op.
+- **Доступность/движение:** prefers-reduced-motion; focus-visible; disabled opacity 0.6; aria-live на прогрессе чата.
+- **Замеры после правок:** табы и контент на x=20 px (mobile x=7); headerPad 12/20/0, mainPad 10/20/18 (mobile 7); overflowX=false на 1600×1000 и 420×900; селект редактора полностью виден.
+- **Второй раунд (независимый аудит ui-reviewer, находки сообщением):** P0 — focus-trap/restore в Artifact/New Run/Inspector (проверено: trap=true, restore на триггер), revision-loop в чате (sub-state ревизии, вкладка не прыгает, кнопки на ревизионный run; E2E run-1e274b3b); P1 — container-type перенесён на `.orch-board-scroll` (доска+инспектор: 1078/1074, 6 колонок), мобильные табы ≤480 (cw=sw=404, 5 табов 11..409), touch-targets 36/40–44 (частично), light fallback `ink-3 #5b667a`, чат 980-ось (headerX=450, composerX=450), pinned-autoscroll, busy Enter no-op, полные примеры, request-line скрыт на Board/Chat; осталось — collapsed Team-роли, полная шкала радиусов, mobile topbar 3 ряда, часть touch-targets <44, light-контраст в реальном DSH, scroll-affordance 420; см. docs/UI-UX-REVIEW.md §8–§10.
+
 ---
 
 ## 10. Данные, API и персистентность
@@ -851,6 +872,8 @@ $DSH_HOME/orchestrator/            (по умолчанию ~/.dsh/orchestrator)
 ├── roles.json                     # снапшоты ролей (переопределения встроенных)
 ├── user-skills.json               # пользовательские и импортированные скилы (карантин — trust)
 ├── active-run.json                # выбранный run
+├── chat.json                      # транскрипт чата с тимлидом (до 200 сообщений)
+├── artifacts/<runId>/README.md    # материализованный текст артефакта для открытия в редакторе
 └── runs/
     └── <runId>/
         ├── run.json               # полный снимок run (задачи, ревью, события; до 24 run'ов в окне)
@@ -866,7 +889,7 @@ DSH ctx.connection.fetch.register поддерживает только точн
 | Метод | Путь | Тело / назначение |
 |---|---|---|
 | GET | /api/orchestrator/health | статус плагина, версия, Jev health, execution |
-| GET | /api/orchestrator/state | снимок: settings, roles, skills, playbooks, runs, activeRunId, jev, capabilities, revision |
+| GET | /api/orchestrator/state | снимок: settings, roles, skills, playbooks, runs, activeRunId, chat, jev, capabilities, revision |
 | POST | /api/orchestrator/runs | CreateRunRequest → {run, state} |
 | POST | /api/orchestrator/demo | {request?, playbookId?, cwd?} → {run, state} (детерминированная симуляция) |
 | POST | /api/orchestrator/actions | {runId, action, taskId?, reason?}; actions: cancel, retry_task, replan, unblock, manual_accept, reject_task |
@@ -874,6 +897,7 @@ DSH ctx.connection.fetch.register поддерживает только точн
 | POST | /api/orchestrator/skills | UpsertSkillRequest (id есть = обновить) → {skill, state} |
 | POST | /api/orchestrator/skills/import | ImportSkillRequest → {skill, quarantine, state} |
 | POST | /api/orchestrator/skills/scout | SkillScoutRequest → {query, analysis, candidates, imported, report, state} |
+| POST | /api/orchestrator/chat | ChatRequest {message, mode?, playbookId?} → {turn, run, state}; сообщение тимлиду создаёт оркестрируемый run (origin: chat) |
 | POST | /api/orchestrator/artifacts/read | {runId, file?} → README/файл/текст артефакта + revisions |
 | POST | /api/orchestrator/artifacts/open | {runId, editor?, file?, dryRun?} → открытие README/файла в VS Code/IDEA |
 | POST | /api/orchestrator/artifacts/revisions | {runId, comments, note?} → {revision, run, sourceRun, state} (revision-run) |
@@ -881,7 +905,7 @@ DSH ctx.connection.fetch.register поддерживает только точн
 | POST | /api/orchestrator/settings | SettingsPatch → {state} |
 | POST | /api/orchestrator/jev/test | JevTestRequest → {status, state} |
 
-Все маршруты — через ctx.connection.fetch.register (owner-only, cookie DSH); без Web-носителя (headless) плагин загружается, но маршруты не монтируются. UI опрашивает /state (1 с при активном run, 4 с в покое), мутации возвращают свежий снимок state.
+Все маршруты — через ctx.connection.fetch.register (owner-only, cookie DSH); без Web-носителя (headless) плагин загружается, но маршруты не монтируются. UI опрашивает /state (1 с, пока активен любой run — выбранный или чат-run; 4 с в покое), мутации возвращают свежий снимок state.
 
 ### 10.3. Устойчивость
 
@@ -1207,7 +1231,9 @@ Acceptance criteria:
 
 ### C.2. Что проверено (детали — docs/verification.md)
 
-- `pnpm build`, `pnpm typecheck`, `pnpm test` (38 тестов: core 27 + host 9 + scout 2), `node scripts/verify.mjs` (10 проверок) — PASS.
+- `pnpm build`, `pnpm typecheck`, `pnpm test` (38 тестов: core 27 + host 9 + scout 2, включая маршрут /chat), `node scripts/verify.mjs` (10 проверок) — PASS.
+- **Чат с тимлидом (реальный DSH, demo):** вкладка «Чат» по умолчанию; сообщение → run origin chat (coding, 4 задачи), финальный гейт pass; прогресс и итог; «Открыть артефакт»; «Открыть процесс» → доска; перезагрузка восстанавливает историю; chat.json.
+- **UI/UX:** дизайн-ревью, gutter 20 px, замеры, исправления отступов/дублей/обрезки; второй раунд: focus-trap/restore, revision-loop, доска+инспектор (1078/1074), mobile tabs 420 (404), chat 980-ось, pinned-autoscroll, light contrast fallback — docs/UI-UX-REVIEW.md §8–§10, verification §3.8–§3.9.
 - **Artifact viewer + revision (real DSH Web GUI, temp-профиль):** `artifacts/read` → README-текст; `artifacts/open` dryRun → `Visual Studio Code` и `IntelliJ IDEA`, материализация README в state; `editor.default` меняется и применяется; UI: открытие просмотрщика, выделение текста → точечный комментарий → отправка → revision-run (`frontend-dev`, `frontend/testing/planning`, final pass), `artifactRevisions`/события/статусы синхронизированы. Live-revision с LLM-планировщиком — см. verification §3.6.
 - Установка в scratch-профиль DSH 0.2.2-rc.3 (`DSH_HOME=/tmp/dsh-orch-home`, `web`), `--dump-config` показывает слой `# == dsh-orchestrator` и строку `orchestrator`; реальный boot на 127.0.0.1:38991; `/api/orchestrator/state` без cookie → 401, с cookie → 200; `/demo` → run; за 5–6 с run проходит 7 задач, 11 task-ревью + финальный гейт, 4 доработки, `completed`; в реальном Web GUI DSH (Playwright, ru-RU) канвас открывается из sidebar, вкладки/модалка/детали работают, ошибок консоли нет.
 - Jev: **JEV-9B Core ML** на `100.69.142.107:8011` проверен live (`/health`, `/decide`, auto-детект, bucket-сжатие, маршрут `source=jev/mode=decide`); fallback/heuristic, auto :8765/:8009, openai :9527, ошибки/мусор и отсутствие утечки ключа — моками. Kev/JevStyle/AutoJev/TypeSafe live не проверялись.
@@ -1221,6 +1247,7 @@ Acceptance criteria:
 - Реальный Jev/Kev/JevStyle: на машине не запущены; URL/режим нужно подтвердить (см. §18). AutoJev 9527 — только явный openai LLM-router.
 - Перезапуск рабочего Desktop с новым профилем и реальный Electron shell не проверялись (плагин установлен в `desktop`-профиль и подхвачен HMR в текущем процессе; после перезапуска не перепроверялось).
 - Skill Scout реализован (GitHub SKILL.md + эвристика/LLM → карантин) и проверен live; другие источники (не GitHub), LLM-планировщик тимлида для основных playbook'ов (сейчас план из шаблона playbook'а), SSE, worktree, удалённые воркеры — не реализованы (M1–M3). Импорт по URL и карантин реализованы.
+- Чат: live-чат отдельно не E2E-проверялся в temp (deepseek-account network); demo-чат проверен end-to-end; live использует тот же createRun, что live quick_answer.
 - Artifact viewer: реальный запуск VS Code/IDEA проверен через `dryRun` (приложения найдены); запись изменений в реальные файлы репозитория при доработке (diff/commit) остаётся M1 — revision-run создаёт новый текстовый артефакт; README-файл из `artifact.files` читается при наличии в рабочей папке.
 - Встроенные playbook'и не задают shell-команды верификации; движок умеет их запускать, но для конкретного репозитория команды нужно добавить (M1). Ревьюер при этом может запускать проверки инструментами.
 - Финальный гейт при `revise/reject` в M0/M1 эскалирует человеку, а не автоматически переоткрывает задачи.

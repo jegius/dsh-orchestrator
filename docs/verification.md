@@ -19,7 +19,7 @@ node scripts/verify.mjs
 
 Результат:
 
-- `pnpm build` — PASS: `tsc -p tsconfig.json` (host+core → `lib/index.js`, `lib/host`, `lib/core`) + `esbuild` → `lib/client.js` (~457 KB, CJS closure-factory).
+- `pnpm build` — PASS: `tsc -p tsconfig.json` (host+core → `lib/index.js`, `lib/host`, `lib/core`) + `esbuild` → `lib/client.js` (~584 KB, CJS closure-factory).
 - `pnpm typecheck` — PASS: host/core (`tsconfig.json`) и client (`tsconfig.client.json`).
 - `pnpm test` — **38/38 PASS**: `test/core.test.ts` (27) + `test/host.test.ts` (9) + `test/scout.test.ts` (2), `node:test` + `tsx`, ~0.3 s.
 - `node scripts/verify.mjs` — **10/10 PASS**: манифест, `dsh.bundle.patch`, `dsh.client`, `engines.dsh`, `exports`, 15 встроенных скилов, loader-envelope, exports `apply/inject`, только React externals, отсутствие node/host импортов в client, host default export + версия.
@@ -185,6 +185,34 @@ Live-прогоны (реальные DSH-субагенты, `ctx.subagents.sta
 - **Тимлид-планировщик:** для demo-источника выбран режим эвристики (`planSource: heuristic`), роль/скилы подобраны по комментариям и playbook; для live-источника вызывается LLM тимлида (`deepseek-account/deepseek-flash` с fallback на `qwen-tailscale`/другую модель; при недоступности — эвристика) — см. примечание ниже о live-проверке в temp-профиле.
 - **Ограничения проверки:** реальный запуск VS Code/IDEA не выполнялся (только `dryRun`, чтобы не открывать приложения во время автотеста); запись изменений в реальные файлы репозитория не реализована (revision-run создаёт новый текстовый артефакт); live-планировщик тимлида в temp-профиле зависит от доступности `deepseek-account` (в temp он отдаёт network-ошибку; в рабочем Desktop аккаунт работает); fallback на qwen предусмотрен.
 
+## 3.7. Чат с тимлидом (реальный DSH Web GUI, temp-профиль, demo)
+
+- **Дефолтная вкладка:** после открытия Orchestrator активна вкладка «Чат»; заголовок «Чат с тимлидом», бейдж «По умолчанию: тимлид», подсказка «Лид по умолчанию: Тимлид», 4 примера-подсказки, композер, сегмент «Живой/Демо» (default live).
+- **Отправка:** `Демо` → сообщение «Сделай небольшую фичу: добавь экспорт CSV в отчёт по заказам» → `POST /api/orchestrator/chat` 201; user-пузырь; ответ тимлида: маршрут `Coding`, команда `Тимлид · Solution architect · Backend developer · QA / tester · Independent reviewer`, «Строгое ревью · задач: 4»; прогресс `Тимлид ведёт задачу…`, `0/4`, статусы задач; `typing`-дубль отсутствует; `origin: chat`, `mode: demo`.
+- **Завершение:** run `run-fb06ce20`: `origin: chat`, `coding`, `completed`, финальный гейт `pass`, задачи `plan/architecture/impl-backend/tests: done`; в чате — «Готово — финальный гейт пройден», итог, excerpt (clamp 3 строки), кнопки «Открыть процесс» и «Итоговый артефакт».
+- **Переходы:** «Итоговый артефакт» → модалка (README, 11 строк, кнопки VS Code/IDEA); «Открыть процесс» → вкладка «Доска», выбран chat-run, 4 карточки, request-line; после `reload` — снова вкладка «Чат 1», 1 сообщение, ответ тимлида с результатом (история из `chat.json`/state).
+- **API/state:** `state.chat` = 1 turn (`roleId: teamlead`, `runId`, `mode: demo`); `run.origin = 'chat'`; `chat.json` в state-dir; тесты: маршрут `/chat` (201, turn/run) в `test/host.test.ts`.
+- **Live-чат:** отдельно не E2E-проверялся в temp (в temp `deepseek-account` отдаёт network-ошибки; live-прогоны не завершались); host использует тот же `createRun(mode: live)` + `createRun`/live-адаптер, что проверенный live quick_answer (§3.3–3.4); в Desktop аккаунт доступен.
+
+## 3.8. UI/UX: дизайн-ревью, отступы, чат (preview + реальный DSH)
+
+- **Метод:** Playwright-замеры `getBoundingClientRect`/`getComputedStyle` на 1600×1000 и 420×900; preview (RU/EN, dark/light) + реальный DSH; полный отчёт — `docs/UI-UX-REVIEW.md`.
+- **До правок:** header/main 18 px, panel +2, chat-head +4 → рассинхрон левого края 2–6 px; «Параметры выполнения» — 5 колонок, селект «Редактор по умолчанию» обрезан «Visual Studio C…»; дубли «(опционально) опционально»; дублирующий typing в чате; план чата в 3 колонки с переносом команды; плотные карточки/модалки.
+- **После правок (замеры):** `headerPad: 12px 20px 0px`, `mainPad: 10px 20px 18px`; табы x=20, контент (banner/chat-head/panel-intro) x=20; mobile 420: header/main 7 px, content x=7; `overflowX=false` на 1600×1000 и 420×900; composer x=20 шириной 1560; селект редактора показывает «Visual Studio Code» целиком (3 колонки; ≤1100 — 2, ≤640 — 1).
+- **Прочие фиксы:** убраны дубли optional у «Рабочей папки» и «Лицензии»; карточки/колонки/баннер/модалки/настройки/роль-карточки/Scout получили единый ритм (20 px gutter, 4/8/12/16, gap 12); чат: план 2 колонки + команда на всю ширину, excerpt clamp 3 строки, без success-toast, busy Enter — no-op, без footer-дубля «Лид по умолчанию», `prefers-reduced-motion`, disabled opacity 0.6.
+- **Скриншоты:** preview `docs/assets/dsh-ui-chat.png`, `dsh-ui-board.png`, `dsh-ui-team.png`, `dsh-ui-skills.png`, `dsh-ui-settings.png`, `dsh-ui-new-run.png`, `dsh-ui-mobile-chat.png`; реальный DSH `docs/assets/dsh-chat-empty.png`, `dsh-chat-done.png`, `dsh-chat-process.png`; артефакт — `docs/assets/dsh-artifact-viewer.png`.
+- **Ограничения:** реальный Electron-shell/масштабирование ОС не аудировались; независимый `ui-reviewer` не завершил отдельный отчёт (см. `docs/UI-UX-REVIEW.md`); на 420 px табы скроллятся горизонтально; названия ролей в данных — англ.
+
+## 3.9. Второй раунд UI/UX: P0/P1 из независимого аудита (preview + реальный DSH)
+
+- **Focus trap/restore:** `useDialogFocus` (dialog.ts) — Artifact modal (focus close), New Run (focus textarea), Inspector (`role=dialog aria-modal`, focus close); Tab/Shift+Tab не выходят, 10–14 нажатий; restore на триггер («Итоговый артефакт», «Новый запуск», карточка задачи). Аудит preview: ART/NEWRUN/INSP open focus inside, trap=true, restore корректный.
+- **Доска + инспектор:** `container-type/name` перенесён на `.orch-board-scroll`; при инспекторе на 1600: scrollW=1078, contentW=1074, lastColRight=1094 ≤ scrollRight=1096; все 6 колонок в видимой области (было 1372 vs 1082, Done/Blocked обрезаны).
+- **Мобильные табы 420:** ≤480 скрыты иконки/счётчики, `flex:1 1 0`; cw=sw=404, все 5 табов left 11..409, height=40, overflowX=false (было Settings x=393..478 за краем).
+- **Chat revision loop (реальный DSH, demo):** source `run-cf9bebec` → artifacts viewer → строка 2 + комментарий → «Отправить на доработку» → вкладка осталась «Чат»; в чате «Тимлид ведёт доработку…» (progress, plan «Доработка #1: Backend developer · backend, testing, planning, architecture»), затем «Готово — доработка прошла финальный гейт», «Итоговый артефакт (доработка 1)», «Открыть процесс»; revision `run-1e274b3b` completed (`backend-dev`, final `pass`), source revision `completed`; «Открыть процесс» → доска, run-1e274b3b, карточка `revision`; старый Completed не показывается. Скриншоты `dsh-chat-revision.png`, `dsh-chat-revision-running.png`, `dsh-chat-process.png`.
+- **Геометрия чата:** `.orch-chat-head` и `.orch-chat-composer` — 980 px по центру; замер headerX=450, composerX=450, w=980; свежий E2E: «Чат 1», результат, «Открыть процесс»/«Итоговый артефакт». Existing-run card в пустом чате при наличии run (preview: 1).
+- **Прочее:** busy Enter — no-op + очистка error при завершении; autoscroll только pinned/новый turn; thread `role=log aria-live`; EN-копирайт без «(s)», «Team Lead»/«тимлид», RU «Запуск не найден»; полные примеры-подсказки; light fallback `ink-3 #5b667a`; chat user-meta 10.5/0.9; request-line скрыт на Board/Chat; touch-targets 36/40–44 (частично); `prefers-reduced-motion`.
+- **Осталось (P1/P2, M1):** touch-targets не везде 44; light-контраст в реальном DSH (fallback исправлен, DSH-токен может перекрыть); mobile topbar 3 ряда; collapsed-роли Team; полная шкала радиусов; «Jev fallback»/«Живой»; scroll-affordance доски на 420; live-чат отдельно не E2E; роль-титулы из данных на англ.
+
 ## 4. Canvas в реальном Web GUI (Playwright)
 
 Сценарий: Chromium headless (`chromium_headless_shell-1187`), viewport 1600×1000, locale `ru-RU`, URL с token; закрыть onboarding-модалку «Войдите…» (кнопка «Закрыть»), кликнуть **Orchestrator** в сайдбаре.
@@ -218,11 +246,13 @@ Standalone preview (те же компоненты, мок-клиент): `node 
 - **Live-пайплайны coding/fullstack/bugfix/design/research** с реальными моделями. Проверены live только `review_only` и `quick_answer` (см. §3.3–3.4); остальные playbook'и — M1.
 - **Kev/JevStyle/AutoJev/TypeSafe hosted** в реальном запуске (проверен только JEV-9B Core ML); primary **Alfagen/DeepSeek 4.1 Flash** live (VPN отключён; fallback проверен);
 - Skill Scout: только GitHub `SKILL.md`; анонимные лимиты GitHub без `GITHUB_TOKEN`; LLM-анализ может деградировать в эвристику; импорт только в карантин (авто-активации нет);
+- **чат:** demo-прогон проверен end-to-end в реальном DSH; live-чат отдельно не E2E-проверялся в temp (deepseek-account network);
+- **UI/UX:** независимый дизайн-ревьюер не завершил отчёт; замеры и ревью — авторские (lead) в Chromium/preview и temp-Web DSH, без реального Electron-масштабирования ОС;
 - полный перезапуск Desktop с новым профилем (HMR-загрузка проверена);
 - artifact viewer: реальный запуск VS Code/IDEA (только dryRun + поиск приложений); чтение README-файла из `artifact.files` (код есть; live-проверка текстового артефакта — да); live LLM-планировщик тимлида в temp-профиле (demo-эвристика проверена; в рабочем Desktop аккаунт deepseek-account доступен);
 - **Desktop-профиль**: установка в рабочий `~/.dsh/profiles/desktop` и реальный Electron shell. Проверен scratch web-профиль на том же установленном runtime. Скрипт `scripts/install-desktop.sh` проверен на копии профиля (link + pnpm install).
 - **HMR/горячая перезагрузка** клиента, React 19, DSH 0.3.x, мульти-пир/remote/TLS.
-- **Онлайн-поиск скилов**, SSE, worktree, удалённые воркеры, LLM-планировщик тимлида.
+- **Онлайн-поиск скилов**, SSE, worktree, удалённые воркеры, LLM-планировщик тимлида (для revision-плана реализован; для playbook-плана — шаблон).
 - **Verification-команды** из playbook'ов: движок умеет запускать и прикладывать evidence, встроенные playbook'и команд не содержат.
 - **Стоимость/качество** на реальных моделях: метрики M1 (first-pass rate, caught/escaped defects, cost/latency) ещё не снимались.
 

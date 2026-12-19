@@ -18,6 +18,8 @@ import {
   type ArtifactReadResponse,
   type ArtifactRevisionRequest,
   type ArtifactRevisionResponse,
+  type ChatRequest,
+  type ChatResponse,
   type CreateRunRequest,
   type CreateRunResponse,
   type ImportSkillRequest,
@@ -82,6 +84,8 @@ export interface OrchestratorClient {
   importSkill(input: ImportSkillRequest, signal?: AbortSignal): Promise<ImportSkillResponse>
   /** POST /skills/scout — search the internet, analyze candidates and import the best into quarantine. */
   scoutSkills(input: SkillScoutRequest, signal?: AbortSignal): Promise<SkillScoutResponse>
+  /** POST /chat — send a normal chat message to the teamlead; starts an orchestrated run. */
+  sendChatMessage(input: ChatRequest, signal?: AbortSignal): Promise<ChatResponse>
   /** POST /artifacts/read — read README or the final artifact text (with revision history). */
   readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse>
   /** POST /artifacts/open — open the artifact README/file in VS Code or IntelliJ IDEA. */
@@ -176,6 +180,14 @@ function parseImportResponse(value: unknown): ImportSkillResponse {
   requireEntity(record['skill'], 'import response.skill')
   if (typeof record['quarantine'] !== 'boolean') throw invalidResponse('import response.quarantine')
   return { skill: record['skill'] as ImportSkillResponse['skill'], quarantine: record['quarantine'], state }
+}
+
+function parseChatResponse(value: unknown): ChatResponse {
+  const record = asRecord(value, 'chat response')
+  const state = requireState(record['state'], 'chat response.state')
+  requireEntity(record['run'], 'chat response.run')
+  requireEntity(record['turn'], 'chat response.turn')
+  return { turn: record['turn'] as ChatResponse['turn'], run: record['run'] as ChatResponse['run'], state }
 }
 
 function parseArtifactReadResponse(value: unknown): ArtifactReadResponse {
@@ -387,6 +399,10 @@ export class HttpOrchestratorClient implements OrchestratorClient {
 
   async scoutSkills(input: SkillScoutRequest, signal?: AbortSignal): Promise<SkillScoutResponse> {
     return parseScoutResponse(await this.request('skillsScout', 'POST', input, signal))
+  }
+
+  async sendChatMessage(input: ChatRequest, signal?: AbortSignal): Promise<ChatResponse> {
+    return parseChatResponse(await this.request('chat', 'POST', input, signal))
   }
 
   async readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse> {

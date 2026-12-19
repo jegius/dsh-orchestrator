@@ -24,6 +24,7 @@ import type {
   ArtifactComment,
   ArtifactRevision,
   ArtifactRevisionStatus,
+  ChatTurn,
   CheckStatus,
   EditorChoice,
   EvidenceItem,
@@ -86,6 +87,8 @@ import type {
   ArtifactReadResponse,
   ArtifactRevisionRequest,
   ArtifactRevisionResponse,
+  ChatRequest,
+  ChatResponse,
   CreateRunRequest,
   CreateRunResponse,
   DshProviderModels,
@@ -471,6 +474,7 @@ export class OrchestratorService extends Service {
       playbooks: this.playbookSummaries(),
       runs,
       ...(active !== undefined ? { activeRunId: active } : {}),
+      chat: this.store.getChatTurns(),
       jev: this.jevStatus,
       capabilities: {
         demo: true,
@@ -1585,6 +1589,41 @@ export class OrchestratorService extends Service {
     })
     this.stateRevision += 1
     return { ...imported, state: this.getState() }
+  }
+
+  // ---------------------------------------------------------------------
+  // Teamlead chat: a normal chat message starts an orchestrated run
+  // ---------------------------------------------------------------------
+
+  /** Send a chat message to the teamlead; creates a normal orchestrated run and records the turn. */
+  async sendChatMessage(input: ChatRequest): Promise<ChatResponse> {
+    this.assertReady()
+    if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
+    const message = typeof input.message === 'string' ? input.message.trim() : ''
+    if (message.length === 0) throw badRequest('message is required and must not be empty.')
+    if (message.length > 4000) throw badRequest('message is too long (max 4000 characters).')
+    const mode: RunMode = input.mode === 'demo' ? 'demo' : 'live'
+    if (input.playbookId !== undefined && typeof input.playbookId !== 'string') throw badRequest('playbookId must be a string.')
+    const created = await this.createRun({
+      request: message,
+      mode,
+      ...(input.playbookId !== undefined ? { playbookId: input.playbookId } : {}),
+    })
+    const run = created.run
+    run.origin = 'chat'
+    this.emit(run, 'run.started', 'Teamlead chat message: ' + clipText(message, 140), undefined, { origin: 'chat', mode })
+    await this.persist(run)
+    const turn: ChatTurn = {
+      id: 'chat-' + randomUUID().slice(0, 8),
+      roleId: 'teamlead',
+      text: message,
+      runId: run.id,
+      mode,
+      createdAt: nowIso(),
+    }
+    await this.store.appendChatTurn(turn)
+    this.stateRevision += 1
+    return { turn, run, state: this.getState() }
   }
 
   // ---------------------------------------------------------------------

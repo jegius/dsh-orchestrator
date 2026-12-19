@@ -295,6 +295,7 @@ function makeFakeService() {
     readArtifact: async (input: { runId: string }) => { calls.push('readArtifact'); return { runId: input.runId, title: 'README.md', kind: 'artifact-text', content: '# Final answer', truncated: false, files: [], revisions: [] } },
     openArtifact: async (input: { runId: string; editor?: string }) => { calls.push('openArtifact:' + (input.editor ?? 'default')); return { runId: input.runId, editor: input.editor ?? 'vscode', app: 'Visual Studio Code', path: '/tmp/readme.md', opened: true, materialized: true } },
     requestArtifactRevision: async (input: { runId: string }) => { calls.push('requestArtifactRevision'); return { revision: { id: 'rev-1', sourceRunId: input.runId, revisionRunId: 'run-rev', comments: [], createdAt: '2026-12-19T00:00:00.000Z', status: 'running', planSource: 'heuristic', plannedRoleId: 'backend-dev', plannedSkillIds: [], planRationale: 'test', taskTitle: 'Revise' }, run: { id: 'run-rev', status: 'running' }, sourceRun: { id: input.runId }, state } },
+    sendChatMessage: async (input: { message: string; mode?: string }) => { calls.push('sendChatMessage'); return { turn: { id: 'chat-1', roleId: 'teamlead', text: input.message, runId: 'run-chat', mode: input.mode ?? 'live', createdAt: '2026-12-19T00:00:00.000Z' }, run: { id: 'run-chat', status: 'running' }, state } },
     updateSettings: async () => { calls.push('updateSettings'); return { state } },
     testJev: async () => { calls.push('testJev'); return { status: { configured: true, reachable: false, mode: 'auto' }, state } },
   }
@@ -372,6 +373,13 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
   assert.equal(revised.status, 201)
   assert.equal((await revised.json()).run.id, 'run-rev')
   assert.ok(fake.calls.includes('requestArtifactRevision'))
+  const chat = await request(API_ROUTES.chat, { method: 'POST', body: JSON.stringify({ message: 'Hello teamlead', mode: 'live' }) })
+  assert.equal(chat.status, 201)
+  const chatBody = await chat.json()
+  assert.equal(chatBody.turn.text, 'Hello teamlead')
+  assert.equal(chatBody.turn.roleId, 'teamlead')
+  assert.equal(chatBody.run.id, 'run-chat')
+  assert.ok(fake.calls.includes('sendChatMessage'))
   const settings = await request(API_ROUTES.settings, { method: 'POST', body: JSON.stringify({ jev: { mode: 'heuristic' } }) })
   assert.equal(settings.status, 200)
   const jev = await request(API_ROUTES.jevTest, { method: 'POST', body: JSON.stringify({}) })

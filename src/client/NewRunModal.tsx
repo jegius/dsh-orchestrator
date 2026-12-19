@@ -3,6 +3,7 @@
  * Demo runs go through POST /api/orchestrator/demo; live runs through /runs.
  */
 import { useEffect, useRef, useState } from 'react'
+import { useDialogFocus } from './dialog.ts'
 import type { PlaybookId, PlaybookSummary, RunMode } from '../core/types.ts'
 import { Icon } from './icons.tsx'
 import type { Translate } from './strings.ts'
@@ -31,6 +32,8 @@ export function NewRunModal({ t, playbooks, defaultMode, liveUnavailable, onClos
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const modalRef = useRef<HTMLDivElement>(null)
+  useDialogFocus(modalRef)
   const submittingRef = useRef(false)
 
   useEffect(() => {
@@ -91,7 +94,7 @@ export function NewRunModal({ t, playbooks, defaultMode, liveUnavailable, onClos
         if (event.target === event.currentTarget && !submittingRef.current) onClose()
       }}
     >
-      <div className="orch-modal" role="dialog" aria-modal="true" aria-labelledby="orch-new-run-title">
+      <div className="orch-modal" role="dialog" aria-modal="true" ref={modalRef} aria-labelledby="orch-new-run-title">
         <div className="orch-modal-head">
           <span className="orch-settings-icon"><Icon name="plus" size={15} /></span>
           <div className="orch-modal-head-text">
@@ -130,6 +133,7 @@ export function NewRunModal({ t, playbooks, defaultMode, liveUnavailable, onClos
             <textarea
               id="orch-new-run-request"
               ref={textareaRef}
+              data-autofocus
               className="orch-textarea"
               rows={4}
               value={request}

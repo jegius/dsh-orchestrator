@@ -483,10 +483,23 @@ export interface Run {
   updatedAt: IsoDate
   startedAt?: IsoDate
   finishedAt?: IsoDate
+  /** Origin of the run: ordinary UI/board or the teamlead chat. */
+  origin?: 'chat' | 'ui'
   /** Monotone snapshot revision for optimistic UI and persistence. */
   revision: number
   eventSeq: number
   events: RunEvent[]
+}
+
+/** One user message sent to the teamlead chat; the run carries the lead's work. */
+export interface ChatTurn {
+  id: string
+  /** Default interlocutor: teamlead. */
+  roleId: RoleId
+  text: string
+  runId: RunId
+  mode: RunMode
+  createdAt: IsoDate
 }
 
 export type EditorChoice = 'vscode' | 'idea'
@@ -612,6 +625,8 @@ export interface OrchestratorState {
   playbooks: PlaybookSummary[]
   runs: Run[]
   activeRunId?: RunId
+  /** Teamlead chat transcript (user messages; lead replies are derived from runs). */
+  chat?: ChatTurn[]
   jev: JevStatus
   capabilities: OrchestratorCapabilities
 }

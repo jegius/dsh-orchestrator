@@ -14,6 +14,7 @@ import {
   type ArtifactOpenRequest,
   type ArtifactReadRequest,
   type ArtifactRevisionRequest,
+  type ChatRequest,
   type CreateRunRequest,
   type ImportSkillRequest,
   type JevTestRequest,
@@ -176,6 +177,15 @@ export function createRoutes(service: OrchestratorService): RouteRegistration[] 
       fetch: handle(async (request) => {
         const body = asRecord(await readJson<unknown>(request)) as unknown as SkillScoutRequest
         return json(await service.scoutSkills(body))
+      }),
+    },
+    {
+      path: API_ROUTES.chat,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as ChatRequest
+        return json(await service.sendChatMessage(body), 201)
       }),
     },
     {

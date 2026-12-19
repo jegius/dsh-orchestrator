@@ -3,6 +3,7 @@
  * pinpoint comments and "send to teamlead for revision".
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useDialogFocus } from './dialog.ts'
 import type { ArtifactCommentInput, ArtifactOpenResponse, ArtifactReadResponse } from '../core/protocol.ts'
 import type { EditorChoice, OrchestratorState, Run, RunId } from '../core/types.ts'
 import type { OrchestratorClient } from './api.ts'
@@ -19,6 +20,8 @@ export interface ArtifactViewerProps {
   onClose: () => void
   onSnapshot: (state: OrchestratorState) => void
   onOpenRun: (runId: RunId) => void
+  /** Called after a revision run is created; keeps the current tab (chat stays chat). */
+  onRevisionStarted: (runId: RunId) => void
   notify: (kind: 'success' | 'error' | 'info', message: string) => void
 }
 
@@ -46,7 +49,7 @@ const REVISION_TONE: Record<string, 'neutral' | 'info' | 'success' | 'warn' | 'd
   cancelled: 'neutral',
 }
 
-export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapshot, onOpenRun, notify }: ArtifactViewerProps) {
+export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapshot, onOpenRun, onRevisionStarted, notify }: ArtifactViewerProps) {
   const [read, setRead] = useState<ArtifactReadResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -62,8 +65,10 @@ export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapsho
   const [openResult, setOpenResult] = useState<ArtifactOpenResponse | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
   const readerRef = useRef<HTMLDivElement>(null)
+  const modalRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const sendingRef = useRef(false)
+  useDialogFocus(modalRef)
   const defaultEditor = state.settings.editor.default
   const editable = run.status === 'completed' || run.status === 'needs_human'
 
@@ -213,7 +218,7 @@ export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapsho
       onSnapshot(result.state)
       notify('success', t('artifact.revisionSent', { role: roleTitle, count: comments.length, runId: result.run.id }))
       onClose()
-      onOpenRun(result.run.id)
+      onRevisionStarted(result.run.id)
     } catch (error: unknown) {
       const text = t('artifact.revisionError', { message: describeError(t, error) })
       setSendError(text)
@@ -238,7 +243,7 @@ export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapsho
       className="orch-modal-backdrop"
       onMouseDown={event => { if (event.target === event.currentTarget && !sendingRef.current) onClose() }}
     >
-      <div className="orch-modal orch-artifact-modal" role="dialog" aria-modal="true" aria-label={t('artifact.title')}>
+      <div className="orch-modal orch-artifact-modal" role="dialog" aria-modal="true" aria-label={t('artifact.title')} ref={modalRef}>
         <div className="orch-modal-head">
           <span className="orch-settings-icon"><Icon name="file" size={15} /></span>
           <div className="orch-modal-head-text">
@@ -247,7 +252,7 @@ export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapsho
               {run.id} · {t('artifact.subtitle', { playbook: state.playbooks.find(playbook => playbook.id === run.playbookId)?.title ?? run.playbookId })}
             </p>
           </div>
-          <button type="button" className="orch-icon-btn" onClick={onClose} aria-label={t('artifact.close')} title={t('artifact.close')}>
+          <button type="button" className="orch-icon-btn" onClick={onClose} aria-label={t('artifact.close')} title={t('artifact.close')} data-autofocus>
             <Icon name="x" size={14} />
           </button>
         </div>

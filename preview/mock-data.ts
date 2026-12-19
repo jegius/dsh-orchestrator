@@ -1771,6 +1771,7 @@ export function buildInitialState(now: number, options: { empty?: boolean } = {}
     skills,
     playbooks,
     runs,
+    chat: [],
     jev: buildInitialJev(now),
     capabilities: { demo: true, liveExecution: true, remoteWorkers: false, skillImport: true, skillScout: false },
   }

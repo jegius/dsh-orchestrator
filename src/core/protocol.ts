@@ -11,6 +11,7 @@ import type {
   PlaybookId,
   ReviewDepth,
   ArtifactRevision,
+  ChatTurn,
   EditorChoice,
   RoleConfig,
   RoleId,
@@ -38,6 +39,7 @@ export const API_ROUTES = {
   skillsImport: `${API_PREFIX}/skills/import`,
   skillsScout: `${API_PREFIX}/skills/scout`,
   artifactRead: `${API_PREFIX}/artifacts/read`,
+  chat: `${API_PREFIX}/chat`,
   artifactOpen: `${API_PREFIX}/artifacts/open`,
   artifactRevisions: `${API_PREFIX}/artifacts/revisions`,
   settings: `${API_PREFIX}/settings`,
@@ -239,6 +241,19 @@ export interface SkillScoutResponse {
   candidates: SkillScoutCandidate[]
   imported: number
   report: string
+  state: OrchestratorState
+}
+
+export interface ChatRequest {
+  message: string
+  /** Defaults to live: a chat message starts real orchestration work. */
+  mode?: RunMode
+  playbookId?: PlaybookId
+}
+
+export interface ChatResponse {
+  turn: ChatTurn
+  run: Run
   state: OrchestratorState
 }
 
