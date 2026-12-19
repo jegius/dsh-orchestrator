@@ -46,6 +46,10 @@ import type {
 } from '../src/core/protocol.ts'
 import { OrchestratorApiError, type OrchestratorClient } from '../src/client/api.ts'
 import type { SkillReviewDecisionRequest, SkillReviewDecisionResponse, SkillReviewStartRequest, SkillReviewStartResponse } from '../src/core/skill-review.ts'
+import type { RoleCreateRequest, RoleCreateResponse, RoleDesignStartRequest, RoleDesignStartResponse } from '../src/core/role-design.ts'
+import { createMockRole, designMockRole } from './mock-role-design.ts'
+import { advanceMockRuns } from './mock-advance.ts'
+import type { MockOrchestratorClientOptions } from './mock-options.ts'
 import { decideMockSkillReview, startMockSkillReview } from './mock-skill-review.ts'
 import { waitForSignal } from './mock-wait.ts'
 import {
@@ -59,15 +63,7 @@ import {
   simulatedFinalArtifact,
   simulatedFinalReview,
   slugify,
-  stepSimulatedRun,
 } from './mock-data.ts'
-
-export interface MockOrchestratorClientOptions {
-  /** Start with no runs to inspect the empty state and its demo CTA. */
-  empty?: boolean
-  /** Simulated network latency in milliseconds (default 70). */
-  delayMs?: number
-}
 
 export class MockOrchestratorClient implements OrchestratorClient {
   private state: OrchestratorState
@@ -115,22 +111,7 @@ export class MockOrchestratorClient implements OrchestratorClient {
 
   /** Advance newly created (simulated) runs one visible step per poll. */
   private advance(): void {
-    let changed = false
-    const now = Date.now()
-    for (const run of this.state.runs) {
-      if (!this.simulated.has(run.id)) continue
-      if (stepSimulatedRun(run, this.state.settings.execution.maxConcurrentTasks, now)) changed = true
-    }
-    if (!changed) return
-    this.touch()
-    const activeId = this.state.activeRunId
-    if (activeId !== undefined) {
-      const active = this.state.runs.find(run => run.id === activeId)
-      if (active !== undefined && (active.status === 'completed' || active.status === 'cancelled' || active.status === 'failed')) {
-        const nextActive = this.state.runs.find(run => run.status === 'running' || run.status === 'planning')
-        if (nextActive !== undefined) this.state.activeRunId = nextActive.id
-      }
-    }
+    advanceMockRuns({ state: this.state, simulated: this.simulated, touch: () => { this.touch() } })
   }
 
   private finishRunIfDone(run: Run, nowIso: string): void {
@@ -667,6 +648,16 @@ export class MockOrchestratorClient implements OrchestratorClient {
     this.state.jev = status
     this.touch()
     return { status: clone(status), state: this.snapshot() }
+  }
+
+  async createRole(input: RoleCreateRequest, signal?: AbortSignal): Promise<RoleCreateResponse> {
+    await this.wait(signal, 240)
+    return createMockRole({ state: this.state, nextRunSeq: () => { this.runSeq += 1; return this.runSeq }, snapshot: () => this.snapshot(), touch: () => { this.touch() } }, input)
+  }
+
+  async designRole(input: RoleDesignStartRequest, signal?: AbortSignal): Promise<RoleDesignStartResponse> {
+    await this.wait(signal, 320)
+    return designMockRole({ state: this.state, nextRunSeq: () => { this.runSeq += 1; return this.runSeq }, snapshot: () => this.snapshot(), touch: () => { this.touch() } }, input)
   }
 
   async startSkillReview(input: SkillReviewStartRequest, signal?: AbortSignal): Promise<SkillReviewStartResponse> {

@@ -33,6 +33,13 @@ import {
 import type { OrchestratorState, RoleId, RunActionInput, RunId } from '../core/types.ts'
 import type { ArtifactOpenRequest, ArtifactOpenResponse, ArtifactReadRequest, ArtifactReadResponse, ArtifactRevisionRequest, ArtifactRevisionResponse, ChatRequest, ChatResponse } from '../core/protocol.ts'
 import {
+  ROLE_DESIGN_ROUTES,
+  type RoleCreateRequest,
+  type RoleCreateResponse,
+  type RoleDesignStartRequest,
+  type RoleDesignStartResponse,
+} from '../core/role-design.ts'
+import {
   SKILL_REVIEW_ROUTES,
   type SkillReviewDecisionRequest,
   type SkillReviewDecisionResponse,
@@ -57,6 +64,7 @@ import {
   parseStateResponse,
 } from './api-parsers.ts'
 import { parseSkillReviewDecisionResponse, parseSkillReviewStartResponse } from './skill-review-parsers.ts'
+import { parseRoleCreateResponse, parseRoleDesignStartResponse } from './role-design-parsers.ts'
 
 export { OrchestratorApiError, isAbortError, isOrchestratorApiError } from './api-errors.ts'
 export { parseStateResponse } from './api-parsers.ts'
@@ -92,6 +100,10 @@ export interface OrchestratorClient {
   updateSettings(patch: SettingsPatch, signal?: AbortSignal): Promise<SettingsUpdateResponse>
   /** POST /jev/test — probe Jev with optional draft overrides; returns status + fresh state. */
   testJev(input?: JevTestRequest, signal?: AbortSignal): Promise<JevTestResponse>
+  /** POST /roles/create — add a team member from the manual form. */
+  createRole(input: RoleCreateRequest, signal?: AbortSignal): Promise<RoleCreateResponse>
+  /** POST /roles/design — let the teamlead design a new archetype (skills, models, competencies). */
+  designRole(input: RoleDesignStartRequest, signal?: AbortSignal): Promise<RoleDesignStartResponse>
   /** POST /skills/review — teamlead analyzes a skill through the skill_review pipeline. */
   startSkillReview(input: SkillReviewStartRequest, signal?: AbortSignal): Promise<SkillReviewStartResponse>
   /** POST /skills/review/decision — agree with the teamlead: promote out of quarantine or delete. */
@@ -114,7 +126,7 @@ export interface HttpOrchestratorClientOptions {
   fetchImpl?: typeof fetch
 }
 
-type RouteName = keyof typeof API_ROUTES | keyof typeof SKILL_REVIEW_ROUTES
+type RouteName = keyof typeof API_ROUTES | keyof typeof SKILL_REVIEW_ROUTES | keyof typeof ROLE_DESIGN_ROUTES
 
 function parseJsonText(text: string): unknown {
   if (text.trim() === '') return undefined
@@ -165,7 +177,7 @@ export class HttpOrchestratorClient implements OrchestratorClient {
   }
 
   private url(route: RouteName): string {
-    const path = route in API_ROUTES ? API_ROUTES[route as keyof typeof API_ROUTES] : SKILL_REVIEW_ROUTES[route as keyof typeof SKILL_REVIEW_ROUTES]
+    const path = route in API_ROUTES ? API_ROUTES[route as keyof typeof API_ROUTES] : route in SKILL_REVIEW_ROUTES ? SKILL_REVIEW_ROUTES[route as keyof typeof SKILL_REVIEW_ROUTES] : ROLE_DESIGN_ROUTES[route as keyof typeof ROLE_DESIGN_ROUTES]
     const suffix = path.slice(API_PREFIX.length)
     return this.baseUrl === '' ? path : `${this.baseUrl}${suffix}`
   }
@@ -249,6 +261,14 @@ export class HttpOrchestratorClient implements OrchestratorClient {
 
   async testJev(input: JevTestRequest = {}, signal?: AbortSignal): Promise<JevTestResponse> {
     return parseJevTestResponse(await this.request('jevTest', 'POST', input, signal))
+  }
+
+  async createRole(input: RoleCreateRequest, signal?: AbortSignal): Promise<RoleCreateResponse> {
+    return parseRoleCreateResponse(await this.request('createRole', 'POST', input, signal))
+  }
+
+  async designRole(input: RoleDesignStartRequest, signal?: AbortSignal): Promise<RoleDesignStartResponse> {
+    return parseRoleDesignStartResponse(await this.request('designRole', 'POST', input, signal))
   }
 
   async startSkillReview(input: SkillReviewStartRequest, signal?: AbortSignal): Promise<SkillReviewStartResponse> {

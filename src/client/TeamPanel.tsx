@@ -6,14 +6,13 @@
  * matches an author's model is surfaced as an independence warning.
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import type { ModelBinding, OrchestratorState, RoleConfig, RoleId } from '../core/types.ts'
+import type { OrchestratorState, RoleConfig, RoleId } from '../core/types.ts'
 import type { DshModelOption, ModelCatalogResponse } from '../core/protocol.ts'
 import type { OrchestratorClient } from './api.ts'
-import { Icon, type IconName } from './icons.tsx'
+import { Icon } from './icons.tsx'
 import {
   ACCENTS,
   accentColor,
-  accentId,
   accentNameKey,
   conflictForRole,
   describeError,
@@ -22,80 +21,10 @@ import {
   type ConflictRole,
 } from './model.ts'
 import { roleAccentStyle } from './ui.tsx'
+import { AddMemberModal } from './AddMemberModal.tsx'
+import { draftFromRole, isProtectedReviewer, KIND_ICON, modelFromDraft, validateDraft, type RoleDraft } from './role-draft.ts'
+import { detectMemberLang, memberCopy } from './member-strings.ts'
 import type { StringKey, Translate } from './strings.ts'
-
-interface RoleDraft {
-  title: string
-  description: string
-  systemPrompt: string
-  modelKind: 'dsh' | 'openai'
-  provider: string
-  model: string
-  baseUrl: string
-  apiKeyEnv: string
-  reasoningEffort: string
-  skillIds: string[]
-  reviewSkillIds: string[]
-  canReview: boolean
-  enabled: boolean
-  accent: string
-}
-
-function draftFromRole(role: RoleConfig): RoleDraft {
-  const model = role.model
-  return {
-    title: role.title,
-    description: role.description,
-    systemPrompt: role.systemPrompt,
-    modelKind: model.kind,
-    provider: model.kind === 'dsh' ? model.provider : '',
-    model: model.model,
-    baseUrl: model.kind === 'openai' ? model.baseUrl : '',
-    apiKeyEnv: model.kind === 'openai' ? (model.apiKeyEnv ?? '') : '',
-    reasoningEffort: model.kind === 'dsh' ? (model.reasoningEffort ?? '') : '',
-    skillIds: [...role.skillIds],
-    reviewSkillIds: [...(role.reviewSkillIds ?? [])],
-    canReview: role.canReview,
-    enabled: role.enabled,
-    accent: accentId(role.accent),
-  }
-}
-
-function modelFromDraft(draft: RoleDraft): ModelBinding {
-  if (draft.modelKind === 'openai') {
-    return {
-      kind: 'openai',
-      baseUrl: draft.baseUrl.trim(),
-      model: draft.model.trim(),
-      ...(draft.apiKeyEnv.trim() !== '' ? { apiKeyEnv: draft.apiKeyEnv.trim() } : {}),
-    }
-  }
-  return {
-    kind: 'dsh',
-    provider: draft.provider.trim(),
-    model: draft.model.trim(),
-    ...(draft.reasoningEffort.trim() !== '' ? { reasoningEffort: draft.reasoningEffort.trim() } : {}),
-  }
-}
-
-function isProtectedReviewer(role: RoleConfig): boolean {
-  return role.kind === 'reviewer' || role.id === 'reviewer'
-}
-
-function validateDraft(draft: RoleDraft, t: Translate, protectedReviewer = false): string | undefined {
-  if (draft.title.trim() === '') return t('team.nameEmpty')
-  // The review gate requires an independent reviewer with at least one review skill.
-  if (protectedReviewer && draft.reviewSkillIds.length === 0) return t('team.reviewSkillsRequired')
-  if (draft.modelKind === 'dsh') {
-    if (draft.provider.trim() === '' || draft.model.trim() === '') return t('team.modelEmpty')
-  } else {
-    if (draft.baseUrl.trim() === '' || draft.model.trim() === '') return t('team.baseUrlEmpty')
-    if (!/^https?:\/\//i.test(draft.baseUrl.trim())) return t('team.baseUrlInvalid')
-  }
-  return undefined
-}
-
-const KIND_ICON: Record<RoleConfig['kind'], IconName> = { lead: 'briefcase', expert: 'users', reviewer: 'shield' }
 
 export interface TeamPanelProps {
   state: OrchestratorState
@@ -120,6 +49,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
   const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null)
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
+  const [addOpen, setAddOpen] = useState(false)
 
   const loadCatalog = async () => {
     setCatalogLoading(true)
@@ -283,6 +213,10 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
         </div>
         <div className="orch-panel-intro-actions">
           <span className="orch-chip"><Icon name="users" size={11} />{t('team.count', { n: state.roles.length })}</span>
+          <button type="button" className="orch-btn orch-btn-primary orch-btn-sm" onClick={() => { setAddOpen(true) }}>
+            <Icon name="plus" size={12} />
+            {memberCopy(detectMemberLang(t)).addMember}
+          </button>
           <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => void loadCatalog()} disabled={catalogLoading}>
             <Icon name={catalogLoading ? 'rotate' : 'cpu'} size={12} className={catalogLoading ? 'orch-spin' : undefined} />
             {t('team.modelsRefresh')}
@@ -405,6 +339,15 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                   />
                 </label>
               </div>
+
+              {role.competencies !== undefined && role.competencies.length > 0 ? (
+                <div className="orch-field">
+                  <span className="orch-label">{memberCopy(detectMemberLang(t)).competencies}</span>
+                  <div className="orch-skill-tags">
+                    {role.competencies.map(item => <span className="orch-tag" key={item}>{item}</span>)}
+                  </div>
+                </div>
+              ) : null}
 
               <div className="orch-field">
                 <span className="orch-label">{t('team.modelKind')}</span>
@@ -677,6 +620,16 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
           )
         })}
       </div>
+      {addOpen ? (
+        <AddMemberModal
+          state={state}
+          client={client}
+          t={t}
+          onClose={() => { setAddOpen(false) }}
+          onSnapshot={onSnapshot}
+          notify={notify}
+        />
+      ) : null}
     </div>
   )
 }

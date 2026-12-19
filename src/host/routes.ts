@@ -30,6 +30,8 @@ import type { OrchestratorService } from './service.ts'
 import { OrchestratorError, badRequest } from './errors.ts'
 import { SKILL_REVIEW_ROUTES, type SkillReviewDecisionRequest, type SkillReviewStartRequest } from '../core/skill-review.ts'
 import { decideSkillReview, startSkillReview } from './skill-review.ts'
+import { ROLE_DESIGN_ROUTES, type RoleCreateRequest, type RoleDesignStartRequest } from '../core/role-design.ts'
+import { createCustomRole, startRoleDesign } from './role-design.ts'
 
 export interface RouteRegistration {
   path: string
@@ -180,6 +182,24 @@ export function createRoutes(service: OrchestratorService): RouteRegistration[] 
       fetch: handle(async (request) => {
         const body = asRecord(await readJson<unknown>(request)) as unknown as SkillScoutRequest
         return json(await service.scoutSkills(body))
+      }),
+    },
+    {
+      path: ROLE_DESIGN_ROUTES.createRole,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as RoleCreateRequest
+        return json(await createCustomRole(service, body), 201)
+      }),
+    },
+    {
+      path: ROLE_DESIGN_ROUTES.designRole,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as RoleDesignStartRequest
+        return json(await startRoleDesign(service, body), 201)
       }),
     },
     {

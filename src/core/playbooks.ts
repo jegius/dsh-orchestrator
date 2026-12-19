@@ -14,6 +14,7 @@ import {
   RESEARCH_REVIEW_SKILLS,
   getPlaybook,
 } from './playbooks-catalog.ts'
+import { reviewOnlySeeds, roleDesignSeeds } from './extra-playbooks.ts'
 
 export { BUILTIN_PLAYBOOKS, PLAYBOOK_IDS, getPlaybook } from './playbooks-catalog.ts'
 
@@ -512,28 +513,8 @@ export function expandPlaybook(playbookOrId: Playbook | PlaybookId, route: Routi
       return [analysis, architecture, plan, backend, frontend, integration, qa]
     }
 
-    case 'review_only': {
-      return [
-        baseSeed(
-          'review',
-          'Independent review',
-          'Review the supplied artifact/request against the stated criteria. Inspect the actual artifact, verify facts and claims, run or inspect checks where possible and report findings with evidence. Do not rewrite the artifact; return a verdict with actionable findings.\n\n' + ctx,
-          'reviewer',
-          'review',
-          [],
-          [...new Set([...taskSkillIds, ...CODE_REVIEW_SKILLS])],
-          [
-            'Every acceptance criterion is explicitly checked with evidence.',
-            'Findings include severity, concrete evidence and required fixes where applicable.',
-            'The verdict follows from the findings; no unverified claim is treated as passed.',
-          ],
-          [],
-          ['review-core', 'review-code', 'review-tests', 'review-final'],
-          'strict',
-          { reviewerRoleId: 'teamlead', maxRevisions: 1 },
-        ),
-      ]
-    }
+    case 'review_only':
+      return reviewOnlySeeds(ctx, taskSkillIds)
 
     case 'skill_review': {
       return [
@@ -575,6 +556,9 @@ export function expandPlaybook(playbookOrId: Playbook | PlaybookId, route: Routi
         ),
       ]
     }
+
+    case 'role_design':
+      return roleDesignSeeds()
 
     default:
       throw new Error('No expansion defined for playbook: ' + playbook.id)

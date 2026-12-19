@@ -73,7 +73,7 @@ import {
   routeFromJev,
   submitArtifact,
 } from '../core/index.ts'
-import type { RouterCatalog } from '../core/index.ts'
+import type { RoleCreateRequest, RoleCreateResponse, RouterCatalog } from '../core/index.ts'
 import type {
   ArtifactOpenRequest,
   ArtifactOpenResponse,
@@ -110,6 +110,8 @@ import { JevClient, type JevAttempt } from './jev-client.ts'
 import { DemoAdapter } from './runner.ts'
 import { DshSubagentAdapter } from './runner-dsh.ts'
 import { runSkillScout, type ScoutLlm } from './scout.ts'
+import { createScoutAnalyst } from './llm-analyst.ts'
+import { applyRoleDesignRun } from './role-design.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
 import { OrchestratorError, badRequest, conflict, limitExceeded, notFound } from './errors.ts'
 import { MAX_REQUEST_CHARS, RevisionPlan, clipText, execFileAsync, extractJsonObject, isPathInside, resolveEditorApp } from './service-helpers.ts'
@@ -818,6 +820,8 @@ export class OrchestratorService extends Service {
         this.notifyWaiters(runId)
         const settled = this.store.getRun(runId)
         if (settled && !isActive(settled.status)) void this.syncRevisionStatus(settled).catch(() => undefined)
+        // Teamlead-designed roles are applied once the role_design run settles (idempotent by originRunId).
+        void applyRoleDesignRun(this, runId).catch(() => undefined)
       })
     this.driverPromises.set(runId, promise)
   }
@@ -1421,6 +1425,29 @@ export class OrchestratorService extends Service {
   // Configuration, roles, skills, Jev
   // ---------------------------------------------------------------------
 
+  /** Persist a role created manually or by the teamlead role_design pipeline. */
+  async createRole(input: RoleCreateRequest): Promise<RoleCreateResponse> {
+    this.assertReady()
+    const role = await this.store.addRole({
+      title: input.title,
+      description: input.description,
+      kind: input.kind,
+      systemPrompt: input.systemPrompt,
+      model: { kind: 'dsh', provider: input.model.provider, model: input.model.model },
+      ...(input.fallbackModel !== undefined ? { fallbackModel: { kind: 'dsh', provider: input.fallbackModel.provider, model: input.fallbackModel.model } } : {}),
+      skillIds: input.skillIds,
+      ...(input.reviewSkillIds !== undefined ? { reviewSkillIds: input.reviewSkillIds } : {}),
+      ...(input.competencies !== undefined ? { competencies: input.competencies } : {}),
+      ...(input.originRunId !== undefined ? { originRunId: input.originRunId } : {}),
+      canReview: input.canReview,
+      ...(input.accent !== undefined ? { accent: input.accent } : {}),
+      custom: true,
+      enabled: input.enabled ?? true,
+    })
+    this.stateRevision += 1
+    return { role, state: this.getState() }
+  }
+
   async updateRole(roleId: string, patch: Omit<UpdateRoleRequest, 'roleId'>): Promise<RoleUpdateResponse> {
     this.assertReady()
     if (typeof roleId !== 'string' || roleId.length === 0) throw badRequest('roleId is required.')
@@ -2018,63 +2045,8 @@ export class OrchestratorService extends Service {
   /** Choose a reachable model for Skill Scout analysis (prefer the cheap fallback route). */
   private async scoutAnalyst(): Promise<ScoutLlm | undefined> {
     const llm = (this.ctx as unknown as { llm?: LlmDirectory }).llm
-    if (!llm || typeof llm.stream !== 'function') return undefined
     const catalog = await this.listModels().catch(() => undefined)
-    const providers = catalog?.providers ?? []
-    // Try the cheap/account routes first, then any other registered provider that
-    // advertises a model. The mutable provider/model fields reflect the route that
-    // actually answered, so audit notes and revision plans name the real model.
-    const candidates: { provider: string; model: string }[] = []
-    const add = (providerId: string): void => {
-      const match = providers.find(item => item.id === providerId && item.models.length > 0)
-      const first = match?.models[0]
-      if (match && first && !candidates.some(candidate => candidate.provider === match.id)) candidates.push({ provider: match.id, model: first.id })
-    }
-    for (const providerId of ['deepseek-account', 'qwen-tailscale', 'alfagen']) add(providerId)
-    for (const provider of providers) add(provider.id)
-    const firstCandidate = candidates[0]
-    if (firstCandidate === undefined) return undefined
-    const runtime = llm
-    const result: ScoutLlm = {
-      provider: firstCandidate.provider,
-      model: firstCandidate.model,
-      complete: async (prompt: string): Promise<string> => {
-        let lastError: unknown = new Error('no LLM route attempted')
-        for (const candidate of candidates) {
-          let text = ''
-          const controller = new AbortController()
-          const timer = setTimeout(() => { controller.abort(new Error('timeout')); }, 35_000)
-          try {
-            for await (const chunk of runtime.stream!({
-              provider: candidate.provider,
-              model: candidate.model,
-              messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
-              maxTokens: 2400,
-              temperature: 0,
-              signal: controller.signal,
-            })) {
-              if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
-              if (chunk.type === 'finish') {
-                const kind = chunk.reason?.kind
-                if (kind === 'error' || kind === 'aborted' || kind === 'cancelled') {
-                  throw new Error('LLM ' + kind + (chunk.reason?.failure?.message ? ': ' + chunk.reason.failure.message : ''))
-                }
-              }
-            }
-            if (text.trim() === '') throw new Error('LLM returned an empty response')
-            result.provider = candidate.provider
-            result.model = candidate.model
-            return text
-          } catch (error) {
-            lastError = error
-          } finally {
-            clearTimeout(timer)
-          }
-        }
-        throw lastError instanceof Error ? lastError : new Error(String(lastError))
-      },
-    }
-    return result
+    return createScoutAnalyst(llm, catalog)
   }
 
   /** Search the internet for skills, analyze candidates and import the best into quarantine. */

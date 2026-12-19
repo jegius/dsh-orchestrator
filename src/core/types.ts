@@ -9,6 +9,9 @@
 // Identifiers and primitives
 // ---------------------------------------------------------------------------
 
+import type { ArtifactRevision, ChatTurn, EditorSettings } from './runtime-types.ts'
+export type { ArtifactComment, ArtifactRevision, ArtifactRevisionStatus, ChatTurn, EditorChoice, EditorSettings } from './runtime-types.ts'
+
 export type RunId = string
 export type TaskId = string
 export type ReviewId = string
@@ -113,6 +116,12 @@ export interface RoleConfig {
   canReview: boolean
   /** Short accent token used by the board (e.g. "violet", "cyan"). */
   accent?: string
+  /** Competencies the archetype is expected to cover (manual or teamlead authoring). */
+  competencies?: string[] | undefined
+  /** Run that designed this role through the teamlead pipeline (audit / UI grouping). */
+  originRunId?: RunId | undefined
+  /** True for roles created manually or by the teamlead (not built-in archetypes). */
+  custom?: boolean | undefined
   enabled: boolean
   updatedAt?: IsoDate
 }
@@ -489,53 +498,6 @@ export interface Run {
   revision: number
   eventSeq: number
   events: RunEvent[]
-}
-
-/** One user message sent to the teamlead chat; the run carries the lead's work. */
-export interface ChatTurn {
-  id: string
-  /** Default interlocutor: teamlead. */
-  roleId: RoleId
-  text: string
-  runId: RunId
-  mode: RunMode
-  createdAt: IsoDate
-}
-
-export type EditorChoice = 'vscode' | 'idea'
-
-/** Default editor used by the artifact viewer's “Open in editor” action. */
-export interface EditorSettings {
-  default: EditorChoice
-}
-
-/** One pinpoint comment left on a final artifact (quote/line anchored). */
-export interface ArtifactComment {
-  id: string
-  text: string
-  quote?: string
-  line?: number
-  file?: string
-  createdAt: IsoDate
-}
-
-export type ArtifactRevisionStatus = 'queued' | 'running' | 'completed' | 'needs_human' | 'failed' | 'cancelled'
-
-/** Owner request to revise a final artifact; links the source run to the revision run. */
-export interface ArtifactRevision {
-  id: string
-  sourceRunId: RunId
-  revisionRunId: RunId
-  comments: ArtifactComment[]
-  note?: string
-  createdAt: IsoDate
-  status: ArtifactRevisionStatus
-  /** Who selected the revision subagent/skills: teamlead LLM or deterministic fallback. */
-  planSource: 'teamlead-llm' | 'heuristic'
-  plannedRoleId: RoleId
-  plannedSkillIds: SkillId[]
-  planRationale: string
-  taskTitle: string
 }
 
 export interface ReviewLimits {

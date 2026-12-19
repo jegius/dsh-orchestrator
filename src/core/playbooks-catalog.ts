@@ -97,7 +97,19 @@ const SKILL_REVIEW: Playbook = {
   finalReview: finalPolicy(true, 'teamlead', SKILL_REVIEW_FINAL_SKILLS, 1),
 }
 
-export const BUILTIN_PLAYBOOKS: Playbook[] = [QUICK_ANSWER, RESEARCH, DESIGN, BUGFIX, CODING, FULLSTACK, REVIEW_ONLY, SKILL_REVIEW]
+const ROLE_DESIGN_FINAL_SKILLS = ['review-core', 'review-final', 'delivery']
+
+const ROLE_DESIGN: Playbook = {
+  id: 'role_design',
+  title: 'Role design',
+  description: 'Team Lead designs a new team-member archetype (skills, models, competencies), an independent reviewer verifies it against the request and available catalogues, and the final gate checks the review.',
+  whenToUse: 'Adding a new team member through the Team tab when the owner describes the role and lets the Team Lead pick skills, models and competencies. Usually started from the Team tab.',
+  stages: ['role_design'],
+  reviewDepth: 'strict',
+  finalReview: finalPolicy(true, 'teamlead', ROLE_DESIGN_FINAL_SKILLS, 1),
+}
+
+export const BUILTIN_PLAYBOOKS: Playbook[] = [QUICK_ANSWER, RESEARCH, DESIGN, BUGFIX, CODING, FULLSTACK, REVIEW_ONLY, SKILL_REVIEW, ROLE_DESIGN]
 export const PLAYBOOK_IDS: PlaybookId[] = BUILTIN_PLAYBOOKS.map(playbook => playbook.id)
 
 export function getPlaybook(id: string, playbooks: readonly Playbook[] = BUILTIN_PLAYBOOKS): Playbook | undefined {

@@ -12,9 +12,8 @@
  * file is skipped with a warning instead of failing plugin startup.
  */
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
-import { homedir } from 'node:os'
+import { mkdir, readdir } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import type {
   OrchestratorSettings,
   RoleConfig,
@@ -27,6 +26,9 @@ import type {
 import { DEFAULT_SETTINGS, mergeSettings, type SettingsMergePatch } from '../core/settings.ts'
 import { BUILTIN_ROLES, mergeRoleConfig } from '../core/roles.ts'
 import { loadBuiltinSkills, skillFromMarkdown, skillHash, slugifySkillId } from './skills.ts'
+import { atomicWrite, readJsonFile } from './store-fs.ts'
+export { defaultStateDir, resolveStateDir } from './store-fs.ts'
+import { roleSlugId } from '../core/role-design.ts'
 import type { ImportedSkillInput, SkillUpsertInput } from './skill-store-types.ts'
 export type { ImportedSkillInput, SkillUpsertInput } from './skill-store-types.ts'
 
@@ -50,42 +52,6 @@ export interface StoreSnapshot {
 
 const MAX_RUNS = 24
 const MAX_EVENT_FILE_BYTES = 4 * 1024 * 1024
-
-function safeJsonParse<T>(raw: string, fallback: T): T {
-  try {
-    return JSON.parse(raw) as T
-  } catch {
-    return fallback
-  }
-}
-
-async function readJsonFile<T>(path: string, fallback: T): Promise<T> {
-  try {
-    return safeJsonParse(await readFile(path, 'utf8'), fallback)
-  } catch {
-    return fallback
-  }
-}
-
-async function atomicWrite(path: string, data: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`
-  await writeFile(tmp, data, 'utf8')
-  await rename(tmp, path)
-}
-
-export function defaultStateDir(): string {
-  const home = process.env['DSH_HOME']?.trim() || join(homedir(), '.dsh')
-  return join(home, 'orchestrator')
-}
-
-export function resolveStateDir(configured: string | undefined): string {
-  if (!configured || configured.trim() === '') return defaultStateDir()
-  const trimmed = configured.trim()
-  if (trimmed === '~') return homedir()
-  if (trimmed.startsWith('~/')) return join(homedir(), trimmed.slice(2))
-  return resolve(trimmed)
-}
 
 export class StateStore {
   readonly rootDir: string
@@ -262,6 +228,32 @@ export class StateStore {
     this.roles[index] = next
     await atomicWrite(join(this.rootDir, 'roles.json'), JSON.stringify(this.roles, null, 2))
     return next
+  }
+
+  /** Create a custom role and persist it; ids are slugged and made unique (built-ins are never overwritten). */
+  async addRole(input: Omit<RoleConfig, 'id'>): Promise<RoleConfig> {
+    this.assertInitialized()
+    const base = roleSlugId(input.title)
+    const taken = new Set(this.roles.map(role => role.id))
+    let id = base
+    let suffix = 2
+    while (taken.has(id)) {
+      id = base + '-' + String(suffix)
+      suffix += 1
+    }
+    const role: RoleConfig = {
+      ...input,
+      id,
+      model: { ...input.model },
+      ...(input.fallbackModel !== undefined ? { fallbackModel: { ...input.fallbackModel } } : {}),
+      skillIds: [...input.skillIds],
+      ...(input.reviewSkillIds !== undefined ? { reviewSkillIds: [...input.reviewSkillIds] } : {}),
+      ...(input.competencies !== undefined ? { competencies: [...input.competencies] } : {}),
+      updatedAt: this.now().toISOString(),
+    }
+    this.roles.push(role)
+    await atomicWrite(join(this.rootDir, 'roles.json'), JSON.stringify(this.roles, null, 2))
+    return role
   }
 
   private async saveUserSkills(): Promise<void> {

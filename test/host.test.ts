@@ -23,6 +23,7 @@ import {
 } from '../src/core/index.ts'
 import type { ReviewLimits, SkillRecord } from '../src/core/index.ts'
 import { SKILL_REVIEW_ROUTES } from '../src/core/skill-review.ts'
+import { ROLE_DESIGN_ROUTES } from '../src/core/role-design.ts'
 import { DemoAdapter } from '../src/host/runner.ts'
 import { JevClient } from '../src/host/jev-client.ts'
 import { modelCandidates } from '../src/host/runner-dsh.ts'
@@ -38,7 +39,6 @@ const LIMITS: ReviewLimits = { maxRevisionsPerTask: 2, maxRevisionsPerRun: 12, m
 async function tempDir(prefix: string): Promise<string> {
   return await mkdtemp(join(tmpdir(), prefix))
 }
-
 test('store: built-in skills, role/settings updates, user skills, run persistence and active run restore', async () => {
   const dir = await tempDir('orch-store-')
   try {
@@ -303,7 +303,7 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
   const fake = makeFakeService()
   const routes = createRoutes(fake)
   const byPath = new Map(routes.map(route => [route.path, route]))
-  assert.deepEqual([...byPath.keys()].sort(), [...Object.values(API_ROUTES), ...Object.values(SKILL_REVIEW_ROUTES)].sort())
+  assert.deepEqual([...byPath.keys()].sort(), [...Object.values(API_ROUTES), ...Object.values(SKILL_REVIEW_ROUTES), ...Object.values(ROLE_DESIGN_ROUTES)].sort())
   for (const [path, route] of byPath) {
     assert.ok(path.startsWith('/api/'), path)
     for (const segment of path.slice('/api/'.length).split('/')) assert.match(segment, /^[A-Za-z0-9_$.-]+$/)
