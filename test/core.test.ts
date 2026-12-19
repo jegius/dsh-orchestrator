@@ -741,3 +741,15 @@ test('final gate: an unknown verdict never falls through to pass', () => {
   assert.ok(decision.reasons.some(reason => reason.includes('invalid final reviewer verdict')))
 })
 
+test('Jev routing: a confident no on needs_code/needs_research does not escalate quick_answer', () => {
+  const request = 'What is a closure in JavaScript?'
+  const route = routeFromJev({
+    playbook: { choice: 'quick_answer', confidence: 0.91 },
+    needs_code: { noul: false, confidence: 0.90 },
+    needs_research: { noul: false, confidence: 0.88 },
+    review_depth: { choice: 'standard', confidence: 0.80 },
+  }, request, catalog, { confidenceThreshold: 0.70 })
+  assert.equal(route?.playbookId, 'quick_answer')
+  assert.equal(route?.reviewDepth, 'standard')
+})
+

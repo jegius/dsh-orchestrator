@@ -1,5 +1,8 @@
 # Jev Integration Research: Local Bounded Routing for DSH Orchestrator
 
+> **Update 2026-12-19 (post-research):** the actual Jev deployed on the Qwen Station host is **JEV-9B Core ML** at `http://100.69.142.107:8011` — `GET /health` (`{ok:true, model:"JEV-9B-CoreML", bucket:256, compute:"gpu"}`) and `POST /decide` (alias `/v1/decide`) with `{state, questions:[{kind:"choice"|"noul"|"score", text, options?}]}` → `{ok, model, decisions[]}`. This is **not** the TypeSafe `/v1/systemone` shape documented below. The plugin now supports it via `mode: decide` and auto-detection from `/health`; see README «Jev» and DESIGN §8. The research below remains the reference for TypeSafe/Kev/JevStyle/AutoJev alternatives.
+
+
 | Field | Value |
 |---|---|
 | Status | Research complete; recommendations ready for implementation |

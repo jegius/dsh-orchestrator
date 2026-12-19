@@ -1,11 +1,15 @@
 /** Built-in role archetypes and merge helpers. */
 import type { IsoDate, ModelBinding, RoleConfig } from './types.ts'
 
-// Defaults target providers reachable on this machine right now: the active
-// deepseek-account route for lead/reviewer roles and the Tailscale Qwen Station
-// route for experts. Users can rebind any role to alfagen / qwen-station (LAN)
-// in Team settings when those paths are available.
-const STRONG: ModelBinding = { kind: 'dsh', provider: 'deepseek-account', model: 'deepseek-flash' }
+// Smart roles use DeepSeek V4.1 Flash through the ALFAGEN EVC gateway. ALFAGEN is
+// corporate-VPN-only: when its DNS/provider is unreachable the adapter falls back
+// to deepseek-account/deepseek-flash and records the fallback in the audit.
+// Working roles (analysts, developers, QA, researcher) use Qwen 3.8 Flash-Next
+// on the Tailscale Qwen Station; if that host is down they degrade to the same
+// deepseek-account route. Everything is editable in Team settings.
+const ALFAGEN: ModelBinding = { kind: 'dsh', provider: 'alfagen', model: 'VIP-EVC-DeepSeek-V4.1-Flash' }
+const DEEPSEEK: ModelBinding = { kind: 'dsh', provider: 'deepseek-account', model: 'deepseek-flash' }
+const STRONG: ModelBinding = ALFAGEN
 const QWEN: ModelBinding = { kind: 'dsh', provider: 'qwen-tailscale', model: 'Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw' }
 
 export const BUILTIN_ROLES: RoleConfig[] = [
@@ -20,6 +24,7 @@ export const BUILTIN_ROLES: RoleConfig[] = [
       'At the final gate, verify the complete result against the original request and the recorded review findings. Do not approve work with unresolved blocker/major findings or unverified claims.',
     ].join('\n'),
     model: STRONG,
+    fallbackModel: DEEPSEEK,
     skillIds: ['planning', 'requirements', 'review-core', 'review-final', 'delivery'],
     reviewSkillIds: ['review-core', 'review-final'],
     canReview: true,
@@ -37,6 +42,7 @@ export const BUILTIN_ROLES: RoleConfig[] = [
       'Make every claim checkable: reference files, interfaces, invariants and concrete risks.',
     ].join('\n'),
     model: STRONG,
+    fallbackModel: DEEPSEEK,
     skillIds: ['architecture', 'requirements', 'review-architecture'],
     canReview: false,
     accent: 'indigo',
@@ -53,6 +59,7 @@ export const BUILTIN_ROLES: RoleConfig[] = [
       'Keep the output short enough to be used by engineers immediately.',
     ].join('\n'),
     model: QWEN,
+    fallbackModel: DEEPSEEK,
     skillIds: ['requirements', 'research'],
     canReview: false,
     accent: 'cyan',
@@ -69,6 +76,7 @@ export const BUILTIN_ROLES: RoleConfig[] = [
       'Synthesize for a decision-maker: what is known, what is uncertain, what it means for the request.',
     ].join('\n'),
     model: QWEN,
+    fallbackModel: DEEPSEEK,
     skillIds: ['research', 'source-verification'],
     canReview: false,
     accent: 'teal',
@@ -85,6 +93,7 @@ export const BUILTIN_ROLES: RoleConfig[] = [
       'Report exactly what you changed, what you verified and what remains uncertain. Do not edit outside your write scope without saying so.',
     ].join('\n'),
     model: QWEN,
+    fallbackModel: DEEPSEEK,
     skillIds: ['frontend', 'testing'],
     canReview: false,
     accent: 'pink',
@@ -101,6 +110,7 @@ export const BUILTIN_ROLES: RoleConfig[] = [
       'Report exactly what you changed, commands you ran and what remains uncertain.',
     ].join('\n'),
     model: QWEN,
+    fallbackModel: DEEPSEEK,
     skillIds: ['backend', 'testing'],
     canReview: false,
     accent: 'blue',
@@ -117,6 +127,7 @@ export const BUILTIN_ROLES: RoleConfig[] = [
       'Report defects with minimal reproductions and clear severity; do not silently relax acceptance criteria.',
     ].join('\n'),
     model: QWEN,
+    fallbackModel: DEEPSEEK,
     skillIds: ['testing', 'review-tests'],
     canReview: false,
     accent: 'amber',
@@ -133,6 +144,7 @@ export const BUILTIN_ROLES: RoleConfig[] = [
       'Never pass a task with unverified claims, failed required checks or unresolved major findings. Return only the requested structured verdict.',
     ].join('\n'),
     model: STRONG,
+    fallbackModel: DEEPSEEK,
     skillIds: ['review-core', 'review-code', 'review-research', 'review-architecture', 'review-tests', 'review-final'],
     reviewSkillIds: ['review-core', 'review-code', 'review-research', 'review-architecture', 'review-tests', 'review-final'],
     canReview: true,
@@ -142,17 +154,19 @@ export const BUILTIN_ROLES: RoleConfig[] = [
 ]
 
 export function defaultRoles(): RoleConfig[] {
-  return BUILTIN_ROLES.map(role => ({ ...role, model: { ...role.model }, skillIds: [...role.skillIds], ...(role.reviewSkillIds ? { reviewSkillIds: [...role.reviewSkillIds] } : {}) }))
+  return BUILTIN_ROLES.map(role => ({ ...role, model: { ...role.model }, ...(role.fallbackModel ? { fallbackModel: { ...role.fallbackModel } } : {}), skillIds: [...role.skillIds], ...(role.reviewSkillIds ? { reviewSkillIds: [...role.reviewSkillIds] } : {}) }))
 }
 
 /** Merge a persisted override over a built-in role without dropping required fields. */
 export function mergeRoleConfig(base: RoleConfig, patch: Partial<RoleConfig> & { updatedAt?: IsoDate }): RoleConfig {
   const model = patch.model ?? base.model
+  const fallbackModel = patch.fallbackModel ?? base.fallbackModel
   return {
     ...base,
     ...patch,
     id: base.id,
     model: { ...model },
+    ...(fallbackModel !== undefined ? { fallbackModel: { ...fallbackModel } } : {}),
     skillIds: patch.skillIds !== undefined ? [...patch.skillIds] : [...base.skillIds],
     ...(patch.reviewSkillIds !== undefined
       ? { reviewSkillIds: [...patch.reviewSkillIds] }

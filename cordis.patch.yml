@@ -21,6 +21,8 @@
         jev:
           enabled: true
           mode: auto
-          baseUrl: ''
-          timeoutMs: 3000
-          confidenceThreshold: 0.65
+          baseUrl: 'http://100.69.142.107:8011'
+          model: 'JEV-9B-CoreML'
+          apiKeyEnv: ''
+          timeoutMs: 20000
+          confidenceThreshold: 0.70

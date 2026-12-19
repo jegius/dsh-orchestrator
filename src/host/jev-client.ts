@@ -3,7 +3,10 @@
  *
  * Supported modes:
  *  - systemone: POST {origin}/v1/systemone with { model, state, questions } and
- *    read typed answers (choice/noul/score). This is the primary Jev protocol.
+ *    read typed answers (choice/noul/score). This is the TypeSafe/Kev/JevStyle protocol.
+ *  - decide: POST {origin}/decide (JEV-9B Core ML on Qwen Station): { state, questions }
+ *    where questions is an array of { kind, text, options? } and decisions come back
+ *    in order. Auto mode detects this protocol from GET /health (model JEV-9B/CoreML).
  *  - openai: POST {base}/chat/completions asking a gateway (e.g. AutoJev) for a
  *    JSON answer map. This is an LLM router, not the decision model; the audit
  *    records source 'llm-router'.
@@ -52,6 +55,9 @@ export interface JevClientOptions {
 }
 
 const DEFAULT_SYSTEM_ONE_PATH = '/v1/systemone'
+const DEFAULT_DECIDE_PATH = '/decide'
+const DEFAULT_DECIDE_MODEL = 'JEV-9B-CoreML'
+const DECIDE_SCORE_MAX = 5
 const AUTO_CANDIDATES = [
   'http://127.0.0.1:8765',
   'http://127.0.0.1:8009',
@@ -83,6 +89,27 @@ function systemOneUrl(config: JevConfig, base: string): string {
   const origin = originOf(base)
   const path = config.systemOnePath?.trim() || DEFAULT_SYSTEM_ONE_PATH
   return `${origin}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+function decideUrl(config: JevConfig, base: string): string {
+  const origin = originOf(base)
+  const configured = config.systemOnePath?.trim()
+  // In decide mode the default path is /decide; an explicit custom path wins.
+  const path = configured && configured !== DEFAULT_SYSTEM_ONE_PATH ? configured : DEFAULT_DECIDE_PATH
+  return `${origin}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+function isJev9bHealth(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false
+  const body = value as Record<string, unknown>
+  const model = typeof body['model'] === 'string' ? body['model'] : ''
+  return body['ok'] === true && (/JEV-9B|CoreML/i.test(model) || (typeof body['bucket'] === 'number' && typeof body['compute'] === 'string'))
+}
+
+function defaultModelFor(config: JevConfig, mode: JevMode): string {
+  if (mode === 'openai') return config.model || 'autojev/quality'
+  if (mode === 'decide') return config.model || DEFAULT_DECIDE_MODEL
+  return config.model || 'jev-latest'
 }
 
 function openaiUrl(base: string): string {
@@ -276,6 +303,24 @@ export class JevClient {
     return list
   }
 
+  /** Detect the JEV-9B Core ML protocol from its open /health payload. */
+  private async isDecideService(base: string, timeoutMs: number): Promise<boolean> {
+    try {
+      const response = await this.fetchImpl(`${originOf(base)}/health`, {
+        method: 'GET',
+        headers: { accept: 'application/json', ...this.authHeadersFor(base) },
+        signal: timeoutSignal(Math.min(timeoutMs, 1500)),
+      })
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined)
+        return false
+      }
+      return isJev9bHealth(await response.json() as unknown)
+    } catch {
+      return false
+    }
+  }
+
   private async probe(base: string, timeoutMs: number): Promise<{ reachable: boolean; detail: string; latencyMs: number }> {
     const started = Date.now()
     let lastDetail = 'no health endpoint answered'
@@ -315,13 +360,13 @@ export class JevClient {
     if (!config.enabled || config.mode === 'heuristic') {
       return { mode: 'heuristic', reachable: false, detail: 'Jev disabled or heuristic mode selected', latencyMs: 0 }
     }
-    if (config.mode === 'systemone' || config.mode === 'openai') {
+    if (config.mode === 'systemone' || config.mode === 'openai' || config.mode === 'decide') {
       const base = this.explicitBase() ?? this.baseCandidates()[0]
       if (!base) {
         return { mode: config.mode, reachable: false, detail: 'No Jev base URL configured (set jev.baseUrl or JEV_URL)', latencyMs: 0 }
       }
       const probe = await this.probe(base, timeoutMs)
-      const endpoint = config.mode === 'systemone' ? systemOneUrl(config, base) : openaiUrl(base)
+      const endpoint = config.mode === 'decide' ? decideUrl(config, base) : config.mode === 'systemone' ? systemOneUrl(config, base) : openaiUrl(base)
       // Explicit modes still attempt the decision call even if no health probe answered;
       // a successful call marks the status reachable. This keeps JevStyle/Kev usable
       // when their health path differs from our probes.
@@ -351,6 +396,16 @@ export class JevClient {
       lastDetail = probe.detail
       lastLatency = probe.latencyMs
       if (probe.reachable) {
+        if (await this.isDecideService(base, timeoutMs)) {
+          return {
+            base,
+            mode: 'decide',
+            reachable: true,
+            detail: probe.detail + ' (JEV-9B Core ML /decide)',
+            latencyMs: probe.latencyMs,
+            endpoint: decideUrl(config, base),
+          }
+        }
         return {
           base,
           mode: 'systemone',
@@ -382,7 +437,7 @@ export class JevClient {
     const config = this.config()
     const target = await this.resolveTarget(config.timeoutMs)
     const configured = Boolean(config.enabled && config.mode !== 'heuristic' && (this.explicitBase() || target.base))
-    const model = config.mode === 'openai' || target.mode === 'openai' ? config.model || 'autojev/quality' : config.model || 'jev-latest'
+    const model = defaultModelFor(config, config.mode === 'openai' || target.mode === 'openai' ? 'openai' : target.mode === 'decide' ? 'decide' : 'systemone')
     return this.statusFor(target, configured, model)
   }
 
@@ -391,7 +446,7 @@ export class JevClient {
     const config = this.config()
     const target = await this.resolveTarget(config.timeoutMs)
     const configured = Boolean(config.enabled && config.mode !== 'heuristic')
-    const defaultModel = target.mode === 'openai' ? (config.model || 'autojev/quality') : (config.model || 'jev-latest')
+    const defaultModel = defaultModelFor(config, target.mode === 'openai' ? 'openai' : target.mode === 'decide' ? 'decide' : 'systemone')
     const status = this.statusFor(target, configured, defaultModel)
     if (!config.enabled || config.mode === 'heuristic') {
       return { ok: false, status, error: 'jev-disabled' }
@@ -453,6 +508,43 @@ export class JevClient {
           llmRouter: true,
         }
       }
+      if (target.mode === 'decide') {
+        const built = buildDecideRequest(payload)
+        const response = await this.fetchImpl(target.endpoint, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json',
+            ...this.authHeadersFor(target.base),
+          },
+          // JEV-9B /decide accepts { state, questions[] }; the model is fixed by the server.
+          body: JSON.stringify({ state: built.state, questions: built.questions }),
+          signal: timeoutSignal(config.timeoutMs),
+        })
+        if (!response.ok) {
+          const detail = await readErrorBody(response)
+          return { ok: false, status, endpoint: target.endpoint, mode: target.mode, model: defaultModel, error: `http-${response.status}${detail ? `: ${detail}` : ''}` }
+        }
+        const body = await response.json() as Record<string, unknown>
+        if (body && body['ok'] === false) {
+          return { ok: false, status, endpoint: target.endpoint, mode: target.mode, model: defaultModel, error: `decide-error: ${String(body['error'] ?? 'unknown')}` }
+        }
+        const answers = normalizeDecideAnswers(body, built.plan)
+        const latencyMs = Date.now() - started
+        if (!answers) {
+          return { ok: false, status, endpoint: target.endpoint, mode: target.mode, model: defaultModel, latencyMs, error: 'invalid-answer-shape' }
+        }
+        const model = typeof body['model'] === 'string' && body['model'].trim() !== '' ? body['model'] : defaultModel
+        return {
+          ok: true,
+          status: { ...status, reachable: true, latencyMs, endpoint: target.endpoint, model },
+          answers,
+          endpoint: target.endpoint,
+          mode: 'decide',
+          model,
+          latencyMs,
+        }
+      }
       const questions: Record<string, unknown> = {}
       for (const q of payload.questions) questions[q.id] = toSystemOneQuestion(q)
       const response = await this.fetchImpl(target.endpoint, {
@@ -502,6 +594,160 @@ export class JevClient {
       }
     }
   }
+}
+
+export interface DecideOption {
+  choice: string
+  label: string
+}
+
+export interface DecidePlanEntry {
+  id: string
+  type: JevQuestion['type']
+  options?: DecideOption[]
+}
+
+export interface DecideRequest {
+  state: string
+  questions: Record<string, unknown>[]
+  plan: DecidePlanEntry[]
+}
+
+function clipText(text: string, max: number): string {
+  if (text.length <= max) return text
+  return text.slice(0, max - 1) + '…'
+}
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value))
+}
+
+/** Build the JEV-9B Core ML /decide payload: compact state + explicit option lists. */
+export function buildDecideRequest(payload: JevRequestPayload): DecideRequest {
+  const root = payload.state as Record<string, unknown>
+  const catalog = root['catalog'] && typeof root['catalog'] === 'object' ? root['catalog'] as Record<string, unknown> : {}
+  const playbooks = Array.isArray(catalog['playbooks']) ? catalog['playbooks'] as Record<string, unknown>[] : []
+  const playbookById = new Map<string, { title: string; description: string }>()
+  for (const item of playbooks) {
+    if (typeof item['id'] !== 'string') continue
+    playbookById.set(item['id'], {
+      title: typeof item['title'] === 'string' ? item['title'] : item['id'],
+      description: typeof item['description'] === 'string' ? item['description'] : '',
+    })
+  }
+  const questions: Record<string, unknown>[] = []
+  const plan: DecidePlanEntry[] = []
+  const DEPTH_LABELS: Record<string, string> = {
+    light: 'light — quick sanity check only',
+    standard: 'standard — normal independent review',
+    strict: 'strict — deep independent review with evidence and final gate',
+  }
+  for (const q of payload.questions) {
+    if (q.type === 'choice') {
+      let options: DecideOption[]
+      if (q.id === 'playbook') {
+        options = (q.choices ?? []).map(choice => {
+          if (choice === 'abstain') return { choice, label: 'abstain — none of these fits; fall back to heuristics' }
+          const info = playbookById.get(choice)
+          const title = info ? clipText(info.title, 24) : choice
+          const desc = info ? clipText(info.description, 44) : ''
+          return { choice, label: `${choice} — ${title}${desc ? ': ' + desc : ''}` }
+        })
+      } else if (q.id === 'review_depth') {
+        options = (q.choices ?? []).map(choice => ({ choice, label: DEPTH_LABELS[choice] ?? choice }))
+      } else {
+        options = (q.choices ?? []).map(choice => ({ choice, label: choice }))
+      }
+      questions.push({ kind: 'choice', text: q.prompt, options: options.map(option => option.label) })
+      plan.push({ id: q.id, type: 'choice', options })
+    } else if (q.type === 'noul') {
+      questions.push({ kind: 'noul', text: q.prompt })
+      plan.push({ id: q.id, type: 'noul' })
+    } else {
+      questions.push({ kind: 'score', text: q.prompt + ' (0 = low, 5 = high)' })
+      plan.push({ id: q.id, type: 'score' })
+    }
+  }
+  const hint = root['heuristicHint'] && typeof root['heuristicHint'] === 'object' ? root['heuristicHint'] as Record<string, unknown> : {}
+  const request = typeof root['request'] === 'string' ? root['request'] : ''
+  // JEV-9B has a 256-token bucket per rendered question (state + question +
+  // options); keep the shared state compact and let questions carry details.
+  const state = [
+    'User request: ' + clipText(request, 200),
+    'Hint: playbook=' + String(hint['playbookId'] ?? '?') + '; review=' + String(hint['reviewDepth'] ?? '?') + '. Choose explicit options; abstain if none fits; role/skill answers only add.',
+  ].join('\n')
+  return { state, questions, plan }
+}
+
+/** Normalize JEV-9B Core ML decisions (ordered like questions) into the core dialect. */
+export function normalizeDecideAnswers(raw: unknown, plan: readonly DecidePlanEntry[]): JevAnswers | undefined {
+  if (raw === null || typeof raw !== 'object') return undefined
+  const record = raw as Record<string, unknown>
+  if (record['ok'] === false) return undefined
+  const decisions = record['decisions']
+  if (!Array.isArray(decisions)) return undefined
+  const result: JevAnswers = {}
+  for (let i = 0; i < plan.length; i += 1) {
+    const entry = plan[i]
+    const value = decisions[i]
+    if (!entry || value === null || typeof value !== 'object') continue
+    const decision = value as Record<string, unknown>
+    const probabilities = Array.isArray(decision['probabilities'])
+      ? decision['probabilities'].map(n => typeof n === 'number' && Number.isFinite(n) ? n : Number.NaN)
+      : []
+    const returnedOptions = Array.isArray(decision['options']) ? decision['options'].map(String) : []
+    const choiceText = typeof decision['choice'] === 'string' ? decision['choice'] : ''
+    if (entry.type === 'choice') {
+      const options = entry.options ?? []
+      let idx = choiceText && returnedOptions.length > 0 ? returnedOptions.indexOf(choiceText) : -1
+      if (idx < 0 && choiceText) idx = options.findIndex(option => option.label === choiceText || option.choice === choiceText)
+      if (idx < 0 && choiceText) {
+        const bare = (choiceText.split(' — ')[0] ?? choiceText).trim()
+        idx = options.findIndex(option => option.choice === bare)
+      }
+      if (idx < 0 && !choiceText && probabilities.length > 0) {
+        let best = -1
+        for (let p = 0; p < probabilities.length; p += 1) {
+          const pv = probabilities[p]
+          const bv = best >= 0 ? probabilities[best] : undefined
+          if (pv !== undefined && Number.isFinite(pv) && (best < 0 || (bv !== undefined && pv > bv))) best = p
+        }
+        idx = best
+      }
+      const selected = idx >= 0 ? options[idx] : undefined
+      if (!selected) continue
+      const selectedProb = probabilities[idx]
+      let confidence: number | undefined = selectedProb !== undefined && Number.isFinite(selectedProb) ? selectedProb : undefined
+      if (confidence === undefined && typeof decision['confidence'] === 'number' && Number.isFinite(decision['confidence'])) confidence = decision['confidence']
+      if (confidence === undefined && probabilities.some(Number.isFinite)) confidence = Math.max(...probabilities.filter(Number.isFinite))
+      result[entry.id] = { choice: selected.choice, ...(confidence !== undefined ? { confidence: clamp01(confidence) } : {}) }
+      continue
+    }
+    if (entry.type === 'noul') {
+      let pTrue: number | undefined
+      if (typeof decision['yes'] === 'number' && Number.isFinite(decision['yes'])) pTrue = clamp01(decision['yes'])
+      else {
+        const iTrue = returnedOptions.findIndex(option => option.trim().toLowerCase() === 'true')
+        const trueProb = iTrue >= 0 ? probabilities[iTrue] : undefined
+        if (trueProb !== undefined && Number.isFinite(trueProb)) pTrue = clamp01(trueProb)
+        else if (typeof decision['choice'] === 'string') {
+          const c = decision['choice'].trim().toLowerCase()
+          if (c === 'true') pTrue = 1
+          else if (c === 'false') pTrue = 0
+        }
+      }
+      if (pTrue === undefined) continue
+      result[entry.id] = { noul: pTrue >= 0.5, confidence: Math.max(pTrue, 1 - pTrue) }
+      continue
+    }
+    let rawScore: number | undefined
+    if (typeof decision['expected_score'] === 'number' && Number.isFinite(decision['expected_score'])) rawScore = decision['expected_score']
+    else if (typeof decision['choice'] === 'string' && /^-?\d+(\.\d+)?$/.test(decision['choice'].trim())) rawScore = Number(decision['choice'])
+    else if (typeof decision['choice'] === 'number' && Number.isFinite(decision['choice'])) rawScore = decision['choice']
+    if (rawScore === undefined) continue
+    result[entry.id] = { score: clamp01(rawScore / DECIDE_SCORE_MAX) }
+  }
+  return Object.keys(result).length > 0 ? result : undefined
 }
 
 function buildOpenAiPrompt(payload: JevRequestPayload): string {

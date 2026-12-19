@@ -408,8 +408,9 @@ export function routeFromJev(answers: JevAnswers, request: string, catalog: Rout
   let playbookId = normalizePlaybookId(catalog, playbookAnswer.choice)
   if (!playbookId || playbookAnswer.choice === 'abstain') return undefined
 
-  const needsCode = isConfidentNoul(answers['needs_code'])
-  const needsResearch = isConfidentNoul(answers['needs_research'])
+  // A confident "no" is still a "no": only a confident true escalates the playbook.
+  const needsCode = isConfidentNoul(answers['needs_code']) && answers['needs_code']?.noul === true
+  const needsResearch = isConfidentNoul(answers['needs_research']) && answers['needs_research']?.noul === true
   if (needsCode && playbookId === 'quick_answer') playbookId = 'coding'
   if (needsResearch && playbookId === 'quick_answer') playbookId = 'research'
   if (playbookId === 'fullstack' && !(hasRole(catalog, 'frontend-dev') && hasRole(catalog, 'backend-dev'))) playbookId = 'coding'

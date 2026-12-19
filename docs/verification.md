@@ -1,6 +1,6 @@
 # Verification — M0
 
-Дата: 2026-12-19. Окружение: macOS (Apple Silicon), Node 22.21.1, pnpm 10.33.2, DeepSeek Harness Desktop 0.2.2-rc.3, runtime извлечён из установленного приложения. Рабочий `desktop`-профиль не изменялся.
+Дата: 2026-12-19. Окружение: macOS (Apple Silicon), Node 22.21.1, pnpm 10.33.2, DeepSeek Harness Desktop 0.2.2-rc.3, runtime извлечён из установленного приложения. В рабочий `desktop`-профиль плагин **установлен** (link + bundle, подхвачен HMR; бэкапы `package.json.bak-orchestrator-*` и `cordis.patch.yml.bak-orchestrator-*`).
 
 Этот документ фиксирует **что реально проверено**, какими командами и с каким результатом. Всё, что не проверено, перечислено в конце.
 
@@ -21,13 +21,13 @@ node scripts/verify.mjs
 
 - `pnpm build` — PASS: `tsc -p tsconfig.json` (host+core → `lib/index.js`, `lib/host`, `lib/core`) + `esbuild` → `lib/client.js` (~457 KB, CJS closure-factory).
 - `pnpm typecheck` — PASS: host/core (`tsconfig.json`) и client (`tsconfig.client.json`).
-- `pnpm test` — **33/33 PASS**: `test/core.test.ts` (26) + `test/host.test.ts` (7), `node:test` + `tsx`, ~0.2 s.
+- `pnpm test` — **36/36 PASS**: `test/core.test.ts` (27) + `test/host.test.ts` (9), `node:test` + `tsx`, ~0.2 s.
 - `node scripts/verify.mjs` — **10/10 PASS**: манифест, `dsh.bundle.patch`, `dsh.client`, `engines.dsh`, `exports`, 15 встроенных скилов, loader-envelope, exports `apply/inject`, только React externals, отсутствие node/host импортов в client, host default export + версия.
 
 Что покрывают тесты:
 
-- **core:** merge/валидация настроек; роли; heuristic-роутинг всех 7 playbook'ов (RU/EN); additive overrides + guardrails; DAG-валидность и состав playbook'ов; выбор/рендер скилов (карантин, лимиты); Jev-вопросник (bounded, без секретов); маппинг Jev-ответов (confidence/abstain/upgrade/llm-router); парсинг/валидация вердикта; матрица гейта (clean pass; pass+blocker/major; failed/skipped/unverified checks; несопоставленные критерии; code-evidence; budgets per task/run; reject; prior blocker closure); финальный гейт (unfinished, missing code check, revise, reject); полный demo-lifecycle fullstack (7 задач, 4 ревизии, 11 task-ревью + финальный гейт, `completed`); research lifecycle; исчерпание бюджета → blocked; recovery → needs_human; board/progress; промпты (критерии, скилы, evidence, revision, JSON schema).
-- **host:** `StateStore` (15 builtin skills, 8 ролей, обновления, user/imported skills+quarantine, run persistence, events.ndjson, reload, active run restore, corrupt run skip); `JevClient` (auto probe :8765/:8009, System One request/answer normalization, explicit openai AutoJev, auto не трогает :9527, key не уходит на auto-хост, connection failure/garbage → attempt error); `DemoAdapter` + engine (все review/final проверки проходят); routes (точные пути, GET/POST only, JSON validation, dispatch, роль/скил/настройки).
+- **core:** merge/валидация настроек; роли; heuristic-роутинг всех 7 playbook'ов (RU/EN); additive overrides + guardrails; DAG-валидность и состав playbook'ов; выбор/рендер скилов (карантин, лимиты); Jev-вопросник (bounded, без секретов); маппинг Jev-ответов (confidence/abstain/upgrade/llm-router; уверенное `false` в needs_code/needs_research не повышает playbook); парсинг/валидация вердикта; матрица гейта (clean pass; pass+blocker/major; failed/skipped/unverified checks; несопоставленные критерии; code-evidence; budgets per task/run; reject; prior blocker closure); финальный гейт (unfinished, missing code check, revise, reject); полный demo-lifecycle fullstack (7 задач, 4 ревизии, 11 task-ревью + финальный гейт, `completed`); research lifecycle; исчерпание бюджета → blocked; recovery → needs_human; board/progress; промпты (критерии, скилы, evidence, revision, JSON schema).
+- **host:** `StateStore` (15 builtin skills, 8 ролей, обновления, user/imported skills+quarantine, run persistence, events.ndjson, reload, active run restore, corrupt run skip); `JevClient` (auto probe :8765/:8009, System One request/answer normalization, **JEV-9B `/decide` + auto-detect по `/health`**, explicit openai AutoJev, auto не трогает :9527, key не уходит на auto-хост, connection failure/garbage → attempt error); `modelCandidates` primary+fallback; `DemoAdapter` + engine (все review/final проверки проходят); routes (точные пути, GET/POST only, JSON validation, dispatch, роль/скил/настройки).
 
 ---
 
@@ -115,10 +115,10 @@ Demo-run (fullstack): `POST /api/orchestrator/demo` с запросом про C
 - **Quarantine:** `POST /skills/import` с `activate:true` → **201**, `skill.trust='quarantined'`, `quarantine=true`, скил **не** попадает в selectable-каталог; явное сохранение (`POST /skills` с id) → `trust='community'`.
 - **Manual override + final gate:** при `maxRevisionsPerTask:0` fullstack demo → `impl-frontend` blocked, run `needs_human`; `manual_accept` → **200**, задача `done` (`[demo:revise, manual:pass]`), run продолжает, `tests` блокируется; после восстановления лимитов и `retry_task` → `tests` проходит, финальный ревьюер возвращает `verdict=pass`, но движок выносит `decision=escalate` и run → `needs_human` с причиной «tasks without an independent reviewer pass (manual acceptance is not a reviewer pass)». То есть manual-accept не считается независимым ревью и не завершает run.
 - **Cancel:** `cancel` на `needs_human` → **200**, run `cancelled`; повторный `cancel` → 200 no-op; `cancelled` не показывается на доске (архивируется), `progress.cancelled` учитывается.
-- **Финальный смоук после всех правок:** scratch-хост перезапущен с финальной сборкой; `run-3f111a87` (coding, 4 задачи) прошёл `plan → architecture → impl-frontend → tests`, 2 доработки, финальный гейт `pass`, `completed`; health/state 200. Финальные счётчики: 33/33 теста, build/typecheck/verify PASS.
+- **Финальный смоук после всех правок:** scratch-хост перезапущен с финальной сборкой; `run-3f111a87` (coding, 4 задачи) прошёл `plan → architecture → impl-frontend → tests`, 2 доработки, финальный гейт `pass`, `completed`; health/state 200. Финальные счётчики: 36/36 тестов, build/typecheck/verify PASS.
 - **R1/R2/R3/R6:** финальный гейт теперь явно отклоняет неизвестный вердикт (тест); retry/replan не сбрасывают бюджет ревизий — семантика задокументирована, `finishedAt` очищается; docs-остатки (write-scope overlap, `./client` types, `engines.dsh`, ссылка на отчёт) исправлены; Jev confidence — вероятность выбранного варианта (тест).
 - **Reviewer timeout/exception:** в task-review цикл добавлен один повтор (`continue`), затем block/needs_human; в финальном гейте — аналогично; safety (нет auto-pass) сохранён.
-- **Jev:** choice confidence теперь берётся из top probability (`probabilities`), fallback на `confidence`; `apiKeyEnv` ограничен Jev-выделенными именами (`JEV_*`, `JEVSTYLE_*`, `TYPESAFE_*`, `AUTOJEV_*`, `KEV_*`).
+- **Jev:** choice confidence берётся из вероятности выбранного варианта (fallback top probability/`confidence`); `apiKeyEnv` ограничен Jev-выделенными именами (`JEV_*`, `JEVSTYLE_*`, `TYPESAFE_*`, `AUTOJEV_*`, `KEV_*`).
 - **Artifacts:** `files` в артефактах — только реальные файлы из task-артефактов; demo кладёт write-scope как note «planned write scope (simulated)», не как files.
 
 ---
@@ -135,9 +135,30 @@ Live-прогоны (реальные DSH-субагенты, `ctx.subagents.sta
 | `run-b11d7459` | review_only | reviewer `deepseek-account/deepseek-flash` → teamlead `deepseek-account/deepseek-flash` | **completed**: 1 задача, 1 раунд ревью, verdict pass, 4 критерия met, findings 1 (minor); `run.completed`. |
 | `run-98b12b77` | quick_answer | system-analyst `qwen-tailscale/Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw` → reviewer `deepseek-account/deepseek-flash` | **completed**: 1 задача, 1 раунд кросс-модельного ревью, verdict pass, 3 критерия met, 5 checks passed; `run.completed`. |
 
-Проверка провайдеров: `qwen-tailscale` (`http://100.69.142.107:8080/v1/models`) → 200; `alfagen.moscow.alfaintra.net` — DNS fail; `my-local-ai.local` (qwen-station LAN) — DNS timeout. Поэтому дефолты ролей обновлены: teamlead/reviewer/solution-architect → `deepseek-account/deepseek-flash`, эксперты → `qwen-tailscale/...`; `alfagen`/`qwen-station` остаются доступными для VPN/LAN и меняются в Team.
+Проверка провайдеров на момент этих прогонов: `qwen-tailscale` (`http://100.69.142.107:8080/v1/models`) → 200; `alfagen.moscow.alfaintra.net` — DNS fail (`trac` Idle, корпоративный VPN не подключён); `my-local-ai.local` (qwen-station LAN) — DNS timeout. После обнаружения JEV-9B и настройки моделей дефолты: smart-роли — `alfagen/DeepSeek V4.1 Flash` primary + `deepseek-account/deepseek-flash` fallback; рабочие — `qwen-tailscale` + fallback; см. §3.4.
 
 Примечание: `orchestrator_run` в live использует вызывающего агента как parent; ревьюер получает `outputSchema`, но для review_only артефакт — это ответ reviewer'а, который затем проверяет teamlead (мета-ревью). Для quick_answer эксперт отвечает, reviewer проверяет; финального гейта нет по дизайну, но независимый pass есть.
+
+## 3.4. JEV-9B Core ML, модели и fallback (live в Desktop)
+
+**Jev.** Фактический сервис найден на машине Qwen Station: `http://100.69.142.107:8011` (Tailscale IP; `my-local-ai.local` из этой сети не резолвится).
+
+- `GET /health` → `{ok:true, ready:true, model:"JEV-9B-CoreML", bucket:256, compute:"gpu"}`; `POST /decide` (алиас `/v1/decide`) → `{ok:true, model:"JEV-9B-CoreML", decisions:[...]}`; `/v1/systemone` и `/v1/models` → 404 (это не TypeSafe-протокол).
+- Плагин: режим `auto` с `baseUrl: http://100.69.142.107:8011` определяет протокол по `/health` (`mode: decide`), либо `mode: decide` явно; state сжат (запрос ≤200 символов + hint; описания playbook-опций ≤44 символов), т.к. bucket 256 токенов на вопрос. Первая попытка с длинным state дала `tooLong(tokens: 296, bucket: 256)`; после сжатия — `ok:true`, 17 вопросов, ~1.9–2.8 с.
+- Live-маршрут Jev: `run-6bbad6da` — `routing.source='jev'`, `mode='decide'`, `endpoint='http://100.69.142.107:8011/decide'`, `model='JEV-9B-CoreML'`, `confidence=0.9735`, `latencyMs=2818`, `playbookId='quick_answer'`, `reviewDepth='light'`; событие `route.decided: Route: quick_answer via jev`.
+- Исправлен баг роутера: уверенное `false` в `needs_code`/`needs_research` раньше трактовалось как `true` (quick_answer превращался в coding); добавлен регрессионный тест. `abstain`/низкая уверенность → heuristic.
+
+**Модели и fallback.**
+
+| Роль | Primary | Fallback |
+|---|---|---|
+| teamlead, reviewer, solution-architect | `alfagen/VIP-EVC-DeepSeek-V4.1-Flash` (DeepSeek 4.1 Flash) | `deepseek-account/deepseek-flash` |
+| system-analyst, researcher, frontend-dev, backend-dev, tester | `qwen-tailscale/Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw` | `deepseek-account/deepseek-flash` |
+
+- `run-6bbad6da` (Jev → quick_answer, live): эксперт `system-analyst` — `qwen-tailscale` (artifact evidence: `Produced by system-analyst via DSH subagent qwen-tailscale/...`); ревьюер — primary `alfagen` недоступен → fallback `deepseek-account/deepseek-flash` (2 события `task.model_fallback`; `reviewerModel` в обоих раундах = `deepseek-account/deepseek-flash`). Раунд 1: reviewer нашёл **blocker** (ответ оборван, не две фразы) → `revise`; раунд 2: `pass`; run `completed`. Это демонстрирует реальный self-validation цикл и fallback.
+- `run-c12fbc80` (review_only, live, `playbookId` задан явно): задача-ревьюер `reviewer` — primary `alfagen` → fallback `deepseek-account` (в artifact evidence: `subagent` + `model fallback`, событие `task.model_fallback`); teamlead-ревьюер — тоже fallback (`Reviewer model alfagen... unavailable; used fallback deepseek-account...`); `pass`, `completed`.
+- Primary **Alfagen не проверен live**: `alfagen.moscow.alfaintra.net` не резолвится (`10.171.84.19` не отвечает; `trac info` → `Idle`), поэтому все smart-роли в этих прогонах использовали fallback. После подключения корпоративного VPN нужно повторить live-прогон и убедиться, что primary Alfagen отвечает (fallback при этом не используется).
+- Тесты: `modelCandidates` (primary+fallback, дубликат пропускается), JEV-9B `/decide` mock + auto-detect, confident-false noul, Jev confidence; 36/36 PASS.
 
 ## 4. Canvas в реальном Web GUI (Playwright)
 
@@ -161,17 +182,16 @@ Standalone preview (те же компоненты, мок-клиент): `node 
 
 ## 5. Jev
 
-- Реальный Jev/Kev/JevStyle на машине **не запущен**; `auto` probe :8765 и :8009 завершается connection refused; статус `configured:false, reachable:false`; run идёт по heuristic (`Jev fallback`). Это штатный fallback.
-- AutoJev :9527 в `auto` не опрашивается; если явно указать baseUrl :9527 в `auto`, статус объясняет, что это LLM-router, и предлагает `mode: openai`.
-- Моками проверено: System One request/response (choice/noul/score), confidence-порог, низкая уверенность/abstain → fallback, noul-порог, additive роли/скилы, guardrails, явный openai AutoJev → `llm-router`, отсутствие утечки ключа на auto-хост, ошибки сети/мусор → attempt error без исключения.
-- Реальный Jev-сервис и hosted TypeSafe не проверялись (hosted из этой сети отдаёт HTTP 451).
-
----
+- **JEV-9B Core ML** на `100.69.142.107:8011` проверен live: `/health` (JEV-9B-CoreML, bucket 256), `/decide` (17 вопросов, ~1.9–2.8 с), auto-детект, сжатие state, маппинг `choice`/`noul`/`score`, `route.decided` с `source=jev`, `mode=decide`, `model=JEV-9B-CoreML`; подробности — §3.4.
+- JEV-9B — не TypeSafe `/v1/systemone` и не AutoJev; `mode: decide` (или auto по `/health`) выбирает `/decide`; `/v1/systemone` остаётся для Kev/JevStyle/TypeSafe.
+- AutoJev :9527 в `auto` не опрашивается; явный `baseUrl` :9527 в `auto` объясняет, что это LLM-router, и предлагает `mode: openai`; в `openai` source = `llm-router`.
+- Моками проверено: System One (choice/noul/score), JEV-9B `/decide` + auto-detect, confidence-порог/выбранная вероятность, низкая уверенность/abstain → fallback, noul-порог, additive роли/скилы, guardrails, отсутствие утечки ключа на auto-хост, ошибки сети/мусор → attempt error без исключения, `tooLong` → fallback.
+- Kev/JevStyle/AutoJev/TypeSafe hosted live не проверялись; hosted TypeSafe из этой сети отдаёт HTTP 451.
 
 ## 6. Что НЕ проверено
 
-- **Live-пайплайны coding/fullstack/bugfix/design/research** с реальными моделями. Проверены live только `review_only` и `quick_answer` (см. §3.3); остальные playbook'и — M1.
-- **Jev/Kev/JevStyle** в реальном запуске; hosted TypeSafe (451).
+- **Live-пайплайны coding/fullstack/bugfix/design/research** с реальными моделями. Проверены live только `review_only` и `quick_answer` (см. §3.3–3.4); остальные playbook'и — M1.
+- **Kev/JevStyle/AutoJev/TypeSafe hosted** в реальном запуске (проверен только JEV-9B Core ML); primary **Alfagen/DeepSeek 4.1 Flash** live (VPN отключён; fallback проверен);
 - **Desktop-профиль**: установка в рабочий `~/.dsh/profiles/desktop` и реальный Electron shell. Проверен scratch web-профиль на том же установленном runtime. Скрипт `scripts/install-desktop.sh` проверен на копии профиля (link + pnpm install).
 - **HMR/горячая перезагрузка** клиента, React 19, DSH 0.3.x, мульти-пир/remote/TLS.
 - **Онлайн-поиск скилов**, SSE, worktree, удалённые воркеры, LLM-планировщик тимлида.

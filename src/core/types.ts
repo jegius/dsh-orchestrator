@@ -103,6 +103,8 @@ export interface RoleConfig {
   /** Built-in role instruction used when the role works a task or reviews it. */
   systemPrompt: string
   model: ModelBinding
+  /** Optional degraded-mode model used when the primary provider fails (e.g. corporate VPN is off). */
+  fallbackModel?: ModelBinding
   /** Default skills for this role; a task may add more. */
   skillIds: SkillId[]
   /** Extra review skills applied when this role acts as a reviewer. */
@@ -414,6 +416,8 @@ export type RunEventType =
   | 'task.verification'
   | 'task.review_started'
   | 'task.reviewed'
+  | 'task.model_fallback'
+  | 'run.model_fallback'
   | 'task.revised'
   | 'task.done'
   | 'task.blocked'
@@ -497,7 +501,7 @@ export interface ExecutionSettings {
   anchorModel?: ModelBinding
 }
 
-export type JevMode = 'auto' | 'systemone' | 'openai' | 'heuristic'
+export type JevMode = 'auto' | 'systemone' | 'decide' | 'openai' | 'heuristic'
 
 export interface JevConfig {
   enabled: boolean

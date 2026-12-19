@@ -152,8 +152,8 @@ function buildPatch(draft: SettingsDraft, t: Translate): { patch: SettingsPatch 
         systemOnePath: draft.jev.systemOnePath.trim() === '' ? '/v1/systemone' : draft.jev.systemOnePath.trim(),
         model: draft.jev.model.trim(),
         apiKeyEnv,
-        timeoutMs: timeoutMs ?? 3000,
-        confidenceThreshold: confidenceThreshold ?? 0.65,
+        timeoutMs: timeoutMs ?? 20000,
+        confidenceThreshold: confidenceThreshold ?? 0.70,
       },
       execution: {
         defaultMode: draft.execution.defaultMode,
@@ -345,6 +345,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                 <select className="orch-select" value={draft.jev.mode} onChange={event => editJev({ mode: event.target.value as JevMode })}>
                   <option value="auto">{t('settings.jev.mode.auto')}</option>
                   <option value="systemone">{t('settings.jev.mode.systemone')}</option>
+                  <option value="decide">{t('settings.jev.mode.decide')}</option>
                   <option value="openai">{t('settings.jev.mode.openai')}</option>
                   <option value="heuristic">{t('settings.jev.mode.heuristic')}</option>
                 </select>
@@ -363,17 +364,19 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                 {errorLine('jev.baseUrl')}
                 <span className="orch-hint">{t('settings.jev.testHint')}</span>
               </label>
-              <label className="orch-field">
-                <span className="orch-label">{t('settings.jev.systemOnePath')}</span>
-                <input
-                  className="orch-input"
-                  value={draft.jev.systemOnePath}
-                  onChange={event => editJev({ systemOnePath: event.target.value })}
-                  placeholder={t('settings.jev.systemOnePathPlaceholder')}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
+              {draft.jev.mode === 'systemone' && (
+                <label className="orch-field">
+                  <span className="orch-label">{t('settings.jev.systemOnePath')}</span>
+                  <input
+                    className="orch-input"
+                    value={draft.jev.systemOnePath}
+                    onChange={event => editJev({ systemOnePath: event.target.value })}
+                    placeholder={t('settings.jev.systemOnePathPlaceholder')}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+              )}
               <label className="orch-field">
                 <span className="orch-label">{t('settings.jev.model')}</span>
                 <input

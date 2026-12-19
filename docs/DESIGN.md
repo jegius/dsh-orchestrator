@@ -117,7 +117,7 @@ Baseline и golden-набор фиксируются отдельно (§16). Б
 
 ### 2.4. Ограничения и допущения
 
-- Jev — это, скорее всего, **TypeSafe Jev / System One** (typed decision API) или локальный Jev-совместимый сервер / AutoJev. Это не генеративная модель: он не пишет план и не генерирует код, а отвечает на типизированные вопросы. **На момент исследования на типовых локальных портах (9527, 8765) сервис не обнаружен; qwen-station по mDNS не резолвился.** Поэтому адаптер делается настраиваемым, с fallback; конкретный URL/режим — открытый вопрос (§18).
+- Jev — **JEV-9B Core ML** (typed decision model, Qwen3.5-9B + System 1 LoRA) на машине Qwen Station `100.69.142.107:8011`: `GET /health`, `POST /decide` (`/v1/decide`), `choice`/`noul`/`score` с калиброванными вероятностями; это не генеративная модель и не AutoJev. Плагин поддерживает его (режим `decide` + auto-определение по `/health`), а также TypeSafe/Kev/JevStyle (`systemone`), AutoJev (`openai`) и heuristic fallback. Точный фактический протокол — §8; исследование TypeSafe-вариантов — в research-документе.
 - В DSH профиле уже настроены `alfagen`, `qwen-station`, `qwen-tailscale`; локально есть Ollama с `qwen3-coder:30b` и др. Точные id моделей «qwen4 35B» и «qwen 3.8 flash next» не хардкодятся: роли привязываются к провайдеру/модели из DSH или к прямому URL.
 - DSH-субагенты **процесс-локальны**; распределённый рантайм не входит в M0/M1.
 - В этой сессии approval-промпты отключены (действия, требующие подтверждения, автоматически отклоняются). Оркестратор не должен проектировать шаги, которые упираются в approval; эскалации идут в UI как `needs_human`, а не в интерактивные подтверждения посреди пайплайна.
@@ -626,10 +626,11 @@ trust: curated
 
 | Роль | Пример DSH route | Комментарий |
 |---|---|---|
-| teamlead | `deepseek-account / deepseek-flash` (дефолт; `alfagen` — при VPN) | сильная модель для плана и финального гейта |
-| reviewer | `deepseek-account / deepseek-flash` (дефолт; `alfagen`/`qwen-tailscale` — альтернативы) | независимая от автора |
-| backend-dev / frontend-dev | `qwen-tailscale / Qwen3.8-Flash-Next-...` (дефолт; `qwen-station` — LAN, `qwen3-coder:30b` — Ollama) | дешевле/быстрее; можно усилить по эскалации |
-| researcher | `qwen-tailscale / ...` или сильная модель для синтеза | зависит от бюджета |
+| teamlead | **`alfagen / VIP-EVC-DeepSeek-V4.1-Flash`** (DeepSeek 4.1 Flash; fallback `deepseek-account/deepseek-flash`) | сильная модель для плана и финального гейта |
+| reviewer | **`alfagen / VIP-EVC-DeepSeek-V4.1-Flash`** (fallback `deepseek-account/deepseek-flash`) | независимая от автора (Qwen); при fallback — DeepSeek vs Qwen |
+| solution-architect | **`alfagen / VIP-EVC-DeepSeek-V4.1-Flash`** (fallback `deepseek-account/deepseek-flash`) | сильная модель для архитектуры и рисков |
+| backend-dev / frontend-dev / tester | **`qwen-tailscale / Qwen3.8-Flash-Next-...`** (fallback `deepseek-account/deepseek-flash`; LAN `qwen-station`, Ollama `qwen3-coder:30b`) | рабочая модель; дешевле/быстрее, можно усилить по эскалации |
+| system-analyst / researcher | **`qwen-tailscale / Qwen3.8-Flash-Next-...`** (fallback `deepseek-account/deepseek-flash`) | рабочая модель для анализа/ресерча |
 
 Точные id должны браться из настроек DSH; «qwen4 35B» и «qwen 3.8 flash next» добавляются как выбранные пользователем модели.
 
@@ -640,7 +641,7 @@ trust: curated
 ### 8.1. Что обнаружено (проверено в ходе исследования)
 
 - **Jev / TypeSafe System One** — decision model: на вход state и типизированные вопросы (noul, choice, score), на выход — вероятности/выбор. Endpoint: POST /v1/systemone (Bearer-ключ), тело {model, state, questions}, ответ {model, answers, usage}. noul возвращает вероятность p (без поля confidence), choice — choice/probabilities/confidence, score — score/legend/probabilities/confidence. Подробный разбор, примеры и команды локального запуска: [docs/research/jev-integration.md](research/jev-integration.md).
-- **Локально на машине пользователя Jev не запущен** (на момент исследования): 127.0.0.1:9527/8765/8009 закрыты; qwen-station по Tailscale (100.69.142.107:8080, Qwen3.8 OpenAI-compatible) доступен, :8000 — mlx-serve с авторизацией; my-local-ai.local не резолвится. Плагин поэтому не должен падать без Jev и должен явно показывать fallback.
+- **Фактический Jev найден на qwen-station:** `100.69.142.107:8011` — **JEV-9B Core ML** (`/health`: `{ok:true, model:"JEV-9B-CoreML", bucket:256, compute:"gpu"}`, `/decide`); `:8080` — Qwen 3.8 Flash-Next, `:8000` — mlx-serve с авторизацией. Ранее (на момент исследования TypeSafe-вариантов) 127.0.0.1:9527/8765/8009 были закрыты; `my-local-ai.local` из этой сети не резолвится. JEV-9B использует `{state, questions[]}` и отвечает `decisions[]` в порядке вопросов; state/вопрос должен укладываться в bucket 256 токенов. Это отдельный протокол от `/v1/systemone`, поэтому добавлен режим `decide` и автодетект по `/health`.
 - **AutoJev (127.0.0.1:9527) — это НЕ System One**, а OpenAI/Anthropic-совместимый LLM-роутер; его Jev-решения не экспонируются. Он может использоваться только в явном режиме openai как LLM-router (source: 'llm-router') и не должен автоматически приниматься за Jev.
 - **Локальные Jev-совместимые варианты:** JevStyle (jev-style serve на :8765, MLX, Apache-2.0) и Kev (python -m kev.serve --run jaredpalmer/kev-0.8b --port 8009, MLX). Hosted TypeSafe из этой сети недоступен (HTTP 451). Команды установки и ограничения — в research-документе.
 - В DSH уже настроены провайдеры моделей; Jev-роутер не заменяет их, а выбирает маршрут.
@@ -649,16 +650,18 @@ trust: curated
 
     interface JevConfig {
       enabled: boolean
-      mode: 'auto' | 'systemone' | 'openai' | 'heuristic'
-      baseUrl: string             // JevStyle :8765 / Kev :8009 / AutoJev :9527/v1 (только openai)
-      systemOnePath: string       // default /v1/systemone
-      model: string               // systemone: jev-latest / kev-latest; openai: autojev/quality
-      apiKeyEnv: string           // имя env; ключ не хранится в JSON и не пишется в аудит
-      timeoutMs: number           // default 3000; для routing без ретраев
-      confidenceThreshold: number // default 0.65
+      mode: 'auto' | 'systemone' | 'decide' | 'openai' | 'heuristic'
+      baseUrl: string             // default http://100.69.142.107:8011 (JEV-9B); JevStyle :8765 / Kev :8009 / AutoJev :9527/v1 (openai)
+      systemOnePath: string       // default /v1/systemone; в decide-режиме по умолчанию /decide (кастомный путь уважается)
+      model: string               // default JEV-9B-CoreML; systemone: kev-latest; openai: autojev/quality
+      apiKeyEnv: string           // default '' (JEV-9B открыт); ключ не хранится в JSON и не пишется в аудит
+      timeoutMs: number           // default 20000; JEV-9B отвечает ~2–6 с
+      confidenceThreshold: number // default 0.70 (политика JEV-9B: top probability ≥ 0.70)
     }
 
-- auto: probe JEV_URL → baseUrl → http://127.0.0.1:8765 → http://127.0.0.1:8009; AutoJev :9527 в auto НЕ используется. Если явно задан baseUrl на :9527, статус объясняет, что это LLM-router и нужно выбрать openai. При отсутствии ответа — heuristic.
+- auto: probe JEV_URL → baseUrl → http://127.0.0.1:8765 → http://127.0.0.1:8009. Явный `/health` с `ok:true` и `model: JEV-9B-CoreML` (или `bucket`+`compute`) включает режим `decide` (`/decide`); иначе — `systemone`. AutoJev :9527 в auto НЕ используется; при явном baseUrl на :9527 статус объясняет, что это LLM-router и нужно выбрать openai. При отсутствии ответа — heuristic.
+- decide: явный JEV-9B протокол: `POST /decide` с `{state, questions:[{kind,text,options?}]}`; ответ `{ok, model, decisions[]}` нормализуется в те же `JevAnswers` (choice/noul/score). State сжат до ~200 символов запроса + hint, описания playbook-опций — до ~44 символов: bucket 256 токенов на вопрос, иначе `tooLong`.
+- systemone: TypeSafe/Kev/JevStyle (`/v1/systemone`), как в research-документе.
 - systemone: POST {origin}/v1/systemone с {model, state, questions}; нормализация answers (noul → boolean + confidence; choice → choice + confidence; score → 0..1).
 - openai: POST {base}/chat/completions с JSON-ответом; явный режим для AutoJev/LLM-роутера; в аудите source: 'llm-router', не jev.
 - heuristic: детерминированные правила; всегда доступен.
@@ -688,6 +691,12 @@ trust: curated
 3. Применить guardrails (обязательные роли/ревью/скилы) поверх выбора.
 4. Сохранить `RoutingDecision` в run и событие `route.decided`; UI показывает бейдж `Jev` / `Fallback` и уверенность.
 5. Один fallback-хоп (как в Jev-agent-router): не зацикливать вызовы.
+
+### 8.3a. JEV-9B: соответствие вопросов и ответов
+
+- `playbook` → choice с описаниями `id — title: description` (плюс `abstain — none of these fits`); `review_depth` → choice (`light`/`standard`/`strict` с описаниями); `needs_code`/`needs_research`/роли/скилы → noul; `risk` → score 0–5.
+- Ответ `decisions[i]` соответствует `questions[i]`; choice маппится по `options`/`choice`/префиксу label; confidence = вероятность выбранного варианта; noul = `yes`; score = `expected_score/5`.
+- `abstain`, низкая уверенность или ошибка → heuristic fallback (в аудите `fallbackReason`). Уверенное `false` в `needs_code`/`needs_research` не повышает playbook (исправлено; см. verification).
 
 ### 8.4. Heuristic fallback (детерминированный)
 
@@ -727,6 +736,14 @@ trust: curated
 ```
 
 Ключи/токены в аудит не пишутся. Если Jev недоступен, `source: "heuristic"` (или `"user"` при override), а `fallbackReason` — одно из фактических значений: `demo-mode`, `jev-disabled`, `heuristic-mode`, `explicit-playbook`, `unreachable`, `no-endpoint`, `timeout`, `network: ...`, `http-<status>: ...`, `invalid-answer-shape`, `low-confidence-or-invalid`. `catalogRevision` — 12-символьный sha1-хэш каталога; heuristic `confidence` = 0.75 — условная, не калиброванная.
+
+### 8.6. Модели и fallback (live)
+
+- **Smart roles** (`teamlead`, `reviewer`, `solution-architect`): primary **DeepSeek V4.1 Flash** — `alfagen / VIP-EVC-DeepSeek-V4.1-Flash`; fallback `deepseek-account / deepseek-flash`.
+- **Working roles** (`system-analyst`, `researcher`, `frontend-dev`, `backend-dev`, `tester`): primary **Qwen 3.8 Flash-Next** — `qwen-tailscale / Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw`; fallback `deepseek-account / deepseek-flash`.
+- `RoleConfig.fallbackModel` хранит fallback; `DshSubagentAdapter` пытается primary, при ошибке/TRANSPORT/пустом ответе — fallback; при успехе fallback пишутся evidence «model fallback» и события `task.model_fallback`/`run.model_fallback`; если упали оба — задача блокируется, run эскалируется (`needs_human`).
+- **Alfagen требует корпоративный VPN** (`mypc.alfabank.ru`). В проверочных live-прогонах VPN был отключён (`trac` Idle; DNS `10.171.84.19` не отвечает), поэтому primary Alfagen не проверен, а fallback сработал и подтверждён: `run-6bbad6da` и `run-c12fbc80` (см. verification §3.4). При включённом VPN primary используется первым.
+- `qwen-tailscale` (`100.69.142.107:8080`) проверен live; LAN `my-local-ai.local` не резолвится. `openai` binding в live-адаптере для tool-задач не поддерживается (понятная ошибка/эскалация).
 
 ---
 
@@ -941,7 +958,7 @@ DSH-субагенты и их task board работают **в одном пр�
 
 - Реализовано: default export `OrchestratorService extends Service` (`ctx.orchestrator`), `static inject = ['tools','agents','subagents']`; web-маршруты монтируются через `ctx.inject(['connection'], ...)`, поэтому headless-профиль загружает сервис без Web. `static Config`/schemastery не используются: конфиг из `cordis.patch.yml` — начальные значения (`stateDir`, `execution`, `review`, `jev`, `planning`), дальше настройки живут в `$DSH_HOME/orchestrator/settings.json` и редактируются в UI.
 - Инструменты: `orchestrator_run`, `orchestrator_status`, `orchestrator_cancel` через `defineTool`.
-- Исполнение: `DshSubagentAdapter` использует `ctx.agents.create` (anchor для UI-запусков) или live-caller Agent (для tool-запуска) + `ctx.subagents.startActivation` с `delivery: 'caller'`, `agentOptions` и `outputSchema` (`REVIEW_OUTPUT_SCHEMA`) для ревьюера. Провайдер `spawn`, имя конфигурируемо (`memberProvider`); валидация — ленивая, при первом использовании. **Статус:** проверен в реальном DSH на `review_only` (reviewer→teamlead) и `quick_answer` (qwen-tailscale expert→deepseek-account reviewer); первый live-прогон через `alfagen` корректно эскалировал из-за TRANSPORT. coding/fullstack/bugfix live — M1 (см. docs/verification.md).
+- Исполнение: `DshSubagentAdapter` использует `ctx.agents.create` (anchor для UI-запусков) или live-caller Agent (для tool-запуска) + `ctx.subagents.startActivation` с `delivery: 'caller'`, `agentOptions` и `outputSchema` (`REVIEW_OUTPUT_SCHEMA`) для ревьюера. Провайдер `spawn`, имя конфигурируемо (`memberProvider`); валидация — ленивая, при первом использовании. Primary/fallback: при ошибке primary-модели адаптер повторяет запуск на `fallbackModel` и фиксирует `task.model_fallback`/`run.model_fallback` + evidence. **Статус:** проверен live на `quick_answer` (Jev → qwen-tailscale эксперт, Alfagen→fallback ревьюер) и `review_only` (Alfagen→fallback эксперт и ревьюер); primary Alfagen не проверен из-за отключённого VPN. coding/fullstack/bugfix live — M1 (см. docs/verification.md).
 - Демо-режим не требует DSH-агентов и моделей; использует тот же движок и события; `DemoAdapter` эмулирует ответы и ревью. Проверен end-to-end в реальном DSH.
 - Детерминированные проверки: `runVerification` запускает `task.verification.commands` в cwd с таймаутом и добавляет evidence + `verify:<name>` checks; встроенные playbook'и M0 команд не задают (`commands: []`), но требуют diff/sources через ревью-гейт.
 
@@ -996,8 +1013,8 @@ dsh-orchestrator/
 - [x] Demo-run: задачи двигаются по колонкам, ревью находит дефекты, возвращает на доработку, затем pass; финальный гейт.
 - [x] UI: доска, карточка/детали, pipeline strip, вкладки Team/Skills/Settings, создание run (demo / live), Jev health, RU/EN.
 - [x] Хранение состояния, API, настройки ролей/скилов.
-- [x] Тесты ядра и хоста (33), сборка, verify (10 проверок); установка в scratch-профиль DSH и реальный boot; demo-run через HTTP и Playwright-проверка канваса в DSH.
-- [x] Реальный DSH-исполнитель: адаптер `DshSubagentAdapter` и tool-путь проверены live на `review_only` и `quick_answer`; live coding/fullstack/bugfix — M1.
+- [x] Тесты ядра и хоста (36), сборка, verify (10 проверок); установка в scratch/web и рабочий `desktop`-профиль (HMR); demo-run, live quick_answer/review_only, JEV-9B routing, fallback моделей; Playwright-проверка канваса.
+- [x] Реальный DSH-исполнитель: адаптер и tool-путь проверены live на `review_only` и `quick_answer` (с Jev-маршрутизацией и fallback); primary Alfagen — после подключения VPN; live coding/fullstack/bugfix — M1.
 - [ ] Онлайн-поиск скилов, полноценный планировщик тимлида, SSE, worktree, remote workers — M1–M3.
 
 ---
@@ -1094,8 +1111,8 @@ Acceptance criteria:
 
 ## 18. Открытые вопросы (нужно подтвердить у пользователя)
 
-1. **Jev:** какой именно сервис и URL? TypeSafe Jev / System One, AutoJev (9527), локальный `jev-style serve` (8765) или внутренний Jev? На каком хосте/порту, нужен ли ключ, есть ли OpenAI-совместимый фасад? На момент исследования сервис не найден на типовых портах. Пока плагин поддерживает настраиваемый URL/режим и fallback.
-2. **Модели:** точные provider/model id для «qwen4 35B» и «qwen 3.8 flash next» в DSH (в профиле есть `qwen-station`/Qwen3.8-Flash-Next и Ollama `qwen3-coder:30b`; «qwen4 35B» не найден). Нужно ли добавить прямые URL в роли или использовать DSH-провайдеры?
+1. **Jev (закрыто):** фактический сервис — JEV-9B Core ML на `http://100.69.142.107:8011/decide` (health `/health`, bucket 256, без ключа); подключён в режиме auto/decide и проверен live. Остаётся открытым: нужен ли Kev/JevStyle/AutoJev как альтернатива.
+2. **Модели (закрыто):** smart-роли — `alfagen / VIP-EVC-DeepSeek-V4.1-Flash` (primary) + fallback `deepseek-account/deepseek-flash`; рабочие — `qwen-tailscale / Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw` + fallback. «qwen4 35B» не найден; используется Qwen 3.8 Flash-Next. Открыто: подключение корпоративного VPN для проверки primary Alfagen.
 3. **Рабочие директории:** оркестратор работает в текущем workspace DSH, в выбранной папке или в отдельном worktree? Нужен ли выбор папки в UI?
 4. **Формат сдачи:** ответ в чат, файлы в workspace, git-коммит/PR, или всё? Нужен ли `git commit` автоматически (с риском) или только по подтверждению?
 5. **Язык UI:** RU, EN или оба? В M0 — авто по языку браузера (RU/EN).
@@ -1165,14 +1182,15 @@ Acceptance criteria:
 
 ### C.2. Что проверено (детали — docs/verification.md)
 
-- `pnpm build`, `pnpm typecheck`, `pnpm test` (33 теста), `node scripts/verify.mjs` (10 проверок) — PASS.
+- `pnpm build`, `pnpm typecheck`, `pnpm test` (36 тестов), `node scripts/verify.mjs` (10 проверок) — PASS.
 - Установка в scratch-профиль DSH 0.2.2-rc.3 (`DSH_HOME=/tmp/dsh-orch-home`, `web`), `--dump-config` показывает слой `# == dsh-orchestrator` и строку `orchestrator`; реальный boot на 127.0.0.1:38991; `/api/orchestrator/state` без cookie → 401, с cookie → 200; `/demo` → run; за 5–6 с run проходит 7 задач, 11 task-ревью + финальный гейт, 4 доработки, `completed`; в реальном Web GUI DSH (Playwright, ru-RU) канвас открывается из sidebar, вкладки/модалка/детали работают, ошибок консоли нет.
-- Jev: реальный сервис не запущен; fallback проверен; клиент проверен моками (auto :8765/:8009, openai :9527, ошибки/мусор, отсутствие утечки ключа на auto-хост).
-- **Live (после установки в Desktop, HMR):** `run-b11d7459` review_only: reviewer `deepseek-account/deepseek-flash` → teamlead `deepseek-account/deepseek-flash`, pass, `completed`; `run-98b12b77` quick_answer: system-analyst `qwen-tailscale/Qwen3.8-Flash-Next...` → reviewer `deepseek-account/deepseek-flash`, pass, `completed`. Первый live `run-e1d29d31` (review_only, alfagen) упал на TRANSPORT/DNS → `blocked` + `needs_human` (корректная эскалация, без auto-pass), затем отменён. Дефолты ролей переключены на доступные провайдеры.
+- Jev: **JEV-9B Core ML** на `100.69.142.107:8011` проверен live (`/health`, `/decide`, auto-детект, bucket-сжатие, маршрут `source=jev/mode=decide`); fallback/heuristic, auto :8765/:8009, openai :9527, ошибки/мусор и отсутствие утечки ключа — моками. Kev/JevStyle/AutoJev/TypeSafe live не проверялись.
+- **Live JEV-9B + модели (после установки в Desktop, HMR):** `run-6bbad6da` quick_answer: Jev auto → `source=jev`, `mode=decide`, endpoint `:8011/decide`, `model=JEV-9B-CoreML`, confidence 0.9735, latency 2818 ms; эксперт `qwen-tailscale`, ревьюер `alfagen`→fallback `deepseek-account`; раунд 1 blocker (обрыв ответа) → доработка → pass; `completed`. `run-c12fbc80` review_only: эксперт и teamlead-ревьюер `alfagen`→fallback; evidence/события fallback; `completed`. VPN не подключён (`trac` Idle, DNS 10.171.84.19 не отвечает), поэтому primary Alfagen не проверен.
+- **Ранние live-прогоны (до JEV-9B/fallback, после установки в Desktop, HMR):** `run-b11d7459` review_only: reviewer `deepseek-account/deepseek-flash` → teamlead `deepseek-account/deepseek-flash`, pass, `completed`; `run-98b12b77` quick_answer: system-analyst `qwen-tailscale/Qwen3.8-Flash-Next...` → reviewer `deepseek-account/deepseek-flash`, pass, `completed`. Первый live `run-e1d29d31` (review_only, alfagen) упал на TRANSPORT/DNS → `blocked` + `needs_human` (корректная эскалация, без auto-pass), затем отменён. Дефолты ролей переключены на доступные провайдеры.
 
 ### C.3. Что НЕ проверено / ограничения M0
 
-- Live-пайплайны coding/fullstack/bugfix/design/research с реальными моделями не проверялись; проверены только live review_only и quick_answer. `alfagen`/`qwen-station` из этой сети недоступны (DNS), дефолты переключены на deepseek-account/qwen-tailscale.
+- Live-пайплайны coding/fullstack/bugfix/design/research с реальными моделями не проверялись; проверены live quick_answer (Jev) и review_only. Primary Alfagen (DeepSeek 4.1 Flash) не проверен: корпоративный VPN отключён, fallback deepseek-account проверен. JEV-9B проверен; Kev/JevStyle/AutoJev/TypeSafe — нет.
 - Реальный Jev/Kev/JevStyle: на машине не запущены; URL/режим нужно подтвердить (см. §18). AutoJev 9527 — только явный openai LLM-router.
 - Установка в рабочий `desktop`-профиль не выполнялась (проверено в scratch-профиле на том же runtime); реальный Electron shell не проверялся.
 - Онлайн-поиск скилов (SkillScout), LLM-планировщик тимлида (сейчас план из шаблона playbook'а), SSE, worktree, удалённые воркеры — не реализованы (M1–M3). Импорт по URL и карантин реализованы.

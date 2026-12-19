@@ -86,6 +86,24 @@ function contentText(blocks: readonly ContentBlock[]): string {
   return parts.join('\n').trim()
 }
 
+function bindingLabel(binding: ModelBinding): string {
+  return binding.kind === 'dsh' ? `${binding.provider}/${binding.model}` : binding.model
+}
+
+function sameBinding(a: ModelBinding, b: ModelBinding): boolean {
+  if (a.kind !== b.kind) return false
+  if (a.kind === 'openai' && b.kind === 'openai') return a.baseUrl === b.baseUrl && a.model === b.model && a.apiKeyEnv === b.apiKeyEnv
+  if (a.kind === 'dsh' && b.kind === 'dsh') return a.provider === b.provider && a.model === b.model && a.reasoningEffort === b.reasoningEffort
+  return false
+}
+
+/** Ordered model bindings for a role: primary, then the optional degraded-mode fallback. */
+export function modelCandidates(role: RoleConfig): Array<{ binding: ModelBinding; fallback: boolean }> {
+  const list: Array<{ binding: ModelBinding; fallback: boolean }> = [{ binding: role.model, fallback: false }]
+  if (role.fallbackModel && !sameBinding(role.model, role.fallbackModel)) list.push({ binding: role.fallbackModel, fallback: true })
+  return list
+}
+
 function bindingToAgentOptions(binding: ModelBinding, role: RoleConfig): AgentOptions {
   if (binding.kind === 'openai') {
     throw new Error(
@@ -150,18 +168,19 @@ export class DshSubagentAdapter implements ExecutionAdapter {
     return anchor.agent
   }
 
-  private async runChild(
+  private async runChildOnce(
     run: Run,
     task: Task,
     role: RoleConfig,
     namePrefix: string,
     prompt: string,
     signal: AbortSignal,
-    outputSchema?: unknown,
-  ): Promise<{ text: string; structured?: unknown; stopReason: string; diagnostic?: string }> {
+    outputSchema: unknown,
+    binding: ModelBinding,
+  ): Promise<{ text: string; structured?: unknown; stopReason: string; diagnostic?: string; binding: ModelBinding }> {
     const parent = await this.getParent(run, signal)
     const cwd = this.resolveCwd(run)
-    const overrides = bindingToAgentOptions(role.model, role)
+    const overrides = bindingToAgentOptions(binding, role)
     const name = safeName(namePrefix, task)
     const runtime = this.ctx.subagents as unknown as {
       startActivation: (spec: Record<string, unknown>) => Promise<ActivationLike>
@@ -173,7 +192,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
     try {
       activation = await runtime.startActivation({
         provider: this.options.memberProvider,
-        label: `${task.key}: ${role.id}`,
+        label: `${task.key}: ${role.id}${binding === role.model ? '' : ':fallback'}`,
         name,
         parent,
         prompt: [{ type: 'text', text: prompt }],
@@ -184,14 +203,14 @@ export class DshSubagentAdapter implements ExecutionAdapter {
         signal,
       })
     } catch (error) {
-      throw new Error(`Failed to start subagent for "${task.key}" (${role.id}): ${error instanceof Error ? error.message : String(error)}`)
+      throw new Error(`Failed to start subagent for "${task.key}" (${role.id}, ${bindingLabel(binding)}): ${error instanceof Error ? error.message : String(error)}`)
     }
     try {
       const result = await activation.result
       const text = contentText(result.output)
       if (result.stopReason !== 'completed' && text.length === 0) {
         throw new Error(
-          `Subagent for "${task.key}" ended with stopReason=${result.stopReason}${result.diagnostic ? `: ${result.diagnostic}` : ''}`,
+          `Subagent for "${task.key}" (${bindingLabel(binding)}) ended with stopReason=${result.stopReason}${result.diagnostic ? `: ${result.diagnostic}` : ''}`,
         )
       }
       return {
@@ -199,6 +218,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
         ...(result.structured !== undefined ? { structured: result.structured } : {}),
         stopReason: result.stopReason,
         ...(result.diagnostic !== undefined ? { diagnostic: result.diagnostic } : {}),
+        binding,
       }
     } finally {
       try {
@@ -207,6 +227,31 @@ export class DshSubagentAdapter implements ExecutionAdapter {
         // Cleanup failures are reported by the subagent runtime; the task result is already captured.
       }
     }
+  }
+
+  /** Run a child with the role's primary model; on failure retry once with the documented fallback. */
+  private async runChild(
+    run: Run,
+    task: Task,
+    role: RoleConfig,
+    namePrefix: string,
+    prompt: string,
+    signal: AbortSignal,
+    outputSchema?: unknown,
+  ): Promise<{ text: string; structured?: unknown; stopReason: string; diagnostic?: string; binding: ModelBinding; fallbackFrom?: ModelBinding }> {
+    const candidates = modelCandidates(role)
+    const failures: string[] = []
+    for (const candidate of candidates) {
+      try {
+        const result = await this.runChildOnce(run, task, role, namePrefix, prompt, signal, outputSchema, candidate.binding)
+        return { ...result, ...(candidate.fallback ? { fallbackFrom: role.model } : {}) }
+      } catch (error) {
+        if (signal.aborted) throw error
+        const message = error instanceof Error ? error.message : String(error)
+        failures.push(`${bindingLabel(candidate.binding)}: ${message}`)
+      }
+    }
+    throw new Error(`All model attempts failed for "${task.key}" (${role.id}): ${failures.join(' | ')}`)
   }
 
   async executeTask(input: TaskRunInput): Promise<Artifact> {
@@ -222,16 +267,24 @@ export class DshSubagentAdapter implements ExecutionAdapter {
     if (text.length === 0) {
       throw new Error(`Expert "${input.role.id}" returned an empty artifact for task "${input.task.key}".`)
     }
+    const evidence: { kind: 'note'; label: string; value: string }[] = [
+      {
+        kind: 'note',
+        label: 'subagent',
+        value: `Produced by ${input.role.id} via DSH subagent ${bindingLabel(result.binding)}.`,
+      },
+    ]
+    if (result.fallbackFrom) {
+      evidence.push({
+        kind: 'note',
+        label: 'model fallback',
+        value: `Primary model ${bindingLabel(result.fallbackFrom)} was unavailable; used fallback ${bindingLabel(result.binding)}.`,
+      })
+    }
     return {
       summary: clip(text.split(/\n\s*\n/)[0] ?? text, this.summaryChars),
       content: text,
-      evidence: [
-        {
-          kind: 'note',
-          label: 'subagent',
-          value: `Produced by ${input.role.id} via DSH subagent ${input.role.model.kind === 'dsh' ? `${input.role.model.provider}/${input.role.model.model}` : 'direct'}.`,
-        },
-      ],
+      evidence,
     }
   }
 
@@ -254,13 +307,11 @@ export class DshSubagentAdapter implements ExecutionAdapter {
       input.signal,
       REVIEW_OUTPUT_SCHEMA,
     )
-    const model = input.role.model.kind === 'dsh'
-      ? `${input.role.model.provider}/${input.role.model.model}`
-      : input.role.model.model
     return {
       ...(result.structured !== undefined ? { payload: result.structured } : {}),
       rawText: result.text,
-      reviewerModel: model,
+      reviewerModel: bindingLabel(result.binding),
+      ...(result.fallbackFrom ? { modelFallback: { from: bindingLabel(result.fallbackFrom), to: bindingLabel(result.binding) } } : {}),
     }
   }
 
@@ -299,13 +350,11 @@ export class DshSubagentAdapter implements ExecutionAdapter {
       input.signal,
       REVIEW_OUTPUT_SCHEMA,
     )
-    const model = input.role.model.kind === 'dsh'
-      ? `${input.role.model.provider}/${input.role.model.model}`
-      : input.role.model.model
     return {
       ...(result.structured !== undefined ? { payload: result.structured } : {}),
       rawText: result.text,
-      reviewerModel: model,
+      reviewerModel: bindingLabel(result.binding),
+      ...(result.fallbackFrom ? { modelFallback: { from: bindingLabel(result.fallbackFrom), to: bindingLabel(result.binding) } } : {}),
     }
   }
 

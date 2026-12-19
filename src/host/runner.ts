@@ -58,6 +58,8 @@ export interface ReviewRunOutput {
   /** Raw model text, used when outputSchema capture failed. */
   rawText?: string
   reviewerModel?: string
+  /** Set when the primary role model failed and the documented fallback was used. */
+  modelFallback?: { from: string; to: string }
   error?: string
 }
 

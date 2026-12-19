@@ -19,6 +19,7 @@ import {
   getPlaybook,
   heuristicRoute,
   promoteReadyTasks,
+  routeFromJev,
   recordFinalReview,
   recordReview,
   submitArtifact,
@@ -26,6 +27,7 @@ import {
 import type { Review, ReviewLimits, Run, SkillRecord } from '../src/core/index.ts'
 import { DemoAdapter } from '../src/host/runner.ts'
 import { JevClient } from '../src/host/jev-client.ts'
+import { modelCandidates } from '../src/host/runner-dsh.ts'
 import { StateStore } from '../src/host/store.ts'
 import { createRoutes } from '../src/host/routes.ts'
 import type { OrchestratorService } from '../src/host/service.ts'
@@ -351,3 +353,81 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
   assert.equal(jev.status, 200)
   assert.equal((await jev.json()).status.mode, 'auto')
 })
+
+test('Jev client: auto-detects JEV-9B CoreML /decide and maps ordered decisions', async () => {
+  const calls: Array<{ url: string; method: string; body?: string }> = []
+  const health = { ok: true, ready: true, model: 'JEV-9B-CoreML', bucket: 256, compute: 'gpu' }
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input)
+    const method = (init?.method ?? 'GET').toUpperCase()
+    calls.push({ url, method, ...(typeof init?.body === 'string' ? { body: init.body } : {}) })
+    if (url.endsWith('/health')) return jsonResponse(health)
+    if (url.endsWith('/decide') && method === 'POST') {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { questions?: Array<Record<string, unknown>> }
+      const questions = body.questions ?? []
+      const decisions = questions.map(question => {
+        if (question['kind'] === 'choice') {
+          const options = question['options'] as string[]
+          const wanted = String(question['text']).toLowerCase().includes('review gate')
+            ? options.findIndex(option => option.startsWith('standard'))
+            : 0
+          const probabilities = options.map((_, index) => index === wanted ? 0.91 : 0.03)
+          return { options, probabilities, choice: options[wanted] }
+        }
+        if (question['kind'] === 'noul') return { options: ['false', 'true'], probabilities: [0.9, 0.1], choice: 'false', yes: 0.1 }
+        return { options: ['0', '1', '2', '3', '4', '5'], probabilities: [0.1, 0.2, 0.3, 0.2, 0.1, 0.1], choice: '1', expected_score: 1.0 }
+      })
+      return jsonResponse({ ok: true, model: 'JEV-9B-CoreML', decisions, total_ms: 12 })
+    }
+    return new Response('not found', { status: 404 })
+  }
+  const client = new JevClient({
+    config: () => ({ enabled: true, mode: 'auto', baseUrl: 'http://127.0.0.1:8011', systemOnePath: '/v1/systemone', model: 'JEV-9B-CoreML', apiKeyEnv: '', timeoutMs: 2000, confidenceThreshold: 0.70 }),
+    fetchImpl,
+  })
+  const status = await client.check()
+  assert.equal(status.reachable, true)
+  assert.equal(status.mode, 'decide')
+  assert.equal(status.endpoint, 'http://127.0.0.1:8011/decide')
+  assert.equal(status.detail?.includes('JEV-9B Core ML'), true)
+
+  const request = 'What is a closure in JavaScript? Answer briefly.'
+  const attempt = await client.decide(request, catalog)
+  assert.equal(attempt.ok, true)
+  assert.equal(attempt.mode, 'decide')
+  assert.equal(attempt.model, 'JEV-9B-CoreML')
+  assert.equal(attempt.answers?.['playbook']?.choice, 'quick_answer')
+  assert.equal(attempt.answers?.['playbook']?.confidence, 0.91)
+  assert.equal(attempt.answers?.['needs_code']?.noul, false)
+  assert.equal(attempt.answers?.['review_depth']?.choice, 'standard')
+  assert.equal(attempt.answers?.['risk']?.score, 0.2)
+
+  const decideCall = calls.find(call => call.url.endsWith('/decide') && call.method === 'POST')
+  assert.ok(decideCall, 'POST /decide must be called')
+  const sent = JSON.parse(decideCall.body ?? '{}') as Record<string, unknown>
+  assert.equal(typeof sent['state'], 'string')
+  assert.ok(Array.isArray(sent['questions']))
+  assert.equal('model' in sent, false, 'JEV-9B /decide is addressed without a model field')
+
+  const route = routeFromJev(attempt.answers!, request, catalog, { endpoint: attempt.endpoint, mode: attempt.mode, model: attempt.model, confidenceThreshold: 0.70 })
+  assert.equal(route?.source, 'jev')
+  assert.equal(route?.playbookId, 'quick_answer')
+  assert.equal(route?.mode, 'decide')
+  assert.equal(route?.endpoint, 'http://127.0.0.1:8011/decide')
+  assert.equal(route?.model, 'JEV-9B-CoreML')
+})
+
+test('model fallback: roles carry a primary + degraded-mode candidate; identical fallback is skipped', () => {
+  const strong = BUILTIN_ROLES.find(role => role.id === 'teamlead')
+  assert.ok(strong)
+  assert.equal(strong.model.provider, 'alfagen')
+  assert.equal(strong.fallbackModel?.provider, 'deepseek-account')
+  assert.deepEqual(modelCandidates(strong).map(item => item.fallback), [false, true])
+  const qwen = BUILTIN_ROLES.find(role => role.id === 'backend-dev')
+  assert.ok(qwen)
+  assert.equal(qwen.model.provider, 'qwen-tailscale')
+  assert.equal(qwen.fallbackModel?.provider, 'deepseek-account')
+  const same = modelCandidates({ ...strong, fallbackModel: { ...strong.model } })
+  assert.equal(same.length, 1)
+})
+

@@ -17,13 +17,16 @@ export const DEFAULT_SETTINGS: OrchestratorSettings = {
   },
   jev: {
     enabled: true,
+    // JEV-9B Core ML on the Qwen Station host (Tailscale); auto detects /decide
+    // from /health. If it is down, heuristics take over after the probe fails.
     mode: 'auto',
-    baseUrl: '',
+    baseUrl: 'http://100.69.142.107:8011',
     systemOnePath: '/v1/systemone',
-    model: 'jev-latest',
-    apiKeyEnv: 'JEV_API_KEY',
-    timeoutMs: 3_000,
-    confidenceThreshold: 0.65,
+    model: 'JEV-9B-CoreML',
+    apiKeyEnv: '',
+    timeoutMs: 20_000,
+    // JEV-9B policy: choice top probability >= 0.70 is accepted.
+    confidenceThreshold: 0.70,
   },
   planning: {
     mode: 'template',
@@ -70,7 +73,7 @@ export function mergeSettings(base: OrchestratorSettings, patch?: SettingsMergeP
     },
     jev: {
       enabled: typeof j.enabled === 'boolean' ? j.enabled : base.jev.enabled,
-      mode: j.mode === 'auto' || j.mode === 'systemone' || j.mode === 'openai' || j.mode === 'heuristic' ? j.mode : base.jev.mode,
+      mode: j.mode === 'auto' || j.mode === 'systemone' || j.mode === 'decide' || j.mode === 'openai' || j.mode === 'heuristic' ? j.mode : base.jev.mode,
       baseUrl: typeof j.baseUrl === 'string' ? j.baseUrl.trim() : base.jev.baseUrl,
       systemOnePath: typeof j.systemOnePath === 'string' && j.systemOnePath.trim() !== '' ? j.systemOnePath.trim() : base.jev.systemOnePath,
       model: typeof j.model === 'string' && j.model.trim() !== '' ? j.model.trim() : base.jev.model,

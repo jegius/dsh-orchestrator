@@ -199,7 +199,7 @@ function validateSettingsPatch(patch: SettingsPatch): void {
   }
   if (patch.jev) {
     const j = patch.jev
-    if (j.mode !== undefined && !['auto', 'systemone', 'openai', 'heuristic'].includes(j.mode)) throw badRequest('jev.mode must be auto, systemone, openai or heuristic.')
+    if (j.mode !== undefined && !['auto', 'systemone', 'decide', 'openai', 'heuristic'].includes(j.mode)) throw badRequest('jev.mode must be auto, systemone, decide, openai or heuristic.')
     if (j.timeoutMs !== undefined) assertFiniteInt('jev.timeoutMs', j.timeoutMs, 200, 60_000)
     if (j.apiKeyEnv !== undefined && j.apiKeyEnv.trim() !== '' && !/^(JEV|JEVSTYLE|TYPESAFE|AUTOJEV|KEV)_[A-Z0-9_]*$/i.test(j.apiKeyEnv.trim())) {
       throw badRequest('jev.apiKeyEnv must name a Jev-dedicated environment variable (JEV_*, JEVSTYLE_*, TYPESAFE_*, AUTOJEV_*, KEV_*). Do not reuse model-provider keys.')
@@ -803,6 +803,10 @@ export class OrchestratorService extends Service {
         links: artifact.links ?? [],
         evidenceCount: artifact.evidence?.length ?? 0,
       })
+      const fallbackNote = artifact.evidence?.find(item => item.label === 'model fallback')
+      if (fallbackNote) {
+        this.emit(run, 'task.model_fallback', 'Model fallback for ' + task.key + ': ' + fallbackNote.value, taskId, { value: fallbackNote.value })
+      }
       await this.persist(run)
 
       const round = task.reviews.length + 1
@@ -831,6 +835,9 @@ export class OrchestratorService extends Service {
           this.emit(run, 'task.reviewed', 'Reviewer execution failed: ' + errorMessage(error), taskId, { invalid: true, reviewAttempt })
           await this.persist(run)
           continue
+        }
+        if (raw.modelFallback) {
+          this.emit(run, 'task.model_fallback', `Reviewer model ${raw.modelFallback.from} unavailable; used fallback ${raw.modelFallback.to}`, taskId, raw.modelFallback)
         }
         resolved = this.buildReview(raw, taskId, round, reviewerRole, run)
         if (resolved.ok) break
@@ -964,6 +971,9 @@ export class OrchestratorService extends Service {
               ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
             })
           })
+          if (raw.modelFallback) {
+            this.emit(run, 'run.model_fallback', `Final reviewer model ${raw.modelFallback.from} unavailable; used fallback ${raw.modelFallback.to}`, undefined, raw.modelFallback)
+          }
           resolved = this.buildReview(raw, run.id, 1, role, run)
           if (resolved.ok) break
           this.emit(run, 'run.final_reviewed', 'Final reviewer returned an invalid verdict: ' + resolved.errors.join('; '), undefined, { invalid: true, attempt })
@@ -1446,7 +1456,7 @@ export class OrchestratorService extends Service {
         throw badRequest('baseUrl must be a valid http(s) URL.')
       }
     }
-    if (input.mode !== undefined && !['auto', 'systemone', 'openai', 'heuristic'].includes(input.mode)) throw badRequest('mode must be auto, systemone, openai or heuristic.')
+    if (input.mode !== undefined && !['auto', 'systemone', 'decide', 'openai', 'heuristic'].includes(input.mode)) throw badRequest('mode must be auto, systemone, decide, openai or heuristic.')
     const merged: JevConfig = {
       ...current,
       ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl.trim() } : {}),
