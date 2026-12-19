@@ -42,7 +42,7 @@ function chatTurn(id: string, runId: string): ChatTurn {
 }
 
 function revision(id: string, revisionRunId: string): ArtifactRevision {
-  return { id, sourceRunId: 'run-source', revisionRunId, comments: [{ id: 'c1', text: 'Поправь', createdAt: '2026-12-20T00:00:00.000Z' }], createdAt: '2026-12-20T00:00:00.000Z', status: 'completed' }
+  return { id, sourceRunId: 'run-source', revisionRunId, comments: [{ id: 'c1', text: 'Поправь', createdAt: '2026-12-20T00:00:00.000Z' }], createdAt: '2026-12-20T00:00:00.000Z', status: 'completed', planSource: 'heuristic', plannedRoleId: 'backend-dev', plannedSkillIds: [], planRationale: 'test', taskTitle: 'Поправь ответ' }
 }
 
 await test('deleteRunRecord: purges run dir, removes chat turns, clears revision links and picks the next active run', async () => {
