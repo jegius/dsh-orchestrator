@@ -24,7 +24,7 @@ function readTheme(): Theme {
 }
 
 function applyTheme(theme: Theme): void {
-  document.documentElement.dataset.theme = theme
+  document.documentElement.dataset['theme'] = theme
   document.documentElement.style.colorScheme = theme
   if (theme === 'dark') document.body.setAttribute('data-ds-dark-theme', '')
   else document.body.removeAttribute('data-ds-dark-theme')

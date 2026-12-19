@@ -12,6 +12,7 @@ import type {
   Review,
   RoleConfig,
   Run,
+  RunMode,
   RunActionInput,
   SkillRecord,
   Task,
@@ -71,7 +72,6 @@ export class MockOrchestratorClient implements OrchestratorClient {
   private readonly simulated = new Set<string>()
   private runSeq = 0
   private skillSeq = 0
-  private tick = 0
 
   constructor(options: MockOrchestratorClientOptions = {}) {
     this.delayMs = options.delayMs ?? 70
@@ -467,6 +467,7 @@ export class MockOrchestratorClient implements OrchestratorClient {
       review: { ...current.review, ...(patch.review ?? {}) },
       jev: { ...current.jev, ...(patch.jev ?? {}) },
       planning: { ...current.planning, ...(patch.planning ?? {}) },
+      editor: { ...current.editor, ...(patch.editor ?? {}) },
     }
     this.state.jev = simulateJevTest(
       {
@@ -484,7 +485,7 @@ export class MockOrchestratorClient implements OrchestratorClient {
     await this.wait(signal, 220)
     const message = input.message.trim()
     if (message === '') throw new OrchestratorApiError('bad_request', 'message is required.', 400)
-    const mode = input.mode === 'demo' ? 'demo' : 'live'
+    const mode: RunMode = input.mode === 'demo' ? 'demo' : 'live'
     const run = this.createRunInternal(message, input.playbookId, mode, undefined)
     run.origin = 'chat'
     const turn = {

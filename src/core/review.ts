@@ -297,10 +297,6 @@ function checkMatchesCommand(check: ReviewCheck, command: string, name: string):
   return check.name === 'verify:' + name || check.name === name || haystack.includes(command.toLowerCase())
 }
 
-function checkEvidenceBlob(checks: readonly ReviewCheck[]): string {
-  return checks.map(check => check.name + ' ' + (check.command ?? '') + ' ' + (check.evidence ?? '')).join(' ').toLowerCase()
-}
-
 function hasEvidenceText(value: string | undefined): boolean {
   return typeof value === 'string' && value.trim().length > 0
 }
@@ -400,7 +396,7 @@ export function evaluateGate(review: Review, task: Task, limits: ReviewLimits, o
   })
   if (missingCommands.length > 0) commonReasons.push('required verification command(s) missing from review checks: ' + missingCommands.join(', '))
 
-  const chooseReviseOrEscalate = (reasons: string[], budgetExhausted: boolean): GateDecision => {
+  const chooseReviseOrEscalate = (reasons: string[]): GateDecision => {
     if (canRevise) {
       return {
         outcome: 'revise',
@@ -432,7 +428,7 @@ export function evaluateGate(review: Review, task: Task, limits: ReviewLimits, o
 
   if (review.verdict === 'revise') {
     const reasons = commonReasons.length > 0 ? commonReasons : ['reviewer requested changes']
-    return chooseReviseOrEscalate(reasons, false)
+    return chooseReviseOrEscalate(reasons)
   }
 
   if (review.verdict !== 'pass') {
@@ -447,7 +443,7 @@ export function evaluateGate(review: Review, task: Task, limits: ReviewLimits, o
 
   // verdict === 'pass'
   if (commonReasons.length > 0) {
-    return chooseReviseOrEscalate(['verdict says pass but the gate found unresolved issues: ' + commonReasons.join('; ')], false)
+    return chooseReviseOrEscalate(['verdict says pass but the gate found unresolved issues: ' + commonReasons.join('; ')])
   }
   return {
     outcome: 'pass',

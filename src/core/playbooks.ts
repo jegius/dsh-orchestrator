@@ -17,16 +17,6 @@ const FINAL_CODE_SKILLS = ['review-core', 'review-code', 'review-tests', 'review
 const FINAL_ARCH_SKILLS = ['review-core', 'review-architecture', 'review-final', 'delivery']
 const FINAL_RESEARCH_SKILLS = ['review-core', 'review-research', 'review-final']
 
-function policy(depth: ReviewDepth, skillIds: string[], maxRevisions?: number): ReviewPolicy {
-  return {
-    required: true,
-    depth,
-    reviewerRoleId: 'reviewer',
-    skillIds,
-    ...(maxRevisions !== undefined ? { maxRevisions } : {}),
-  }
-}
-
 function finalPolicy(required: boolean, reviewerRoleId: string, skillIds: string[], maxRevisions = 1): FinalReviewPolicy {
   return { required, reviewerRoleId, skillIds, maxRevisions }
 }
@@ -124,13 +114,6 @@ function requestSignals(request: string): { frontend: boolean; backend: boolean 
   return { frontend: hasAny(request, UI_WORDS), backend: hasAny(request, BACKEND_WORDS) }
 }
 
-function availableRoles(route: RoutingDecision, playbook: Playbook): Set<string> {
-  const set = new Set(route.roleIds)
-  set.add('reviewer')
-  if (playbook.id !== 'quick_answer' && playbook.id !== 'research') set.add('teamlead')
-  return set
-}
-
 function expertRole(route: RoutingDecision, request: string): string {
   const requested = route.expertRoleId
   if (requested && requested !== 'reviewer') return requested
@@ -194,7 +177,6 @@ function expertSkills(route: RoutingDecision, includeReview = false): string[] {
 export function expandPlaybook(playbookOrId: Playbook | PlaybookId, route: RoutingDecision, request: string): TaskSeed[] {
   const playbook = typeof playbookOrId === 'string' ? getPlaybook(playbookOrId) : playbookOrId
   if (!playbook) throw new Error('Unknown playbook: ' + String(playbookOrId))
-  const roles = availableRoles(route, playbook)
   const expertSkillsForTask = expertSkills(route)
   const taskSkillIds = [...expertSkillsForTask]
   const depth = route.reviewDepth ?? playbook.reviewDepth

@@ -16,7 +16,6 @@ import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import type {
-  IsoDate,
   OrchestratorSettings,
   RoleConfig,
   Run,
@@ -25,7 +24,7 @@ import type {
   SkillRecord,
   SkillTrust,
 } from '../core/types.ts'
-import { DEFAULT_SETTINGS, mergeSettings } from '../core/settings.ts'
+import { DEFAULT_SETTINGS, mergeSettings, type SettingsMergePatch } from '../core/settings.ts'
 import { BUILTIN_ROLES, mergeRoleConfig } from '../core/roles.ts'
 import { loadBuiltinSkills, skillFromMarkdown, skillHash, slugifySkillId } from './skills.ts'
 
@@ -95,7 +94,7 @@ async function atomicWrite(path: string, data: string): Promise<void> {
 }
 
 export function defaultStateDir(): string {
-  const home = process.env.DSH_HOME?.trim() || join(homedir(), '.dsh')
+  const home = process.env['DSH_HOME']?.trim() || join(homedir(), '.dsh')
   return join(home, 'orchestrator')
 }
 
@@ -121,7 +120,7 @@ export class StateStore {
   private builtinSkills = new Map<string, SkillRecord>()
   private userSkills = new Map<string, SkillRecord>()
   private runs = new Map<RunId, Run>()
-  private activeRunId?: RunId
+  private activeRunId?: RunId | undefined
   private chatTurns: ChatTurn[] = []
   private initialized = false
 
@@ -265,7 +264,7 @@ export class StateStore {
     if (saved.runId && this.runs.has(saved.runId)) this.activeRunId = saved.runId
   }
 
-  async updateSettings(patch: Partial<OrchestratorSettings>): Promise<OrchestratorSettings> {
+  async updateSettings(patch: SettingsMergePatch | Partial<OrchestratorSettings>): Promise<OrchestratorSettings> {
     this.assertInitialized()
     this.settings = mergeSettings(this.settings, patch)
     await atomicWrite(join(this.rootDir, 'settings.json'), JSON.stringify(this.settings, null, 2))

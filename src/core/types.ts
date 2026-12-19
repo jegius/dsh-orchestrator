@@ -130,14 +130,14 @@ export interface SkillMeta {
   tags: string[]
   source: SkillSource
   trust: SkillTrust
-  license?: string
+  license?: string | undefined
   /** Original URL for imported/scouted skills (provenance and dedupe). */
-  sourceUrl?: string
+  sourceUrl?: string | undefined
   /** Content hash of the SKILL.md body (sha256 hex), when known. */
-  hash?: string
-  builtin?: boolean
-  createdAt?: IsoDate
-  updatedAt?: IsoDate
+  hash?: string | undefined
+  builtin?: boolean | undefined
+  createdAt?: IsoDate | undefined
+  updatedAt?: IsoDate | undefined
 }
 
 export interface SkillRecord extends SkillMeta {
@@ -328,15 +328,15 @@ export interface Task {
   reviews: Review[]
   latestReviewId?: ReviewId
   /** Findings carried back to the expert on the next attempt. */
-  revisionFeedback?: string
-  blockedReason?: string
-  error?: string
+  revisionFeedback?: string | undefined
+  blockedReason?: string | undefined
+  error?: string | undefined
   /** Lease metadata reserved for remote workers; unused in local M0/M1. */
   lease?: TaskLease
 
   createdAt: IsoDate
-  startedAt?: IsoDate
-  finishedAt?: IsoDate
+  startedAt?: IsoDate | undefined
+  finishedAt?: IsoDate | undefined
   updatedAt?: IsoDate
 }
 
@@ -364,13 +364,13 @@ export interface RoutingOverrides {
 
 export interface RoutingDecision {
   source: RoutingSource
-  mode?: string
-  endpoint?: string
-  model?: string
-  latencyMs?: number
-  confidence?: number
-  fallbackReason?: string
-  catalogRevision?: string
+  mode?: string | undefined
+  endpoint?: string | undefined
+  model?: string | undefined
+  latencyMs?: number | undefined
+  confidence?: number | undefined
+  fallbackReason?: string | undefined
+  catalogRevision?: string | undefined
   playbookId: PlaybookId
   /** Ordered role ids needed for the selected playbook (excluding reviewer only if clear). */
   roleIds: RoleId[]
@@ -477,12 +477,12 @@ export interface Run {
   artifact?: Artifact
   counters: RunCounters
   limits: ReviewLimits
-  statusReason?: string
-  error?: string
+  statusReason?: string | undefined
+  error?: string | undefined
   createdAt: IsoDate
   updatedAt: IsoDate
-  startedAt?: IsoDate
-  finishedAt?: IsoDate
+  startedAt?: IsoDate | undefined
+  finishedAt?: IsoDate | undefined
   /** Origin of the run: ordinary UI/board or the teamlead chat. */
   origin?: 'chat' | 'ui'
   /** Monotone snapshot revision for optimistic UI and persistence. */
@@ -624,7 +624,7 @@ export interface OrchestratorState {
   skills: SkillRecord[]
   playbooks: PlaybookSummary[]
   runs: Run[]
-  activeRunId?: RunId
+  activeRunId?: RunId | undefined
   /** Teamlead chat transcript (user messages; lead replies are derived from runs). */
   chat?: ChatTurn[]
   jev: JevStatus

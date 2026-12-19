@@ -67,7 +67,7 @@ const PATHS: Record<IconName, ReactElement> = {
 export interface IconProps {
   name: IconName
   size?: number
-  className?: string
+  className?: string | undefined
   /** Accessible name; when omitted the icon is decorative (aria-hidden). */
   title?: string
   strokeWidth?: number

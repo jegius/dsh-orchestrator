@@ -11,9 +11,6 @@ import {
   beginTask,
   buildReviewFromPayload,
   createRun,
-  demoArtifact,
-  demoFinalReview,
-  demoReview,
   expandPlaybook,
   findRunnableTasks,
   getPlaybook,
@@ -24,7 +21,7 @@ import {
   recordReview,
   submitArtifact,
 } from '../src/core/index.ts'
-import type { Review, ReviewLimits, Run, SkillRecord } from '../src/core/index.ts'
+import type { ReviewLimits, SkillRecord } from '../src/core/index.ts'
 import { DemoAdapter } from '../src/host/runner.ts'
 import { JevClient } from '../src/host/jev-client.ts'
 import { modelCandidates } from '../src/host/runner-dsh.ts'
@@ -169,7 +166,7 @@ test('Jev client: auto-probes System One candidates and maps normalized answers'
 
 test('Jev client: auto mode ignores AutoJev 9527 and falls back; explicit openai mode uses the LLM gateway', async () => {
   const urls: string[] = []
-  const fetchImpl: typeof fetch = async (input, init) => {
+  const fetchImpl: typeof fetch = async (input) => {
     const url = String(input)
     urls.push(url)
     if (url.includes(':9527') && url.endsWith('/v1/models')) return jsonResponse({ data: [{ id: 'autojev/quality' }] })
@@ -442,7 +439,12 @@ test('Jev client: auto-detects JEV-9B CoreML /decide and maps ordered decisions'
   assert.ok(Array.isArray(sent['questions']))
   assert.equal('model' in sent, false, 'JEV-9B /decide is addressed without a model field')
 
-  const route = routeFromJev(attempt.answers!, request, catalog, { endpoint: attempt.endpoint, mode: attempt.mode, model: attempt.model, confidenceThreshold: 0.70 })
+  const route = routeFromJev(attempt.answers!, request, catalog, {
+    ...(attempt.endpoint !== undefined ? { endpoint: attempt.endpoint } : {}),
+    ...(attempt.mode !== undefined ? { mode: attempt.mode } : {}),
+    ...(attempt.model !== undefined ? { model: attempt.model } : {}),
+    confidenceThreshold: 0.70,
+  })
   assert.equal(route?.source, 'jev')
   assert.equal(route?.playbookId, 'quick_answer')
   assert.equal(route?.mode, 'decide')
@@ -453,13 +455,15 @@ test('Jev client: auto-detects JEV-9B CoreML /decide and maps ordered decisions'
 test('model fallback: roles carry a primary + degraded-mode candidate; identical fallback is skipped', () => {
   const strong = BUILTIN_ROLES.find(role => role.id === 'teamlead')
   assert.ok(strong)
-  assert.equal(strong.model.provider, 'alfagen')
-  assert.equal(strong.fallbackModel?.provider, 'deepseek-account')
+  assert.equal(strong.model.kind, 'dsh')
+  assert.equal(strong.model.kind === 'dsh' ? strong.model.provider : undefined, 'alfagen')
+  assert.equal(strong.fallbackModel?.kind === 'dsh' ? strong.fallbackModel.provider : undefined, 'deepseek-account')
   assert.deepEqual(modelCandidates(strong).map(item => item.fallback), [false, true])
   const qwen = BUILTIN_ROLES.find(role => role.id === 'backend-dev')
   assert.ok(qwen)
-  assert.equal(qwen.model.provider, 'qwen-tailscale')
-  assert.equal(qwen.fallbackModel?.provider, 'deepseek-account')
+  assert.equal(qwen.model.kind, 'dsh')
+  assert.equal(qwen.model.kind === 'dsh' ? qwen.model.provider : undefined, 'qwen-tailscale')
+  assert.equal(qwen.fallbackModel?.kind === 'dsh' ? qwen.fallbackModel.provider : undefined, 'deepseek-account')
   const same = modelCandidates({ ...strong, fallbackModel: { ...strong.model } })
   assert.equal(same.length, 1)
 })

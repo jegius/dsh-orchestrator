@@ -1,12 +1,11 @@
 {
-  "extends": "./tsconfig.json",
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
     "types": [],
     "noEmit": true,
     "declaration": false,
-    "declarationDir": null,
     "rootDir": "src"
   },
   "include": ["src/client"],

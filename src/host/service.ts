@@ -25,7 +25,6 @@ import type {
   ArtifactRevision,
   ArtifactRevisionStatus,
   ChatTurn,
-  CheckStatus,
   EditorChoice,
   EvidenceItem,
   GateDecision,
@@ -38,13 +37,11 @@ import type {
   PlaybookSummary,
   Review,
   ReviewCheck,
-  ReviewCriterion,
   RoleConfig,
   RoleId,
   RoutingDecision,
   RoutingOverrides,
   Run,
-  RunActionInput,
   RunEvent,
   RunId,
   RunMode,
@@ -80,7 +77,6 @@ import {
 } from '../core/index.ts'
 import type { RouterCatalog } from '../core/index.ts'
 import type {
-  ArtifactCommentInput,
   ArtifactOpenRequest,
   ArtifactOpenResponse,
   ArtifactReadRequest,
@@ -111,8 +107,7 @@ import type {
   UpdateRoleRequest,
   UpsertSkillRequest,
 } from '../core/protocol.ts'
-import { API_PREFIX } from '../core/protocol.ts'
-import { StateStore, defaultStateDir, resolveStateDir } from './store.ts'
+import { StateStore, resolveStateDir } from './store.ts'
 import { JevClient, type JevAttempt } from './jev-client.ts'
 import { DemoAdapter } from './runner.ts'
 import { DshSubagentAdapter } from './runner-dsh.ts'

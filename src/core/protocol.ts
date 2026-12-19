@@ -21,7 +21,6 @@ import type {
   RunMode,
   SkillId,
   SkillRecord,
-  TaskId,
 } from './types.ts'
 
 export const API_PREFIX = '/api/orchestrator'

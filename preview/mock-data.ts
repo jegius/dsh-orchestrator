@@ -31,7 +31,6 @@ import type {
   Run,
   RunEvent,
   RunMode,
-  RunStatus,
   SkillRecord,
   Task,
   TaskStatus,
@@ -230,8 +229,7 @@ function buildEvents(
 // Roles
 // ---------------------------------------------------------------------------
 
-function buildRoles(now: number): RoleConfig[] {
-  const stamp = iso(now - 86_400_000)
+function buildRoles(_now: number): RoleConfig[] {
   return [
     {
       id: 'teamlead',
@@ -1345,7 +1343,7 @@ export function buildBugfixRun(now: number, limits: OrchestratorSettings['review
     reviewerModel: REVIEWER_MODEL,
     verdict: 'pass',
     summary: 'All four tasks passed their gates. The regression test reproduces the original drift and now passes; Q1 2026 totals match the ledger. Ready to ship.',
-    findings: [finding('f-tz-final-1', 'nit', 'delivery', 'Consider adding the ledger check to the nightly job.', 'apps/api/test/billing.report.regression.test.ts:1', undefined, 'apps/api/test/billing.report.regression.test.ts:1')],
+    findings: [finding('f-tz-final-1', 'nit', 'other', 'Consider adding the ledger check to the nightly job.', 'apps/api/test/billing.report.regression.test.ts:1', undefined, 'apps/api/test/billing.report.regression.test.ts:1')],
     checks: [
       check('typecheck', 'passed', true, 'tsc --noEmit: 0 errors', 'pnpm typecheck'),
       check('billing tests', 'passed', true, '7 passed, 0 failed', 'pnpm --filter api test -- billing'),

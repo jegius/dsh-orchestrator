@@ -84,7 +84,7 @@ function stageCountLabel(stage: PipelineStage, run: Run, t: Translate): string {
   return t('pipeline.stageCount', { done: stage.done, total: stage.total })
 }
 
-function PipelineStrip({ state, run, t, lang }: { state: OrchestratorState; run: Run; t: Translate; lang: Lang }) {
+function PipelineStrip({ state, run, t }: { state: OrchestratorState; run: Run; t: Translate }) {
   const stages = buildPipeline(state, run)
   return (
     <div className="orch-pipeline">
@@ -280,7 +280,7 @@ export function RunBanner({ state, run, t, lang, nowMs, onCancelRun }: RunBanner
         </div>
       ) : null}
 
-      <PipelineStrip state={state} run={run} t={t} lang={lang} />
+      <PipelineStrip state={state} run={run} t={t} />
     </section>
   )
 }
@@ -332,12 +332,11 @@ interface TaskCardProps {
   run: Run
   state: OrchestratorState
   t: Translate
-  lang: Lang
   selected: boolean
   onSelect: (taskId: TaskId) => void
 }
 
-function TaskCard({ task, run, state, t, lang, selected, onSelect }: TaskCardProps) {
+function TaskCard({ task, run, state, t, selected, onSelect }: TaskCardProps) {
   const role = roleView(state, task.roleId)
   const review = latestReview(task)
   const counts = countFindings(review)
@@ -539,7 +538,6 @@ export function BoardView({
                   run={run}
                   state={state}
                   t={t}
-                  lang={lang}
                   selectedTaskId={selectedTaskId}
                   onSelectTask={onSelectTask}
                 />
@@ -567,7 +565,6 @@ function BoardColumn({
   run,
   state,
   t,
-  lang,
   selectedTaskId,
   onSelectTask,
 }: {
@@ -575,7 +572,6 @@ function BoardColumn({
   run: Run
   state: OrchestratorState
   t: Translate
-  lang: Lang
   selectedTaskId: TaskId | null
   onSelectTask: (taskId: TaskId) => void
 }) {
@@ -601,7 +597,6 @@ function BoardColumn({
               run={run}
               state={state}
               t={t}
-              lang={lang}
               selected={task.id === selectedTaskId}
               onSelect={onSelectTask}
             />
@@ -619,7 +614,7 @@ function BoardColumn({
 export interface EmptyStateProps {
   t: Translate
   starting: boolean
-  error?: string
+  error?: string | undefined
   onStartDemo: () => void
   onNewRun: () => void
 }

@@ -13,7 +13,6 @@ import type {
   Task,
   TaskId,
   TaskSeed,
-  TaskStatus,
 } from './types.ts'
 import { validateTaskDag } from './playbooks.ts'
 import { buildRevisionFeedback, evaluateFinalGate, evaluateGate, type GateOptions } from './review.ts'
@@ -92,7 +91,7 @@ export function createRun(input: CreateRunInput): Run {
 
   const idByKey = new Map<string, TaskId>()
   input.tasks.forEach((seed, index) => idByKey.set(seed.key, 't' + (index + 1)))
-  const tasks: Task[] = input.tasks.map((seed, index) => {
+  const tasks: Task[] = input.tasks.map(seed => {
     const id = idByKey.get(seed.key)!
     const dependsOn = seed.dependsOnKeys.map(key => {
       const dep = idByKey.get(key)
@@ -345,7 +344,7 @@ export function failRun(run: Run, reason: string, now?: string): Run {
   return run
 }
 
-export function retryTask(run: Run, taskId: TaskId, reason = 'Manual retry', now?: string): Task {
+export function retryTask(run: Run, taskId: TaskId, now?: string): Task {
   const at = nowOr(now)
   const task = run.tasks.find(candidate => candidate.id === taskId)
   if (!task) throw new Error('retryTask: unknown task ' + taskId)

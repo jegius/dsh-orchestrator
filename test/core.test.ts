@@ -43,7 +43,7 @@ import {
   validateSettings,
   validateTaskDag,
 } from '../src/core/index.ts'
-import type { Playbook, Review, ReviewLimits, RoutingDecision, Run, SkillRecord, Task, TaskSeed } from '../src/core/index.ts'
+import type { Review, ReviewLimits, RoutingDecision, Run, SkillRecord, Task, TaskSeed } from '../src/core/index.ts'
 import { loadBuiltinSkills } from '../src/host/skills.ts'
 
 const root = resolve(import.meta.dirname, '..')

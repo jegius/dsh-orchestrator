@@ -75,14 +75,14 @@ function normalizeTrust(raw: string | undefined): SkillTrust {
 /** Convert one parsed SKILL.md into a SkillRecord. */
 export function skillFromMarkdown(id: string, raw: string, fallback: Partial<SkillRecord> = {}): SkillRecord {
   const { meta, body } = parseSkillMarkdown(raw)
-  const name = asString(meta.name, fallback.name ?? id)
-  const description = asString(meta.description, fallback.description ?? '')
-  const version = asString(meta.version, fallback.version ?? '0.1.0')
-  const roles = (asList(meta.roles).length > 0 ? asList(meta.roles) : (fallback.roles ?? [])) as RoleId[]
-  const tags = asList(meta.tags).length > 0 ? asList(meta.tags) : (fallback.tags ?? [])
-  const source = asString(meta.source) === 'builtin' ? 'builtin' : (fallback.source ?? 'user')
-  const trust = normalizeTrust(asString(meta.trust) || fallback.trust || (source === 'builtin' ? 'curated' : 'community'))
-  const license = asString(meta.license) || fallback.license
+  const name = asString(meta['name'], fallback.name ?? id)
+  const description = asString(meta['description'], fallback.description ?? '')
+  const version = asString(meta['version'], fallback.version ?? '0.1.0')
+  const roles = (asList(meta['roles']).length > 0 ? asList(meta['roles']) : (fallback.roles ?? [])) as RoleId[]
+  const tags = asList(meta['tags']).length > 0 ? asList(meta['tags']) : (fallback.tags ?? [])
+  const source = asString(meta['source']) === 'builtin' ? 'builtin' : (fallback.source ?? 'user')
+  const trust = normalizeTrust(asString(meta['trust']) || fallback.trust || (source === 'builtin' ? 'curated' : 'community'))
+  const license = asString(meta['license']) || fallback.license
   return {
     id,
     name,

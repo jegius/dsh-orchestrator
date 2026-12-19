@@ -22,13 +22,13 @@ export interface RouterCatalog {
 }
 
 export interface JevRouteMeta {
-  mode?: string
-  endpoint?: string
-  model?: string
-  latencyMs?: number
-  confidenceThreshold?: number
-  catalogRevision?: string
-  source?: RoutingSource
+  mode?: string | undefined
+  endpoint?: string | undefined
+  model?: string | undefined
+  latencyMs?: number | undefined
+  confidenceThreshold?: number | undefined
+  catalogRevision?: string | undefined
+  source?: RoutingSource | undefined
 }
 
 const SKILL_QUESTION_PREFIX = 'skill__'

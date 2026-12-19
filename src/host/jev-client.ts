@@ -20,7 +20,6 @@
  * environment variable named by config.apiKeyEnv and never logged or stored.
  */
 import type {
-  JevAnswer,
   JevAnswers,
   JevConfig,
   JevMode,
