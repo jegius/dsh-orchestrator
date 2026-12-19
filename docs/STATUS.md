@@ -9,7 +9,7 @@
 | Блок | Статус | Что готово | Что осталось / ограничения | Доказательства |
 |---|---|---|---|---|
 | **Ядро:** playbooks, DAG, review-gate, final gate, ревизии, recovery | ✅ | 10 playbook'ов; DAG; движок применяет вердикт; бюджеты ревизий; финальный гейт; ручное принятие с причиной; retry/replan/unblock; восстановление после рестарта | — (покрыто тестами и demo/HTTP) | `test/core.test.ts` (27), `test/host.test.ts` (9), verification §3.1–3.2 |
-| **Роутинг Jev / эвристика** | ✅ | JEV-9B Core ML (`:8011`) live; heuristic fallback; bounded questions; confidence policy; `systemone`/`openai`/`auto` режимы | Kev/JevStyle/AutoJev/TypeSafe hosted не проверялись; нужен ли Kev — открытый вопрос | verification §3.4, §5 |
+| **Роутинг Jev / эвристика** | ✅ | JEV-9B Core ML (`:8011`) live; heuristic fallback; bounded questions; confidence policy; `systemone`/`openai`/`auto`; **`/decide` tooLong исправлен**: компактные label'ы/state + compact-retry, live 179/256 токенов | Kev/JevStyle/AutoJev/TypeSafe hosted не проверялись; нужен ли Kev — открытый вопрос | verification §3.4, §3.24, `test/jev-decide` (5) |
 | **Demo-режим и demo-чат** | ✅ | Детерминированная симуляция; доска двигается; ревью находит дефекты; чат создаёт run; история | — | verification §3.5–3.9, §4 |
 | **Live-исполнение (DshSubagentAdapter)** | 🟡 | Реальные субагенты, outputSchema, fallback primary→degraded, evidence, usage/loop guard, отмена по дедлайну; live `quick_answer`/`review_only`; **фикс наследования инструментов**: parent регистрируется, anchor получает пресет по умолчанию; **live bugfix `run-3a00488b`**: эксперт реально создал RED-тест и отчёт через `run_code`/`read` (21–37 вызовов, 78 шагов, 74 запроса) | Ревьюер не уложился в 180 с (Alfagen failover + deepseek) → фикс 360 с; **третий live-прогон после фикса ещё не выполнен**; live fullstack/coding/design/research не проверены; primary Alfagen (VPN) не проверен | verification §3.17–3.18, `test/live-parent` (2), run `b949b107`, run `3a00488b`, RED-тест `test/nested-orchestrator-run-repro.test.ts` |
 | **Ревью задач и финальный гейт** | ✅ / 🟡 | Независимый ревьюер; evidence-требования; трассировка критериев; финальный гейт; аудит M1–M5; live-ревью quick_answer | Финальный гейт live в полном coding/bugfix-пайплайне не проверен; при revise/reject финальный гейт эскалирует человеку | test/core, verification §3.1–3.4, M0-REVIEW |
@@ -31,7 +31,8 @@
 ## 2. Что проверено и чем
 
 - **Артефакт/удаление:** `run-artifact` (3): полный контент вместо заголовков; `run-delete` (2) + preview E2E: cancel/delete запусков; скриншот `dsh-run-delete.png`.
-- **Автотесты:** 120/120 (`pnpm test`), 0 новых lint/arch, `pnpm verify` PASS, бандл ~715 KB (бюджет 750 KB).
+- **Jev `/decide`:** `jev-decide` (5); live JEV-9B: closures → quick_answer (179/256 токенов, 0.984), длинный запрос → fullstack (0.96); `decide-error: tooLong` устранён.
+- **Автотесты:** 125/125 (`pnpm test`), 0 новых lint/arch, `pnpm verify` PASS, бандл ~715 KB (бюджет 750 KB).
 - **Модели/сессии/loop guard:** `test/model-refresh` (3), `test/chat-sessions` (4); preview E2E сессий чата (new → empty, select → restored); loop guard 120/240/120; run-3a resumed: `reproduce` прошёл ревью (deepseek, pass), `root-cause` ревью упало на старом 180-секундном лимите (теперь таймауты читаются из текущих Settings).
 - **Preview E2E:** чат/артефакт (disabled → generating → ready → viewer), токены/активность (live → done), доска/команда/скилы/настройки.
 - **Реальный DSH:** demo-run `run-b5491ed0`; live quick_answer/review_only; реплей реальных событий сессии (1174 usage events, суммы совпали); live quick_answer `6b33434e` (автор qwen → ревьюер fallback deepseek → revise; прерван HMR).

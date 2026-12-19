@@ -29,6 +29,10 @@ import type {
 } from '../core/types.ts'
 import { buildJevRequest } from '../core/index.ts'
 import type { RouterCatalog } from '../core/index.ts'
+import { postDecideWithCompaction, type DecidePlanEntry, type DecidePostResult } from './jev-decide.ts'
+
+export { buildDecideRequest } from './jev-decide.ts'
+export type { DecideOption, DecidePlanEntry, DecideRequest } from './jev-decide.ts'
 
 export interface JevAttempt {
   ok: boolean
@@ -56,7 +60,6 @@ export interface JevClientOptions {
 const DEFAULT_SYSTEM_ONE_PATH = '/v1/systemone'
 const DEFAULT_DECIDE_PATH = '/decide'
 const DEFAULT_DECIDE_MODEL = 'JEV-9B-CoreML'
-const DECIDE_SCORE_MAX = 5
 const AUTO_CANDIDATES = [
   'http://127.0.0.1:8765',
   'http://127.0.0.1:8009',
@@ -431,6 +434,19 @@ export class JevClient {
     }
   }
 
+  /** One JEV-9B POST /decide attempt; transport failures are returned, not thrown. */
+  private async postDecide(endpoint: string, base: string, request: { state: string; questions: Record<string, unknown>[] }, timeoutMs: number): Promise<DecidePostResult> {
+    const response = await this.fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', ...this.authHeadersFor(base) },
+      // JEV-9B /decide accepts { state, questions[] }; the model is fixed by the server.
+      body: JSON.stringify({ state: request.state, questions: request.questions }),
+      signal: timeoutSignal(timeoutMs),
+    })
+    if (!response.ok) return { transportOk: false, status: response.status, detail: await readErrorBody(response) }
+    return { transportOk: true, status: response.status, body: await response.json() as Record<string, unknown> }
+  }
+
   /** Health/status probe used by the settings UI and run creation. */
   async check(): Promise<JevStatus> {
     const config = this.config()
@@ -463,6 +479,8 @@ export class JevClient {
       return { ok: false, status, error: `catalog-error: ${errorText(error)}` }
     }
     const started = Date.now()
+    const endpoint = target.endpoint
+    const baseUrl = target.base
     try {
       if (target.mode === 'openai') {
         const prompt = buildOpenAiPrompt(payload)
@@ -508,27 +526,15 @@ export class JevClient {
         }
       }
       if (target.mode === 'decide') {
-        const built = buildDecideRequest(payload)
-        const response = await this.fetchImpl(target.endpoint, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            accept: 'application/json',
-            ...this.authHeadersFor(target.base),
-          },
-          // JEV-9B /decide accepts { state, questions[] }; the model is fixed by the server.
-          body: JSON.stringify({ state: built.state, questions: built.questions }),
-          signal: timeoutSignal(config.timeoutMs),
-        })
-        if (!response.ok) {
-          const detail = await readErrorBody(response)
-          return { ok: false, status, endpoint: target.endpoint, mode: target.mode, model: defaultModel, error: `http-${response.status}${detail ? `: ${detail}` : ''}` }
+        const outcome = await postDecideWithCompaction(payload, request => this.postDecide(endpoint, baseUrl ?? '', request, config.timeoutMs))
+        if (!outcome.transportOk) {
+          return { ok: false, status, endpoint: target.endpoint, mode: target.mode, model: defaultModel, error: `http-${outcome.status}${outcome.detail ? `: ${outcome.detail}` : ''}` }
         }
-        const body = await response.json() as Record<string, unknown>
-        if (body && body['ok'] === false) {
+        const body = outcome.body ?? {}
+        if (body['ok'] === false) {
           return { ok: false, status, endpoint: target.endpoint, mode: target.mode, model: defaultModel, error: `decide-error: ${String(body['error'] ?? 'unknown')}` }
         }
-        const answers = normalizeDecideAnswers(body, built.plan)
+        const answers = normalizeDecideAnswers(body, outcome.built.plan)
         const latencyMs = Date.now() - started
         if (!answers) {
           return { ok: false, status, endpoint: target.endpoint, mode: target.mode, model: defaultModel, latencyMs, error: 'invalid-answer-shape' }
@@ -595,87 +601,10 @@ export class JevClient {
   }
 }
 
-export interface DecideOption {
-  choice: string
-  label: string
-}
-
-export interface DecidePlanEntry {
-  id: string
-  type: JevQuestion['type']
-  options?: DecideOption[]
-}
-
-export interface DecideRequest {
-  state: string
-  questions: Record<string, unknown>[]
-  plan: DecidePlanEntry[]
-}
-
-function clipText(text: string, max: number): string {
-  if (text.length <= max) return text
-  return text.slice(0, max - 1) + '…'
-}
+const DECIDE_SCORE_MAX = 5
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value))
-}
-
-/** Build the JEV-9B Core ML /decide payload: compact state + explicit option lists. */
-export function buildDecideRequest(payload: JevRequestPayload): DecideRequest {
-  const root = payload.state
-  const catalog = root['catalog'] && typeof root['catalog'] === 'object' ? root['catalog'] as Record<string, unknown> : {}
-  const playbooks = Array.isArray(catalog['playbooks']) ? catalog['playbooks'] as Record<string, unknown>[] : []
-  const playbookById = new Map<string, { title: string; description: string }>()
-  for (const item of playbooks) {
-    if (typeof item['id'] !== 'string') continue
-    playbookById.set(item['id'], {
-      title: typeof item['title'] === 'string' ? item['title'] : item['id'],
-      description: typeof item['description'] === 'string' ? item['description'] : '',
-    })
-  }
-  const questions: Record<string, unknown>[] = []
-  const plan: DecidePlanEntry[] = []
-  const DEPTH_LABELS: Record<string, string> = {
-    light: 'light — quick sanity check only',
-    standard: 'standard — normal independent review',
-    strict: 'strict — deep independent review with evidence and final gate',
-  }
-  for (const q of payload.questions) {
-    if (q.type === 'choice') {
-      let options: DecideOption[]
-      if (q.id === 'playbook') {
-        options = (q.choices ?? []).map(choice => {
-          if (choice === 'abstain') return { choice, label: 'abstain — none of these fits; fall back to heuristics' }
-          const info = playbookById.get(choice)
-          const title = info ? clipText(info.title, 24) : choice
-          const desc = info ? clipText(info.description, 44) : ''
-          return { choice, label: `${choice} — ${title}${desc ? ': ' + desc : ''}` }
-        })
-      } else if (q.id === 'review_depth') {
-        options = (q.choices ?? []).map(choice => ({ choice, label: DEPTH_LABELS[choice] ?? choice }))
-      } else {
-        options = (q.choices ?? []).map(choice => ({ choice, label: choice }))
-      }
-      questions.push({ kind: 'choice', text: q.prompt, options: options.map(option => option.label) })
-      plan.push({ id: q.id, type: 'choice', options })
-    } else if (q.type === 'noul') {
-      questions.push({ kind: 'noul', text: q.prompt })
-      plan.push({ id: q.id, type: 'noul' })
-    } else {
-      questions.push({ kind: 'score', text: q.prompt + ' (0 = low, 5 = high)' })
-      plan.push({ id: q.id, type: 'score' })
-    }
-  }
-  const hint = root['heuristicHint'] && typeof root['heuristicHint'] === 'object' ? root['heuristicHint'] as Record<string, unknown> : {}
-  const request = typeof root['request'] === 'string' ? root['request'] : ''
-  // JEV-9B has a 256-token bucket per rendered question (state + question +
-  // options); keep the shared state compact and let questions carry details.
-  const state = [
-    'User request: ' + clipText(request, 200),
-    'Hint: playbook=' + String(hint['playbookId'] ?? '?') + '; review=' + String(hint['reviewDepth'] ?? '?') + '. Choose explicit options; abstain if none fits; role/skill answers only add.',
-  ].join('\n')
-  return { state, questions, plan }
 }
 
 /** Normalize JEV-9B Core ML decisions (ordered like questions) into the core dialect. */

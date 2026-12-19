@@ -306,3 +306,11 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - **Root cause of two-line closure artifact:** `aggregateArtifact` used `task.artifact.summary` (heading) instead of full `content`; `run-8401f407` task had 5 557-char article, final artifact 62 chars. Fixed with `src/core/run-artifact.ts` (`buildRunArtifact`): single task keeps full content, multi-task concatenates full contents; summary remains concise. TDD `run-artifact` (3). 83-min wall time was HMR interruption + manual retry, not pipeline (attempt 2: 33 s author + ~2 min reviewer fallback).
 - **Cancel/delete runs:** `delete_run` action, `StateStore.deleteRun` (purges run dir), `run-delete.ts` (chat turns, revision links, active run, release), `RunLifecycleBar` + `useRunLifecycle` top-bar UI (cancel + delete with inline confirm; active delete disabled). TDD `run-delete` (2); preview E2E cancel → delete → run gone; screenshot `docs/assets/dsh-run-delete.png`.
 - **Tests:** 119/119; lint 0 new; arch PASS. Pending: loop guard Settings, SSRF, reasoning trace, custom role delete, third full live bugfix.
+
+---
+
+## Lead addendum 17 (2026-12-20 03:45 MSK): Jev decide tooLong fixed (288 -> 179/256 tokens)
+
+- **Root cause:** JEV-9B bucket = 256 tokens per rendered question; playbook option labels repeated playbook descriptions (24+44 chars x 11 options) + state + prompt = 288 tokens after skill_review/role_design/tool_pr were added. Live reproduction: `ok:false, decision failed: tooLong(tokens: 288, bucket: 256)`.
+- **Fix:** `src/host/jev-decide.ts` - playbook labels `id - title(<=20)` without descriptions, compact state (request <=140), compact retry on tooLong (ids-only options, state <=80, prompts <=90). Live JEV-9B: max 179/256, closures -> quick_answer (0.984, light); 1250-char -> fullstack (0.96); JevClient.decide ok. `test/jev-decide.test.ts` (5).
+- **Tests:** 125/125; lint 0 new; arch PASS. Historical runs keep old fallbackReason; new runs route through Jev.
