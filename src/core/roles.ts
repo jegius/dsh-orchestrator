@@ -41,7 +41,7 @@ export const BUILTIN_ROLES: RoleConfig[] = [
       'Prefer the simplest architecture that meets the stated requirements and fits the existing codebase. Record rejected alternatives when they matter.',
       'Make every claim checkable: reference files, interfaces, invariants and concrete risks.',
     ].join('\n'),
-    model: STRONG,
+    model: QWEN,
     fallbackModel: DEEPSEEK,
     skillIds: ['architecture', 'requirements', 'review-architecture'],
     canReview: false,

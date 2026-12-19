@@ -284,12 +284,14 @@ function makeFakeService() {
     calls,
     health: async () => ({ ok: true, plugin: 'dsh-orchestrator', version: '0.1.0', now: '2026-12-19T00:00:00.000Z', jev: { configured: false, reachable: false, mode: 'heuristic' }, execution: { defaultMode: 'demo', liveExecution: true } }),
     getState: () => state,
+    listModels: async () => { calls.push('listModels'); return { providers: [{ id: 'alfagen', name: 'ALFAGEN', models: [{ provider: 'alfagen', id: 'VIP-EVC-DeepSeek-V4.1-Flash', name: 'DeepSeek 4.1 Flash' }] }], fetchedAt: '2026-12-19T00:00:00.000Z' } },
     createRun: async (body: { request: string }) => { calls.push('createRun'); return { run: { id: 'run-1', request: body.request }, state } },
     startDemo: async () => { calls.push('startDemo'); return { run: { id: 'run-demo' }, state } },
     runAction: async (runId: string, input: { action: string }) => { calls.push('runAction:' + runId + ':' + input.action); return { run: { id: runId }, state } },
     updateRole: async (roleId: string, patch: { title?: string }) => { calls.push('updateRole:' + roleId); return { role: { id: roleId, ...patch }, state } },
     upsertSkill: async (input: { name: string }) => { calls.push('upsertSkill'); return { skill: { id: 's1', ...input }, state } },
     importSkill: async () => { calls.push('importSkill'); return { skill: { id: 's1' }, quarantine: true, state } },
+    scoutSkills: async (input: { query: string }) => { calls.push('scoutSkills'); return { query: input.query, analysis: 'heuristic', candidates: [], imported: 0, report: 'none', state } },
     updateSettings: async () => { calls.push('updateSettings'); return { state } },
     testJev: async () => { calls.push('testJev'); return { status: { configured: true, reachable: false, mode: 'auto' }, state } },
   }
@@ -308,6 +310,7 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
     assert.ok(route.methods.every(method => method === 'GET' || method === 'POST'), 'only GET/POST are legal')
   }
   assert.deepEqual(byPath.get(API_ROUTES.state)?.methods, ['GET'])
+  assert.deepEqual(byPath.get(API_ROUTES.models)?.methods, ['GET'])
   assert.deepEqual(byPath.get(API_ROUTES.runs)?.methods, ['POST'])
 
   const request = (path: string, init?: RequestInit) => byPath.get(path)!.fetch(new Request('http://dsh.internal' + path, init))
@@ -318,6 +321,10 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
   const health = await request(API_ROUTES.health)
   assert.equal(health.status, 200)
   assert.equal((await health.json()).plugin, 'dsh-orchestrator')
+  const models = await request(API_ROUTES.models)
+  assert.equal(models.status, 200)
+  assert.equal((await models.json()).providers[0].models[0].id, 'VIP-EVC-DeepSeek-V4.1-Flash')
+  assert.ok(fake.calls.includes('listModels'))
 
   const badJson = await request(API_ROUTES.runs, { method: 'POST', body: '{bad' })
   assert.equal(badJson.status, 400)
@@ -347,6 +354,10 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
   const imported = await request(API_ROUTES.skillsImport, { method: 'POST', body: JSON.stringify({ url: 'https://example.org/SKILL.md' }) })
   assert.equal(imported.status, 201)
   assert.equal((await imported.json()).quarantine, true)
+  const scouted = await request(API_ROUTES.skillsScout, { method: 'POST', body: JSON.stringify({ query: 'react accessibility' }) })
+  assert.equal(scouted.status, 200)
+  assert.equal((await scouted.json()).query, 'react accessibility')
+  assert.ok(fake.calls.includes('scoutSkills'))
   const settings = await request(API_ROUTES.settings, { method: 'POST', body: JSON.stringify({ jev: { mode: 'heuristic' } }) })
   assert.equal(settings.status, 200)
   const jev = await request(API_ROUTES.jevTest, { method: 'POST', body: JSON.stringify({}) })

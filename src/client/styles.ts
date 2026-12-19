@@ -31,9 +31,13 @@ export const ORCHESTRATOR_CSS = `
   --orch-accent-soft: rgba(79, 70, 229, 0.09);
   --orch-accent-border: rgba(79, 70, 229, 0.28);
   --orch-on-accent: #ffffff;
-  --orch-btn-bg: var(--dsw-alias-button-primary-fill, var(--orch-accent));
-  --orch-btn-bg-hover: var(--dsw-alias-button-primary-hover, var(--orch-accent-strong));
-  --orch-btn-ink: var(--dsw-alias-label-on-color, var(--orch-on-accent));
+  /* Buttons intentionally use our accent + a matching on-accent ink. DSH dark
+     theme exposes a near-white primary fill together with a white label-on-color,
+     which produced white text on white buttons; do not map these tokens to DSH
+     button tokens. */
+  --orch-btn-bg: var(--orch-accent);
+  --orch-btn-bg-hover: var(--orch-accent-strong);
+  --orch-btn-ink: var(--orch-on-accent);
   --orch-focus: var(--dsw-focus-ring-color, #4f46e5);
   --orch-success: #067647;
   --orch-success-bg: #ecfdf3;
@@ -168,9 +172,6 @@ body[data-ds-dark-theme] .orch-root,
   --orch-accent-soft: rgba(129, 140, 248, 0.15);
   --orch-accent-border: rgba(129, 140, 248, 0.38);
   --orch-on-accent: #0b1020;
-  --orch-btn-bg: var(--dsw-alias-button-primary-fill, #6366f1);
-  --orch-btn-bg-hover: var(--dsw-alias-button-primary-hover, #7c7ff5);
-  --orch-btn-ink: var(--dsw-alias-label-on-color, #ffffff);
   --orch-focus: var(--dsw-focus-ring-color, #a5b4fc);
   --orch-success: #6ee7a8;
   --orch-success-bg: rgba(16, 185, 129, 0.14);
@@ -4179,4 +4180,98 @@ body[data-ds-dark-theme] .orch-root,
   0% { transform: translateX(-120%); }
   100% { transform: translateX(320%); }
 }
+
+/* Skill Scout */
+.orch-scout-card {
+  margin-top: 12px;
+  border: 1px solid var(--orch-line);
+  background: var(--orch-card-bg);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--orch-card-shadow);
+}
+.orch-scout-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.orch-scout-icon {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--orch-accent-soft);
+  color: var(--orch-accent);
+  border: 1px solid var(--orch-accent-border);
+}
+.orch-scout-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.orch-scout-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--orch-ink);
+}
+.orch-scout-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.orch-scout-form .orch-input {
+  flex: 1 1 300px;
+  min-width: 200px;
+}
+.orch-scout-form .orch-select {
+  flex: 0 1 190px;
+  width: auto;
+  min-width: 150px;
+}
+.orch-scout-result { display: flex; flex-direction: column; gap: 8px; }
+.orch-scout-list { display: flex; flex-direction: column; gap: 8px; }
+.orch-scout-item {
+  border: 1px solid var(--orch-line);
+  background: var(--orch-surface);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.orch-scout-item[data-status="rejected"] { border-color: var(--orch-danger-border); background: var(--orch-danger-bg); }
+.orch-scout-item-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.orch-scout-item-name { font-size: 12.5px; font-weight: 650; color: var(--orch-ink); }
+.orch-scout-score {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--orch-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.orch-scout-item-desc { font-size: 12px; color: var(--orch-ink-2); line-height: 1.45; }
+.orch-scout-item-why { font-size: 11.5px; color: var(--orch-ink-3); line-height: 1.45; }
+.orch-scout-item-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+}
+.orch-scout-link { font-size: 11.5px; color: var(--orch-link); text-decoration: none; font-weight: 600; }
+.orch-scout-link:hover { text-decoration: underline; }
+.orch-scout-stars { font-size: 11px; color: var(--orch-ink-3); }
+.orch-scout-risk { font-size: 11px; color: var(--orch-danger); font-weight: 600; }
 `

@@ -23,6 +23,9 @@ import type {
   ImportSkillResponse,
   JevTestRequest,
   JevTestResponse,
+  ModelCatalogResponse,
+  SkillScoutRequest,
+  SkillScoutResponse,
   RoleUpdateResponse,
   RunActionResponse,
   SettingsPatch,
@@ -467,6 +470,95 @@ export class MockOrchestratorClient implements OrchestratorClient {
     )
     this.touch()
     return { state: this.snapshot() }
+  }
+
+  async scoutSkills(input: SkillScoutRequest, signal?: AbortSignal): Promise<SkillScoutResponse> {
+    await this.wait(signal, 900)
+    const query = input.query.trim()
+    const slug = query.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'scout'
+    const skillId = 'scout-' + slug
+    let imported = 0
+    let record = this.state.skills.find(skill => skill.id === skillId)
+    if (!record) {
+      record = {
+        id: skillId,
+        name: 'Scout: ' + query.slice(0, 48),
+        description: 'Imported from the internet by Skill Scout (preview simulation).',
+        version: '1.0.0',
+        roles: ['frontend-dev'] as RoleConfig['id'][],
+        tags: ['scout', 'preview'],
+        source: 'imported',
+        sourceUrl: 'https://github.com/anthropics/skills',
+        trust: 'quarantined',
+        builtin: false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        content: '# ' + query + '\n\nSimulated skill content imported by the preview Skill Scout. Confirm it in the editor to activate.',
+      }
+      this.state.skills = [...this.state.skills, record]
+      imported = 1
+      this.touch()
+    }
+    const candidates: SkillScoutResponse['candidates'] = [
+      {
+        url: 'https://github.com/anthropics/skills/blob/main/skills/frontend-design/SKILL.md',
+        repo: 'anthropics/skills',
+        name: 'Scout: ' + query.slice(0, 48),
+        description: 'Imported from the internet by Skill Scout (preview simulation).',
+        stars: 4200,
+        score: 0.87,
+        why: 'Preview simulation: strong topic match; official examples repository; imported into quarantine.',
+        tags: ['scout', 'preview'],
+        roles: ['frontend-dev'],
+        status: imported > 0 || record !== undefined ? 'imported' : 'skipped',
+        skillId,
+      },
+      {
+        url: 'https://github.com/example/agent-skills/blob/main/skills/a11y/SKILL.md',
+        repo: 'example/agent-skills',
+        name: 'Accessibility audit',
+        description: 'Preview candidate rejected by the safety heuristic.',
+        stars: 120,
+        score: 0.12,
+        why: 'Preview simulation: rejected by safety checks (prompt-injection).',
+        tags: ['scout'],
+        roles: ['tester'],
+        status: 'rejected',
+        risk: ['prompt-injection'],
+      },
+    ]
+    return {
+      query,
+      analysis: 'heuristic',
+      candidates,
+      imported,
+      report: 'Skill Scout (preview mock): 2 candidates analyzed; imported ' + imported + ' into quarantine; 1 rejected by safety checks.',
+      state: this.snapshot(),
+    }
+  }
+
+  async listModels(signal?: AbortSignal): Promise<ModelCatalogResponse> {
+    await this.wait(signal, 80)
+    return {
+      fetchedAt: new Date().toISOString(),
+      providers: [
+        { id: 'alfagen', name: 'ALFAGEN EVC', models: [
+          { provider: 'alfagen', id: 'VIP-EVC-DeepSeek-V4.1-Flash', name: 'DeepSeek V4.1 Flash (ALFAGEN)' },
+          { provider: 'alfagen', id: 'VIP-EVC-DeepSeek-V4.1-Pro', name: 'DeepSeek V4.1 Pro (ALFAGEN)' },
+        ] },
+        { id: 'deepseek-account', name: 'DeepSeek account', models: [
+          { provider: 'deepseek-account', id: 'deepseek-flash', name: 'DeepSeek Flash (account)' },
+        ] },
+        { id: 'qwen-station', name: 'Qwen Station (LAN)', models: [
+          { provider: 'qwen-station', id: 'Qwen3.8-Flash-Next', name: 'Qwen 3.8 Flash-Next' },
+          { provider: 'qwen-station', id: 'Qwen3.5-35B-A3B', name: 'Qwen 3.5 35B A3B' },
+          { provider: 'qwen-station', id: 'qwen3-coder:30b', name: 'Qwen3 Coder 30B' },
+        ] },
+        { id: 'qwen-tailscale', name: 'Qwen Station (Tailscale)', models: [
+          { provider: 'qwen-tailscale', id: 'Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw', name: 'Qwen 3.8 Flash-Next (Tailscale)' },
+        ] },
+      ],
+    }
   }
 
   async testJev(input: JevTestRequest = {}, signal?: AbortSignal): Promise<JevTestResponse> {

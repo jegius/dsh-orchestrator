@@ -628,7 +628,7 @@ trust: curated
 |---|---|---|
 | teamlead | **`alfagen / VIP-EVC-DeepSeek-V4.1-Flash`** (DeepSeek 4.1 Flash; fallback `deepseek-account/deepseek-flash`) | сильная модель для плана и финального гейта |
 | reviewer | **`alfagen / VIP-EVC-DeepSeek-V4.1-Flash`** (fallback `deepseek-account/deepseek-flash`) | независимая от автора (Qwen); при fallback — DeepSeek vs Qwen |
-| solution-architect | **`alfagen / VIP-EVC-DeepSeek-V4.1-Flash`** (fallback `deepseek-account/deepseek-flash`) | сильная модель для архитектуры и рисков |
+| solution-architect | **`qwen-tailscale / Qwen3.8-Flash-Next-...`** (fallback `deepseek-account/deepseek-flash`) | рабочая модель для архитектуры и рисков (не пересекается с ревьюером) |
 | backend-dev / frontend-dev / tester | **`qwen-tailscale / Qwen3.8-Flash-Next-...`** (fallback `deepseek-account/deepseek-flash`; LAN `qwen-station`, Ollama `qwen3-coder:30b`) | рабочая модель; дешевле/быстрее, можно усилить по эскалации |
 | system-analyst / researcher | **`qwen-tailscale / Qwen3.8-Flash-Next-...`** (fallback `deepseek-account/deepseek-flash`) | рабочая модель для анализа/ресерча |
 
@@ -739,11 +739,22 @@ trust: curated
 
 ### 8.6. Модели и fallback (live)
 
-- **Smart roles** (`teamlead`, `reviewer`, `solution-architect`): primary **DeepSeek V4.1 Flash** — `alfagen / VIP-EVC-DeepSeek-V4.1-Flash`; fallback `deepseek-account / deepseek-flash`.
-- **Working roles** (`system-analyst`, `researcher`, `frontend-dev`, `backend-dev`, `tester`): primary **Qwen 3.8 Flash-Next** — `qwen-tailscale / Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw`; fallback `deepseek-account / deepseek-flash`.
+- **Smart roles** (`teamlead`, `reviewer`): primary **DeepSeek V4.1 Flash** — `alfagen / VIP-EVC-DeepSeek-V4.1-Flash`; fallback `deepseek-account / deepseek-flash`.
+- **Working roles** (`solution-architect`, `system-analyst`, `researcher`, `frontend-dev`, `backend-dev`, `tester`): primary **Qwen 3.8 Flash-Next** — `qwen-tailscale / Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw`; fallback `deepseek-account / deepseek-flash`.
+- **Каталог моделей:** `GET /api/orchestrator/models` читает `ctx.llm.listProviders()` и `listModels(provider)`, возвращает провайдеров/модели, зарегистрированные в DSH; UI «Команда» показывает селекторы провайдера и модели + кнопку обновления (при недоступном каталоге — ручные поля).
 - `RoleConfig.fallbackModel` хранит fallback; `DshSubagentAdapter` пытается primary, при ошибке/TRANSPORT/пустом ответе — fallback; при успехе fallback пишутся evidence «model fallback» и события `task.model_fallback`/`run.model_fallback`; если упали оба — задача блокируется, run эскалируется (`needs_human`).
 - **Alfagen требует корпоративный VPN** (`mypc.alfabank.ru`). В проверочных live-прогонах VPN был отключён (`trac` Idle; DNS `10.171.84.19` не отвечает), поэтому primary Alfagen не проверен, а fallback сработал и подтверждён: `run-6bbad6da` и `run-c12fbc80` (см. verification §3.4). При включённом VPN primary используется первым.
 - `qwen-tailscale` (`100.69.142.107:8080`) проверен live; LAN `my-local-ai.local` не резолвится. `openai` binding в live-адаптере для tool-задач не поддерживается (понятная ошибка/эскалация).
+
+### 8.7. Skill Scout (поиск скилов в интернете)
+
+- **UI:** вкладка «Скилы» → карточка Skill Scout: тема + роль-фильтр + «Найти лучшие скилы»; результаты (оценка, причина, репозиторий/звёзды/теги, статус) и кнопка «Открыть» для импортированных.
+- **API:** `POST /api/orchestrator/skills/scout` `{query, roles?, limit?}` → `{query, analysis, candidates, imported, report, state}`.
+- **Поиск:** GitHub `/search/repositories` (`<query> claude skills`, sort stars) → деревья репозиториев → `SKILL.md` → raw; fallback — `anthropics/skills`; лимиты: 5 репозиториев, 8 кандидатов, 250 КБ, таймауты 9 с; опциональный `GITHUB_TOKEN`.
+- **Анализ:** эвристика (релевантность, звёзды, полнота, риск-паттерны) + LLM (`deepseek-account/deepseek-flash` или первая доступная модель DSH, `temperature: 0`, краткий JSON-рейтинг); при сбое LLM — эвристика (`analysis=heuristic`).
+- **Безопасность:** контент кандидата — недоверенные данные; prompt-injection / credential-exfiltration / pipe-to-shell / destructive / hardcoded-secret / external-script помечаются и **не импортируются**; всё импортированное — в карантин; активация только явным сохранением; SSRF/redirect-политика та же, что у URL-импорта (только GitHub raw в скауте).
+- **Импорт:** до `limit` (по умолчанию 3, максимум 5) безопасных кандидатов; уже импортированные URL пропускаются с backfill; `sourceUrl` сохраняется для дедупликации; `state` возвращается для мгновенного обновления UI.
+- **Проверено live:** «postgresql migrations» → 8 кандидатов, `analysis=llm`, 2 импортировано; «react accessibility» → 7 кандидатов, `analysis=llm`, 3 импортировано, 1 отклонён; UI-клик в реальном DSH Web GUI, открытие импортированного скила в редакторе карантина.
 
 ---
 
@@ -807,7 +818,7 @@ trust: curated
 
 - `GET /api/orchestrator/state` — снимок: конфиг, роли, скилы, playbooks, runs (с задачами/ревью/событиями), `revision`.
 - Клиент опрашивает с адаптивным интервалом: 1s при активном run, 4s в покое; in-flight guard; при ошибке сохраняет последний снимок и показывает «connection lost»; `cache: 'no-store'`.
-- Действия: `POST /api/orchestrator/runs`, `POST /api/orchestrator/actions` (`{runId, action, taskId?, reason?}`), `POST /api/orchestrator/roles` (`{roleId, ...}`), `POST /api/orchestrator/skills` (upsert), `POST /api/orchestrator/skills/import`, `POST /api/orchestrator/settings`, `POST /api/orchestrator/jev/test`. Точные пути и тела — §10.2.
+- Действия: `POST /api/orchestrator/runs`, `POST /api/orchestrator/actions` (`{runId, action, taskId?, reason?}`), `POST /api/orchestrator/roles` (`{roleId, ...}`), `POST /api/orchestrator/skills` (upsert), `POST /api/orchestrator/skills/import`, `POST /api/orchestrator/skills/scout`, `GET /api/orchestrator/models`, `POST /api/orchestrator/settings`, `POST /api/orchestrator/jev/test`. Точные пути и тела — §10.2.
 - SSE/WebSocket — P2; polling достаточно для M0/M1 и устойчив к рестартам.
 - Все ответы проходят runtime-валидацию формы на клиенте (не доверять 200 с мусором).
 
@@ -853,6 +864,8 @@ DSH ctx.connection.fetch.register поддерживает только точн
 | POST | /api/orchestrator/roles | {roleId, ...UpdateRoleRequest} → {role, state} |
 | POST | /api/orchestrator/skills | UpsertSkillRequest (id есть = обновить) → {skill, state} |
 | POST | /api/orchestrator/skills/import | ImportSkillRequest → {skill, quarantine, state} |
+| POST | /api/orchestrator/skills/scout | SkillScoutRequest → {query, analysis, candidates, imported, report, state} |
+| GET | /api/orchestrator/models | каталог DSH: {providers:[{id,name,models:[{provider,id,name,description?}]}], fetchedAt, detail?} |
 | POST | /api/orchestrator/settings | SettingsPatch → {state} |
 | POST | /api/orchestrator/jev/test | JevTestRequest → {status, state} |
 
@@ -1112,13 +1125,13 @@ Acceptance criteria:
 ## 18. Открытые вопросы (нужно подтвердить у пользователя)
 
 1. **Jev (закрыто):** фактический сервис — JEV-9B Core ML на `http://100.69.142.107:8011/decide` (health `/health`, bucket 256, без ключа); подключён в режиме auto/decide и проверен live. Остаётся открытым: нужен ли Kev/JevStyle/AutoJev как альтернатива.
-2. **Модели (закрыто):** smart-роли — `alfagen / VIP-EVC-DeepSeek-V4.1-Flash` (primary) + fallback `deepseek-account/deepseek-flash`; рабочие — `qwen-tailscale / Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw` + fallback. «qwen4 35B» не найден; используется Qwen 3.8 Flash-Next. Открыто: подключение корпоративного VPN для проверки primary Alfagen.
+2. **Модели (закрыто):** smart-роли (`teamlead`, `reviewer`) — `alfagen / VIP-EVC-DeepSeek-V4.1-Flash` (primary) + fallback `deepseek-account/deepseek-flash`; рабочие (`solution-architect`, аналитик, ресерчер, разработчики, QA) — `qwen-tailscale / Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw` + fallback. «qwen4 35B» не найден; используется Qwen 3.8 Flash-Next. Модели выбираются селектором из каталога DSH (`ctx.llm`). Открыто: подключение корпоративного VPN для проверки primary Alfagen.
 3. **Рабочие директории:** оркестратор работает в текущем workspace DSH, в выбранной папке или в отдельном worktree? Нужен ли выбор папки в UI?
 4. **Формат сдачи:** ответ в чат, файлы в workspace, git-коммит/PR, или всё? Нужен ли `git commit` автоматически (с риском) или только по подтверждению?
 5. **Язык UI:** RU, EN или оба? В M0 — авто по языку браузера (RU/EN).
 6. **Политика ручного вмешательства:** допустимо ли авто-принятие после N ревизий (не рекомендую) или всегда эскалация? В дизайне — всегда эскалация; ручное принятие только явным действием.
 7. **Бюджеты:** приемлемая стоимость/время на run; лимиты ревизий; максимальное число субагентов.
-8. **Скилы:** какие источники онлайн-поиска использовать (встроенный web_search DSH, SearXNG, GitHub, docs)? Нужен ли карантин с ручным подтверждением?
+8. **Скилы (частично закрыто):** Skill Scout реализован для GitHub `SKILL.md` (поиск + эвристика/LLM + импорт в карантин); нужны ли дополнительные источники (SearXNG, docs, каталоги) и авто-активация — открыто; карантин с ручным подтверждением оставлен.
 9. **Разрешение на запись:** можно ли оркестратору писать в текущий репозиторий (и делать коммиты), или сначала только предлагать патчи?
 10. **Публикация:** только локальный git или позже npm/GitHub? Нужен ли `private`/лицензия?
 
@@ -1182,18 +1195,19 @@ Acceptance criteria:
 
 ### C.2. Что проверено (детали — docs/verification.md)
 
-- `pnpm build`, `pnpm typecheck`, `pnpm test` (36 тестов), `node scripts/verify.mjs` (10 проверок) — PASS.
+- `pnpm build`, `pnpm typecheck`, `pnpm test` (38 тестов: core 27 + host 9 + scout 2), `node scripts/verify.mjs` (10 проверок) — PASS.
 - Установка в scratch-профиль DSH 0.2.2-rc.3 (`DSH_HOME=/tmp/dsh-orch-home`, `web`), `--dump-config` показывает слой `# == dsh-orchestrator` и строку `orchestrator`; реальный boot на 127.0.0.1:38991; `/api/orchestrator/state` без cookie → 401, с cookie → 200; `/demo` → run; за 5–6 с run проходит 7 задач, 11 task-ревью + финальный гейт, 4 доработки, `completed`; в реальном Web GUI DSH (Playwright, ru-RU) канвас открывается из sidebar, вкладки/модалка/детали работают, ошибок консоли нет.
 - Jev: **JEV-9B Core ML** на `100.69.142.107:8011` проверен live (`/health`, `/decide`, auto-детект, bucket-сжатие, маршрут `source=jev/mode=decide`); fallback/heuristic, auto :8765/:8009, openai :9527, ошибки/мусор и отсутствие утечки ключа — моками. Kev/JevStyle/AutoJev/TypeSafe live не проверялись.
 - **Live JEV-9B + модели (после установки в Desktop, HMR):** `run-6bbad6da` quick_answer: Jev auto → `source=jev`, `mode=decide`, endpoint `:8011/decide`, `model=JEV-9B-CoreML`, confidence 0.9735, latency 2818 ms; эксперт `qwen-tailscale`, ревьюер `alfagen`→fallback `deepseek-account`; раунд 1 blocker (обрыв ответа) → доработка → pass; `completed`. `run-c12fbc80` review_only: эксперт и teamlead-ревьюер `alfagen`→fallback; evidence/события fallback; `completed`. VPN не подключён (`trac` Idle, DNS 10.171.84.19 не отвечает), поэтому primary Alfagen не проверен.
+- **Модели/UI/Skill Scout (real DSH Web GUI, temp-профиль = desktop-конфиг + credentials):** `GET /models` → 4 провайдера / 5 моделей (DeepSeek Account: deepseek-flash, deepseek-v4-pro; ALFAGEN: VIP-EVC-DeepSeek-V4.1-Flash; Qwen Station LAN/Tailscale: Qwen3.8-Flash-Next); «Команда» показывает селекторы и fallback; тёмная тема — `--dsw-alias-button-primary-fill=#f9fafb` + `--dsw-alias-label-on-color=#fff` в DSH, исправлено собственными accent/on-accent, аудит не нашёл белых на белом; Skill Scout UI: «react accessibility» → 7 кандидатов, `analysis=llm`, 3 импортировано в карантин, 1 отклонён; «postgresql migrations» → 8 кандидатов, `analysis=llm`, 2 импортировано.
 - **Ранние live-прогоны (до JEV-9B/fallback, после установки в Desktop, HMR):** `run-b11d7459` review_only: reviewer `deepseek-account/deepseek-flash` → teamlead `deepseek-account/deepseek-flash`, pass, `completed`; `run-98b12b77` quick_answer: system-analyst `qwen-tailscale/Qwen3.8-Flash-Next...` → reviewer `deepseek-account/deepseek-flash`, pass, `completed`. Первый live `run-e1d29d31` (review_only, alfagen) упал на TRANSPORT/DNS → `blocked` + `needs_human` (корректная эскалация, без auto-pass), затем отменён. Дефолты ролей переключены на доступные провайдеры.
 
 ### C.3. Что НЕ проверено / ограничения M0
 
-- Live-пайплайны coding/fullstack/bugfix/design/research с реальными моделями не проверялись; проверены live quick_answer (Jev) и review_only. Primary Alfagen (DeepSeek 4.1 Flash) не проверен: корпоративный VPN отключён, fallback deepseek-account проверен. JEV-9B проверен; Kev/JevStyle/AutoJev/TypeSafe — нет.
+- Live-пайплайны coding/fullstack/bugfix/design/research с реальными моделями не проверялись; проверены live quick_answer (Jev) и review_only. Primary Alfagen (DeepSeek 4.1 Flash) не проверен: корпоративный VPN отключён, fallback deepseek-account проверен. JEV-9B проверен; Kev/JevStyle/AutoJev/TypeSafe — нет. Skill Scout проверен live (GitHub + LLM); UI-фиксы тёмной темы и селектор моделей проверены в реальном DSH Web GUI (temp-профиль с desktop-конфигом и credentials).
 - Реальный Jev/Kev/JevStyle: на машине не запущены; URL/режим нужно подтвердить (см. §18). AutoJev 9527 — только явный openai LLM-router.
-- Установка в рабочий `desktop`-профиль не выполнялась (проверено в scratch-профиле на том же runtime); реальный Electron shell не проверялся.
-- Онлайн-поиск скилов (SkillScout), LLM-планировщик тимлида (сейчас план из шаблона playbook'а), SSE, worktree, удалённые воркеры — не реализованы (M1–M3). Импорт по URL и карантин реализованы.
+- Перезапуск рабочего Desktop с новым профилем и реальный Electron shell не проверялись (плагин установлен в `desktop`-профиль и подхвачен HMR в текущем процессе; после перезапуска не перепроверялось).
+- Skill Scout реализован (GitHub SKILL.md + эвристика/LLM → карантин) и проверен live; другие источники (не GitHub), LLM-планировщик тимлида (сейчас план из шаблона playbook'а), SSE, worktree, удалённые воркеры — не реализованы (M1–M3). Импорт по URL и карантин реализованы.
 - Встроенные playbook'и не задают shell-команды верификации; движок умеет их запускать, но для конкретного репозитория команды нужно добавить (M1). Ревьюер при этом может запускать проверки инструментами.
 - Финальный гейт при `revise/reject` в M0/M1 эскалирует человеку, а не автоматически переоткрывает задачи.
 

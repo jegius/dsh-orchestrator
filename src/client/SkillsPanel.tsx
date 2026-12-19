@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { OrchestratorState, SkillRecord, SkillSource, SkillTrust } from '../core/types.ts'
-import type { UpsertSkillRequest } from '../core/protocol.ts'
+import type { SkillScoutResponse, UpsertSkillRequest } from '../core/protocol.ts'
 import type { OrchestratorClient } from './api.ts'
 import { Icon } from './icons.tsx'
 import {
@@ -100,6 +100,11 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
   const [importing, setImporting] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
   const [importResult, setImportResult] = useState<{ name: string; quarantine: boolean } | null>(null)
+  const [scoutQuery, setScoutQuery] = useState('')
+  const [scoutRole, setScoutRole] = useState('')
+  const [scouting, setScouting] = useState(false)
+  const [scoutError, setScoutError] = useState<string | null>(null)
+  const [scoutResult, setScoutResult] = useState<SkillScoutResponse | null>(null)
   const dirtyRef = useRef(false)
 
   const counts = useMemo(() => trustCounts(state.skills), [state.skills])
@@ -284,6 +289,39 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
     }
   }
 
+  const openScoutedSkill = (skillId: string) => {
+    const skill = state.skills.find(entry => entry.id === skillId)
+    if (skill) selectSkill(skill)
+  }
+
+  const handleScout = async () => {
+    if (scouting) return
+    const query = scoutQuery.trim()
+    if (query.length < 3) {
+      setScoutError(t('skills.scoutQueryRequired'))
+      return
+    }
+    setScouting(true)
+    setScoutError(null)
+    setScoutResult(null)
+    try {
+      const result = await client.scoutSkills({
+        query,
+        ...(scoutRole !== '' ? { roles: [scoutRole as OrchestratorState['roles'][number]['id']] } : {}),
+        limit: 3,
+      })
+      setScoutResult(result)
+      onSnapshot(result.state)
+      notify(result.imported > 0 ? 'success' : 'info', t('skills.scoutDone', { n: result.imported }))
+    } catch (err: unknown) {
+      const text = t('skills.scoutFailed', { message: describeError(t, err) })
+      setScoutError(text)
+      notify('error', text)
+    } finally {
+      setScouting(false)
+    }
+  }
+
   const nameInvalid = error !== null && draft.name.trim() === ''
   const contentInvalid = error !== null && draft.content.trim() === ''
   const canSave = !saving && !readOnly && (dirty || editing === 'new' || quarantined)
@@ -358,6 +396,110 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
           </span>
         </div>
       ) : null}
+      <section className="orch-scout-card" aria-label={t('skills.scoutTitle')}>
+        <div className="orch-scout-head">
+          <span className="orch-scout-icon"><Icon name="search" size={15} /></span>
+          <div className="orch-scout-head-text">
+            <div className="orch-scout-title">
+              {t('skills.scoutTitle')}
+              <span className="orch-pill orch-pill-xs" data-tone="violet"><Icon name="sparkles" size={9} />GitHub + LLM</span>
+            </div>
+            <div className="orch-hint">{t('skills.scoutHint')}</div>
+          </div>
+          {scoutResult !== null ? (
+            <span className="orch-chip"><Icon name="check" size={11} />{t('skills.scoutImportedChip', { n: scoutResult.imported })}</span>
+          ) : null}
+        </div>
+        <form
+          className="orch-scout-form"
+          noValidate
+          onSubmit={event => {
+            event.preventDefault()
+            void handleScout()
+          }}
+        >
+          <input
+            className="orch-input"
+            value={scoutQuery}
+            onChange={event => { setScoutQuery(event.target.value); if (scoutError !== null) setScoutError(null) }}
+            placeholder={t('skills.scoutPlaceholder')}
+            aria-label={t('skills.scoutQueryAria')}
+            aria-invalid={scoutError !== null ? 'true' : undefined}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <select
+            className="orch-select"
+            value={scoutRole}
+            onChange={event => setScoutRole(event.target.value)}
+            aria-label={t('skills.scoutRoleAria')}
+          >
+            <option value="">{t('skills.scoutRoleAny')}</option>
+            {state.roles.filter(role => role.enabled).map(role => (
+              <option key={role.id} value={role.id}>{role.title}</option>
+            ))}
+          </select>
+          <button type="submit" className="orch-btn orch-btn-primary" disabled={scouting}>
+            <Icon name={scouting ? 'rotate' : 'search'} size={14} className={scouting ? 'orch-spin' : undefined} />
+            {scouting ? t('skills.scouting') : t('skills.scoutButton')}
+          </button>
+        </form>
+        {scoutError !== null ? (
+          <div className="orch-note" data-tone="danger" role="alert">
+            <Icon name="alert" size={14} />
+            <span>{scoutError}</span>
+          </div>
+        ) : null}
+        {scoutResult !== null ? (
+          <div className="orch-scout-result" role="status">
+            <div className="orch-note" data-tone={scoutResult.imported > 0 ? 'info' : 'warn'}>
+              <Icon name={scoutResult.analysis === 'llm' ? 'sparkles' : 'search'} size={14} />
+              <span>{scoutResult.report}</span>
+            </div>
+            {scoutResult.candidates.length > 0 ? (
+              <div className="orch-scout-list">
+                {scoutResult.candidates.map(candidate => {
+                  const tone = candidate.status === 'imported' ? 'success' : candidate.status === 'rejected' || candidate.status === 'error' ? 'danger' : 'neutral'
+                  const statusLabel = candidate.status === 'imported'
+                    ? t('skills.scoutStatusImported')
+                    : candidate.status === 'rejected'
+                      ? t('skills.scoutStatusRejected')
+                      : candidate.status === 'error'
+                        ? t('skills.scoutStatusError')
+                        : t('skills.scoutStatusSkipped')
+                  return (
+                    <div className="orch-scout-item" key={candidate.url} data-status={candidate.status}>
+                      <div className="orch-scout-item-top">
+                        <span className="orch-scout-item-name">{candidate.name}</span>
+                        <span className="orch-pill orch-pill-xs" data-tone={tone}>{statusLabel}</span>
+                        <span className="orch-scout-score">{Math.round(candidate.score * 100)}%</span>
+                      </div>
+                      {candidate.description !== '' ? <div className="orch-scout-item-desc">{candidate.description}</div> : null}
+                      <div className="orch-scout-item-why">{candidate.why}</div>
+                      <div className="orch-scout-item-foot">
+                        <a className="orch-scout-link" href={candidate.url} target="_blank" rel="noreferrer noopener">{candidate.repo}</a>
+                        {candidate.stars > 0 ? <span className="orch-scout-stars">★ {candidate.stars}</span> : null}
+                        {candidate.tags.slice(0, 4).map(tag => <span className="orch-tag" key={tag}>{tag}</span>)}
+                        {candidate.risk !== undefined && candidate.risk.length > 0 ? <span className="orch-scout-risk">{candidate.risk.join(', ')}</span> : null}
+                        {candidate.error !== undefined ? <span className="orch-hint">{candidate.error}</span> : null}
+                        {candidate.status === 'imported' && candidate.skillId !== undefined ? (
+                          <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => openScoutedSkill(candidate.skillId!)}>
+                            <Icon name="edit" size={11} />{t('skills.scoutOpen')}
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="orch-hint">{t('skills.scoutNoCandidates')}</div>
+            )}
+            {scoutResult.imported > 0 ? <div className="orch-hint">{t('skills.scoutQuarantineNote')}</div> : null}
+          </div>
+        ) : null}
+      </section>
+
       <div className="orch-note" data-tone="info">
         <Icon name="shield" size={14} />
         <span><strong>{t('skills.auditTitle')}:</strong> {t('skills.audit')}</span>

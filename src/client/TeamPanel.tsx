@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { ModelBinding, OrchestratorState, RoleConfig, RoleId } from '../core/types.ts'
+import type { DshModelOption, ModelCatalogResponse } from '../core/protocol.ts'
 import type { OrchestratorClient } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
 import {
@@ -116,6 +117,38 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
   const [savingIds, setSavingIds] = useState<Set<RoleId>>(new Set())
   const [errors, setErrors] = useState<Record<RoleId, string | undefined>>({})
   const [savedAt, setSavedAt] = useState<Record<RoleId, number>>({})
+  const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null)
+  const [catalogLoading, setCatalogLoading] = useState(false)
+  const [catalogError, setCatalogError] = useState<string | null>(null)
+
+  const loadCatalog = async () => {
+    setCatalogLoading(true)
+    try {
+      const value = await client.listModels()
+      setCatalog(value)
+      setCatalogError(value.providers.length === 0 ? (value.detail ?? t('team.modelsEmpty')) : null)
+    } catch (err: unknown) {
+      setCatalogError(describeError(t, err))
+    } finally {
+      setCatalogLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    let alive = true
+    setCatalogLoading(true)
+    client.listModels()
+      .then(value => {
+        if (!alive) return
+        setCatalog(value)
+        setCatalogError(value.providers.length === 0 ? (value.detail ?? t('team.modelsEmpty')) : null)
+      })
+      .catch((err: unknown) => { if (alive) setCatalogError(describeError(t, err)) })
+      .finally(() => { if (alive) setCatalogLoading(false) })
+    return () => { alive = false }
+    // Load once per mount; the refresh button re-reads the DSH catalog.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client])
 
   // Keep non-dirty drafts in sync with server snapshots (other tab, poll, save).
   useEffect(() => {
@@ -251,8 +284,19 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
         </div>
         <div className="orch-panel-intro-actions">
           <span className="orch-chip"><Icon name="users" size={11} />{t('team.count', { n: state.roles.length })}</span>
+          <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => void loadCatalog()} disabled={catalogLoading}>
+            <Icon name={catalogLoading ? 'rotate' : 'cpu'} size={12} className={catalogLoading ? 'orch-spin' : undefined} />
+            {t('team.modelsRefresh')}
+          </button>
         </div>
       </div>
+
+      {catalogError !== null ? (
+        <div className="orch-note" data-tone="warn" role="status">
+          <Icon name="alert" size={14} />
+          <span><strong>{t('team.modelsErrorTitle')}:</strong> {catalogError}</span>
+        </div>
+      ) : null}
 
       {conflicts.length > 0 ? (
         <div className="orch-note" data-tone="warn" role="status">
@@ -275,6 +319,14 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
             : draft.baseUrl.trim() === '' || draft.model.trim() === ''
           const accent = accentColor(draft.accent)
           const protectedReviewer = isProtectedReviewer(role)
+          const providerModels: DshModelOption[] = draft.modelKind === 'dsh' ? (catalog?.providers.find(provider => provider.id === draft.provider)?.models ?? []) : []
+          const providerChoices = catalog?.providers ?? []
+          const providerInCatalog = providerChoices.some(provider => provider.id === draft.provider)
+          const modelInCatalog = providerModels.some(model => model.id === draft.model)
+          const showModelSelectors = draft.modelKind === 'dsh' && catalog !== null && providerChoices.length > 0
+          const modelCount = providerChoices.reduce((total, provider) => total + provider.models.length, 0)
+          const fallback = role.fallbackModel
+          const fallbackLabel = fallback === undefined ? undefined : fallback.kind === 'dsh' ? `${fallback.provider} / ${fallback.model}` : fallback.model
           return (
             <article
               className="orch-role-card"
@@ -378,32 +430,75 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                   </button>
                 </div>
                 {draft.modelKind === 'dsh' ? (
-                  <div className="orch-form-grid-2">
-                    <label className="orch-field">
-                      <span className="orch-label">{t('team.provider')}</span>
-                      <input
-                        className="orch-input"
-                        value={draft.provider}
-                        placeholder={t('team.providerPlaceholder')}
-                        onChange={event => editDraft(role.id, { provider: event.target.value })}
-                        aria-invalid={modelInvalid ? 'true' : undefined}
-                        autoComplete="off"
-                        spellCheck={false}
-                      />
-                    </label>
-                    <label className="orch-field">
-                      <span className="orch-label">{t('team.model')}</span>
-                      <input
-                        className="orch-input"
-                        value={draft.model}
-                        placeholder={t('team.modelPlaceholder')}
-                        onChange={event => editDraft(role.id, { model: event.target.value })}
-                        aria-invalid={modelInvalid ? 'true' : undefined}
-                        autoComplete="off"
-                        spellCheck={false}
-                      />
-                    </label>
-                  </div>
+                  showModelSelectors ? (
+                    <div className="orch-form-grid-2">
+                      <label className="orch-field">
+                        <span className="orch-label">{t('team.provider')}</span>
+                        <select
+                          className="orch-select"
+                          value={draft.provider}
+                          onChange={event => {
+                            const next = event.target.value
+                            const models = catalog?.providers.find(provider => provider.id === next)?.models ?? []
+                            editDraft(role.id, { provider: next, model: models.some(model => model.id === draft.model) ? draft.model : (models[0]?.id ?? '') })
+                          }}
+                          aria-invalid={modelInvalid ? 'true' : undefined}
+                        >
+                          {!providerInCatalog && draft.provider !== '' ? <option value={draft.provider}>{draft.provider} — {t('team.modelsCurrent')}</option> : null}
+                          {providerChoices.map(provider => (
+                            <option key={provider.id} value={provider.id}>{provider.name !== provider.id ? `${provider.name} · ${provider.id}` : provider.id}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="orch-field">
+                        <span className="orch-label">{t('team.model')}</span>
+                        <select
+                          className="orch-select"
+                          value={draft.model}
+                          onChange={event => editDraft(role.id, { model: event.target.value })}
+                          aria-invalid={modelInvalid ? 'true' : undefined}
+                        >
+                          {!modelInCatalog && draft.model !== '' ? <option value={draft.model}>{draft.model} — {t('team.modelsCurrent')}</option> : null}
+                          {providerModels.map(model => (
+                            <option key={model.id} value={model.id}>{model.name !== model.id ? `${model.name} · ${model.id}` : model.id}</option>
+                          ))}
+                          {providerModels.length === 0 && draft.model === '' ? <option value="">{t('team.modelsNoneForProvider')}</option> : null}
+                        </select>
+                      </label>
+                      <span className="orch-hint orch-span-2">
+                        {t('team.modelsHint', { models: modelCount, providers: providerChoices.length })}
+                        {fallbackLabel !== undefined ? ` ${t('team.fallbackHint', { model: fallbackLabel })}` : ''}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="orch-form-grid-2">
+                      <label className="orch-field">
+                        <span className="orch-label">{t('team.provider')}</span>
+                        <input
+                          className="orch-input"
+                          value={draft.provider}
+                          placeholder={t('team.providerPlaceholder')}
+                          onChange={event => editDraft(role.id, { provider: event.target.value })}
+                          aria-invalid={modelInvalid ? 'true' : undefined}
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                      </label>
+                      <label className="orch-field">
+                        <span className="orch-label">{t('team.model')}</span>
+                        <input
+                          className="orch-input"
+                          value={draft.model}
+                          placeholder={t('team.modelPlaceholder')}
+                          onChange={event => editDraft(role.id, { model: event.target.value })}
+                          aria-invalid={modelInvalid ? 'true' : undefined}
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                      </label>
+                      <span className="orch-hint orch-span-2">{catalogLoading ? t('team.modelsLoading') : t('team.modelsFallbackInputs')}</span>
+                    </div>
+                  )
                 ) : (
                   <div className="orch-form-grid-2">
                     <label className="orch-field orch-span-2">

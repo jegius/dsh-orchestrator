@@ -21,13 +21,13 @@ node scripts/verify.mjs
 
 - `pnpm build` — PASS: `tsc -p tsconfig.json` (host+core → `lib/index.js`, `lib/host`, `lib/core`) + `esbuild` → `lib/client.js` (~457 KB, CJS closure-factory).
 - `pnpm typecheck` — PASS: host/core (`tsconfig.json`) и client (`tsconfig.client.json`).
-- `pnpm test` — **36/36 PASS**: `test/core.test.ts` (27) + `test/host.test.ts` (9), `node:test` + `tsx`, ~0.2 s.
+- `pnpm test` — **38/38 PASS**: `test/core.test.ts` (27) + `test/host.test.ts` (9) + `test/scout.test.ts` (2), `node:test` + `tsx`, ~0.3 s.
 - `node scripts/verify.mjs` — **10/10 PASS**: манифест, `dsh.bundle.patch`, `dsh.client`, `engines.dsh`, `exports`, 15 встроенных скилов, loader-envelope, exports `apply/inject`, только React externals, отсутствие node/host импортов в client, host default export + версия.
 
 Что покрывают тесты:
 
 - **core:** merge/валидация настроек; роли; heuristic-роутинг всех 7 playbook'ов (RU/EN); additive overrides + guardrails; DAG-валидность и состав playbook'ов; выбор/рендер скилов (карантин, лимиты); Jev-вопросник (bounded, без секретов); маппинг Jev-ответов (confidence/abstain/upgrade/llm-router; уверенное `false` в needs_code/needs_research не повышает playbook); парсинг/валидация вердикта; матрица гейта (clean pass; pass+blocker/major; failed/skipped/unverified checks; несопоставленные критерии; code-evidence; budgets per task/run; reject; prior blocker closure); финальный гейт (unfinished, missing code check, revise, reject); полный demo-lifecycle fullstack (7 задач, 4 ревизии, 11 task-ревью + финальный гейт, `completed`); research lifecycle; исчерпание бюджета → blocked; recovery → needs_human; board/progress; промпты (критерии, скилы, evidence, revision, JSON schema).
-- **host:** `StateStore` (15 builtin skills, 8 ролей, обновления, user/imported skills+quarantine, run persistence, events.ndjson, reload, active run restore, corrupt run skip); `JevClient` (auto probe :8765/:8009, System One request/answer normalization, **JEV-9B `/decide` + auto-detect по `/health`**, explicit openai AutoJev, auto не трогает :9527, key не уходит на auto-хост, connection failure/garbage → attempt error); `modelCandidates` primary+fallback; `DemoAdapter` + engine (все review/final проверки проходят); routes (точные пути, GET/POST only, JSON validation, dispatch, роль/скил/настройки).
+- **host:** `StateStore` (15 builtin skills, 8 ролей, обновления, user/imported skills+quarantine, run persistence, events.ndjson, reload, active run restore, corrupt run skip); `JevClient` (auto probe :8765/:8009, System One request/answer normalization, **JEV-9B `/decide` + auto-detect по `/health`**, explicit openai AutoJev, auto не трогает :9527, key не уходит на auto-хост, connection failure/garbage → attempt error); `modelCandidates` primary+fallback; Scout (GitHub search/tree/raw mock, risk rejection, LLM ranking, heuristic fallback); `DemoAdapter` + engine (все review/final проверки проходят); routes (точные пути, GET/POST only, JSON validation, dispatch, роль/скил/настройки).
 
 ---
 
@@ -115,7 +115,7 @@ Demo-run (fullstack): `POST /api/orchestrator/demo` с запросом про C
 - **Quarantine:** `POST /skills/import` с `activate:true` → **201**, `skill.trust='quarantined'`, `quarantine=true`, скил **не** попадает в selectable-каталог; явное сохранение (`POST /skills` с id) → `trust='community'`.
 - **Manual override + final gate:** при `maxRevisionsPerTask:0` fullstack demo → `impl-frontend` blocked, run `needs_human`; `manual_accept` → **200**, задача `done` (`[demo:revise, manual:pass]`), run продолжает, `tests` блокируется; после восстановления лимитов и `retry_task` → `tests` проходит, финальный ревьюер возвращает `verdict=pass`, но движок выносит `decision=escalate` и run → `needs_human` с причиной «tasks without an independent reviewer pass (manual acceptance is not a reviewer pass)». То есть manual-accept не считается независимым ревью и не завершает run.
 - **Cancel:** `cancel` на `needs_human` → **200**, run `cancelled`; повторный `cancel` → 200 no-op; `cancelled` не показывается на доске (архивируется), `progress.cancelled` учитывается.
-- **Финальный смоук после всех правок:** scratch-хост перезапущен с финальной сборкой; `run-3f111a87` (coding, 4 задачи) прошёл `plan → architecture → impl-frontend → tests`, 2 доработки, финальный гейт `pass`, `completed`; health/state 200. Финальные счётчики: 36/36 тестов, build/typecheck/verify PASS.
+- **Финальный смоук после всех правок:** scratch-хост перезапущен с финальной сборкой; `run-3f111a87` (coding, 4 задачи) прошёл `plan → architecture → impl-frontend → tests`, 2 доработки, финальный гейт `pass`, `completed`; health/state 200. Финальные счётчики: 38/38 тестов, build/typecheck/verify PASS.
 - **R1/R2/R3/R6:** финальный гейт теперь явно отклоняет неизвестный вердикт (тест); retry/replan не сбрасывают бюджет ревизий — семантика задокументирована, `finishedAt` очищается; docs-остатки (write-scope overlap, `./client` types, `engines.dsh`, ссылка на отчёт) исправлены; Jev confidence — вероятность выбранного варианта (тест).
 - **Reviewer timeout/exception:** в task-review цикл добавлен один повтор (`continue`), затем block/needs_human; в финальном гейте — аналогично; safety (нет auto-pass) сохранён.
 - **Jev:** choice confidence берётся из вероятности выбранного варианта (fallback top probability/`confidence`); `apiKeyEnv` ограничен Jev-выделенными именами (`JEV_*`, `JEVSTYLE_*`, `TYPESAFE_*`, `AUTOJEV_*`, `KEV_*`).
@@ -152,13 +152,30 @@ Live-прогоны (реальные DSH-субагенты, `ctx.subagents.sta
 
 | Роль | Primary | Fallback |
 |---|---|---|
-| teamlead, reviewer, solution-architect | `alfagen/VIP-EVC-DeepSeek-V4.1-Flash` (DeepSeek 4.1 Flash) | `deepseek-account/deepseek-flash` |
-| system-analyst, researcher, frontend-dev, backend-dev, tester | `qwen-tailscale/Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw` | `deepseek-account/deepseek-flash` |
+| teamlead, reviewer | `alfagen/VIP-EVC-DeepSeek-V4.1-Flash` (DeepSeek 4.1 Flash) | `deepseek-account/deepseek-flash` |
+| solution-architect, system-analyst, researcher, frontend-dev, backend-dev, tester | `qwen-tailscale/Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw` | `deepseek-account/deepseek-flash` |
 
 - `run-6bbad6da` (Jev → quick_answer, live): эксперт `system-analyst` — `qwen-tailscale` (artifact evidence: `Produced by system-analyst via DSH subagent qwen-tailscale/...`); ревьюер — primary `alfagen` недоступен → fallback `deepseek-account/deepseek-flash` (2 события `task.model_fallback`; `reviewerModel` в обоих раундах = `deepseek-account/deepseek-flash`). Раунд 1: reviewer нашёл **blocker** (ответ оборван, не две фразы) → `revise`; раунд 2: `pass`; run `completed`. Это демонстрирует реальный self-validation цикл и fallback.
 - `run-c12fbc80` (review_only, live, `playbookId` задан явно): задача-ревьюер `reviewer` — primary `alfagen` → fallback `deepseek-account` (в artifact evidence: `subagent` + `model fallback`, событие `task.model_fallback`); teamlead-ревьюер — тоже fallback (`Reviewer model alfagen... unavailable; used fallback deepseek-account...`); `pass`, `completed`.
 - Primary **Alfagen не проверен live**: `alfagen.moscow.alfaintra.net` не резолвится (`10.171.84.19` не отвечает; `trac info` → `Idle`), поэтому все smart-роли в этих прогонах использовали fallback. После подключения корпоративного VPN нужно повторить live-прогон и убедиться, что primary Alfagen отвечает (fallback при этом не используется).
-- Тесты: `modelCandidates` (primary+fallback, дубликат пропускается), JEV-9B `/decide` mock + auto-detect, confident-false noul, Jev confidence; 36/36 PASS.
+- Тесты: `modelCandidates` (primary+fallback, дубликат пропускается), JEV-9B `/decide` mock + auto-detect, confident-false noul, Jev confidence; 38/38 PASS.
+
+## 3.5. UI-фиксы и новые возможности (реальный DSH Web GUI, temp-профиль = desktop-конфиг + credentials)
+
+**Тёмная тема.** В реальном DSH dark обнаружены токены `--dsw-alias-button-primary-fill: #f9fafb` и `--dsw-alias-label-on-color: #fff`; наши `.orch-btn-primary` использовали их → белый текст на почти белой кнопке. Исправлено: primary-кнопки, switch-thumb и mode-card icon используют собственные `--orch-accent` / `--orch-on-accent` (в dark: `#818cf8` + `#0b1020`); DSH-токены кнопок больше не подставляются. Аудит `getComputedStyle` в реальном DSH dark по доске/инспектору/Команде/Скилам/Настройкам/модалке «Новый запуск»: **0 пар «белое на белом»**, primary-кнопки читаемы (скриншоты: `docs/assets/dsh-team-models.png`, `docs/assets/dsh-skills-scout.png`). Остаточные низкие контрасты в аудите — ложные срабатывания на полупрозрачных `accent-soft` фонах и aria-label цветных свотчей без текста.
+
+**Селектор моделей DSH.** `GET /api/orchestrator/models` читает `ctx.llm.listProviders()` / `listModels()`; в temp-профиле (тот же desktop-конфиг + credentials) вернулось **4 провайдера / 5 моделей**: `deepseek-account` (`deepseek-flash`, `deepseek-v4-pro`), `alfagen` (`VIP-EVC-DeepSeek-V4.1-Flash`), `qwen-station` и `qwen-tailscale` (`Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw`). В «Команда» вместо ручных полей — селекторы «Провайдер» и «Модель» (для DSH-ролей), кнопка «Обновить модели», подсказка «Каталог DSH: 5 моделей у 4 провайдеров. Fallback…»; при недоступном каталоге остаются ручные поля. Проверено Playwright: у `teamlead` выбран `alfagen/VIP-EVC-DeepSeek-V4.1-Flash`, у `solution-architect` — `qwen-tailscale/Qwen3.8-Flash-Next-…`; `modelCandidates`-fallback сохранён. `solution-architect` переведён на Qwen, чтобы ревьюер (DeepSeek) не совпадал с архитектором; предупреждение о совпадении с teamlead остаётся advisory.
+
+**Skill Scout.** Вкладка «Скилы» → карточка Skill Scout (тема + роль + «Найти лучшие скилы»), `POST /api/orchestrator/skills/scout`. Живые прогоны через temp DSH host:
+
+| Запрос | Кандидаты | Анализ | Импорт в карантин | Отклонено риском |
+|---|---|---|---|---|
+| `postgresql migrations` | 8 | `llm` (`deepseek-account/deepseek-flash`, 8.3 s) | 2 (backfill после уже импортированных) | 0 |
+| `react accessibility` (UI-клик) | 7 | `llm` (8.7 s) | 3 | 1 |
+
+- UI-прогон: ввод «react accessibility», роль `frontend-dev`, клик «Найти лучшие скилы» → отчёт, карточки кандидатов (оценка/причина/репозиторий/звёзды/теги/статус), импортированные в «В карантине»; кнопка «Открыть» открыла `accessibility-audit-websites` в редакторе с баннером карантина; счётчик скилов вырос. Скриншот: `docs/assets/dsh-skills-scout.png`.
+- Безопасность: `prompt-injection`, `credential-exfiltration`, `pipe-to-shell`, `destructive`, `hardcoded-secret`, `external-script` помечаются и не импортируются; всё импортированное — `quarantined`; `sourceUrl` сохраняется для дедупликации; backfill при повторном запросе. LLM-анализ при сбое/невалидном JSON деградирует в эвристику (`analysis=heuristic`), импорт продолжается; в UI отчёт не содержит сырой JSON. `GITHUB_TOKEN` опционален (анонимные лимиты GitHub); сеть — только GitHub API/raw.
+- Тесты: `test/scout.test.ts` (mock GitHub + mock LLM: хороший скил выбран, prompt-injection/pipe-to-shell/exfil отклонены; эвристический fallback).
 
 ## 4. Canvas в реальном Web GUI (Playwright)
 
@@ -192,6 +209,8 @@ Standalone preview (те же компоненты, мок-клиент): `node 
 
 - **Live-пайплайны coding/fullstack/bugfix/design/research** с реальными моделями. Проверены live только `review_only` и `quick_answer` (см. §3.3–3.4); остальные playbook'и — M1.
 - **Kev/JevStyle/AutoJev/TypeSafe hosted** в реальном запуске (проверен только JEV-9B Core ML); primary **Alfagen/DeepSeek 4.1 Flash** live (VPN отключён; fallback проверен);
+- Skill Scout: только GitHub `SKILL.md`; анонимные лимиты GitHub без `GITHUB_TOKEN`; LLM-анализ может деградировать в эвристику; импорт только в карантин (авто-активации нет);
+- полный перезапуск Desktop с новым профилем (HMR-загрузка проверена);
 - **Desktop-профиль**: установка в рабочий `~/.dsh/profiles/desktop` и реальный Electron shell. Проверен scratch web-профиль на том же установленном runtime. Скрипт `scripts/install-desktop.sh` проверен на копии профиля (link + pnpm install).
 - **HMR/горячая перезагрузка** клиента, React 19, DSH 0.3.x, мульти-пир/remote/TLS.
 - **Онлайн-поиск скилов**, SSE, worktree, удалённые воркеры, LLM-планировщик тимлида.

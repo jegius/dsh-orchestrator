@@ -31,6 +31,7 @@ import type {
   ReviewCheck,
   ReviewCriterion,
   RoleConfig,
+  RoleId,
   RoutingDecision,
   RoutingOverrides,
   Run,
@@ -70,6 +71,8 @@ import type { RouterCatalog } from '../core/index.ts'
 import type {
   CreateRunRequest,
   CreateRunResponse,
+  DshProviderModels,
+  ModelCatalogResponse,
   HealthResponse,
   ImportSkillRequest,
   ImportSkillResponse,
@@ -80,6 +83,9 @@ import type {
   RunActionResponse,
   SettingsPatch,
   SettingsUpdateResponse,
+  SkillScoutCandidate,
+  SkillScoutRequest,
+  SkillScoutResponse,
   SkillUpsertResponse,
   StartDemoRequest,
   UpdateRoleRequest,
@@ -90,6 +96,7 @@ import { StateStore, defaultStateDir, resolveStateDir } from './store.ts'
 import { JevClient, type JevAttempt } from './jev-client.ts'
 import { DemoAdapter } from './runner.ts'
 import { DshSubagentAdapter } from './runner-dsh.ts'
+import { runSkillScout, type ScoutLlm } from './scout.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
 import { OrchestratorError, badRequest, conflict, limitExceeded, notFound } from './errors.ts'
 import { mountRoutes } from './routes.ts'
@@ -235,8 +242,27 @@ function validateModelBinding(binding: ModelBinding): void {
   throw badRequest('model.kind must be dsh or openai.')
 }
 
+interface LlmStreamChunk {
+  type: string
+  text?: string
+  reason?: { kind?: string; failure?: { message?: string } }
+}
+
+interface LlmDirectory {
+  listProviders(): { id: string; name: string }[]
+  listModels(provider: string): Promise<{ provider: string; id: string; name: string; description?: string }[]>
+  stream?(options: {
+    provider: string
+    model: string
+    messages: Array<{ role: 'user'; content: Array<{ type: 'text'; text: string }> }>
+    maxTokens?: number
+    temperature?: number
+    signal?: AbortSignal
+  }): AsyncIterable<LlmStreamChunk>
+}
+
 export class OrchestratorService extends Service {
-  static inject = ['tools', 'agents', 'subagents']
+  static inject = ['tools', 'agents', 'subagents', 'llm']
 
   private readonly config: Config
   private store!: StateStore
@@ -252,6 +278,7 @@ export class OrchestratorService extends Service {
   private shuttingDown = false
   private initialized = false
   private toolsRegistered = false
+  private modelCatalogCache?: { at: number; value: ModelCatalogResponse }
 
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'orchestrator')
@@ -376,9 +403,59 @@ export class OrchestratorService extends Service {
         liveExecution: true,
         remoteWorkers: false,
         skillImport: true,
-        skillScout: false,
+        skillScout: true,
       },
     }
+  }
+
+  /** Models registered in DSH's LLM service, grouped by provider route. */
+  async listModels(force = false): Promise<ModelCatalogResponse> {
+    this.assertReady()
+    const now = Date.now()
+    if (!force && this.modelCatalogCache && now - this.modelCatalogCache.at < 10_000) return this.modelCatalogCache.value
+    const llm = (this.ctx as unknown as { llm?: LlmDirectory }).llm
+    if (!llm || typeof llm.listProviders !== 'function' || typeof llm.listModels !== 'function') {
+      const value: ModelCatalogResponse = { providers: [], fetchedAt: nowIso(), detail: 'DSH LLM service is not available in this profile.' }
+      this.modelCatalogCache = { at: now, value }
+      return value
+    }
+    let routes: { id: string; name: string }[] = []
+    try {
+      routes = llm.listProviders()
+    } catch (error) {
+      const value: ModelCatalogResponse = { providers: [], fetchedAt: nowIso(), detail: 'Could not list DSH providers: ' + errorMessage(error) }
+      this.modelCatalogCache = { at: now, value }
+      return value
+    }
+    const providers: DshProviderModels[] = await Promise.all(routes.map(async (route) => {
+      try {
+        const models = await Promise.race([
+          llm.listModels(route.id),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000)),
+        ])
+        return {
+          id: route.id,
+          name: route.name || route.id,
+          models: models.map(model => ({
+            provider: model.provider || route.id,
+            id: model.id,
+            name: model.name || model.id,
+            ...(model.description !== undefined ? { description: model.description } : {}),
+          })),
+        }
+      } catch (error) {
+        return { id: route.id, name: route.name || route.id, models: [], error: errorMessage(error) }
+      }
+    }))
+    const nonEmpty = providers.filter(provider => provider.models.length > 0)
+    const errors = providers.filter(provider => provider.models.length === 0 && provider.error).map(provider => provider.id + ': ' + provider.error)
+    const value: ModelCatalogResponse = {
+      providers: nonEmpty,
+      fetchedAt: nowIso(),
+      ...(nonEmpty.length === 0 ? { detail: 'No DSH models are currently registered' + (errors.length > 0 ? ' (' + errors.join('; ') + ')' : '') } : {}),
+    }
+    this.modelCatalogCache = { at: now, value }
+    return value
   }
 
   health(): HealthResponse {
@@ -1431,6 +1508,134 @@ export class OrchestratorService extends Service {
     })
     this.stateRevision += 1
     return { ...imported, state: this.getState() }
+  }
+
+  /** Choose a reachable model for Skill Scout analysis (prefer the cheap fallback route). */
+  private async scoutAnalyst(): Promise<ScoutLlm | undefined> {
+    const llm = (this.ctx as unknown as { llm?: LlmDirectory }).llm
+    if (!llm || typeof llm.stream !== 'function') return undefined
+    const catalog = await this.listModels().catch(() => undefined)
+    const providers = catalog?.providers ?? []
+    const preferred = ['deepseek-account', 'qwen-tailscale', 'alfagen']
+    let picked: { provider: string; model: string } | undefined
+    for (const provider of preferred) {
+      const match = providers.find(item => item.id === provider && item.models.length > 0)
+      const first = match?.models[0]
+      if (match && first) { picked = { provider: match.id, model: first.id }; break }
+    }
+    if (!picked) {
+      const provider = providers.find(item => item.models.length > 0)
+      const first = provider?.models[0]
+      if (provider && first) picked = { provider: provider.id, model: first.id }
+    }
+    if (!picked) return undefined
+    const { provider, model } = picked
+    const runtime = llm
+    return {
+      provider,
+      model,
+      complete: async (prompt: string): Promise<string> => {
+        let text = ''
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(new Error('timeout')), 35_000)
+        try {
+          for await (const chunk of runtime.stream!({
+            provider,
+            model,
+            messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+            maxTokens: 2400,
+            temperature: 0,
+            signal: controller.signal,
+          })) {
+            if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+            if (chunk.type === 'finish') {
+              const kind = chunk.reason?.kind
+              if (kind === 'error' || kind === 'aborted' || kind === 'cancelled') {
+                throw new Error('LLM ' + kind + (chunk.reason?.failure?.message ? ': ' + chunk.reason.failure.message : ''))
+              }
+            }
+          }
+          if (text.trim() === '') throw new Error('LLM returned an empty response')
+          return text
+        } finally {
+          clearTimeout(timer)
+        }
+      },
+    }
+  }
+
+  /** Search the internet for skills, analyze candidates and import the best into quarantine. */
+  async scoutSkills(input: SkillScoutRequest): Promise<SkillScoutResponse> {
+    this.assertReady()
+    if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
+    if (typeof input.query !== 'string' || input.query.trim().length < 3) throw badRequest('query must be at least 3 characters.')
+    if (input.query.length > 240) throw badRequest('query must be at most 240 characters.')
+    const knownRoles = new Set(this.store.getRoles().map(role => role.id))
+    const roles = Array.isArray(input.roles)
+      ? input.roles.filter((role): role is RoleId => typeof role === 'string' && knownRoles.has(role as RoleId))
+      : []
+    const limit = typeof input.limit === 'number' && Number.isFinite(input.limit) ? Math.min(5, Math.max(1, Math.trunc(input.limit))) : 3
+    const query = input.query.trim()
+    const llm = await this.scoutAnalyst()
+    const result = await runSkillScout({ query, roles, limit, ...(llm !== undefined ? { llm } : {}) })
+    const existing = this.store.getSkills(true)
+    const existingUrls = new Set(existing.map(skill => skill.sourceUrl).filter((url): url is string => typeof url === 'string'))
+    const candidates: SkillScoutCandidate[] = []
+    let imported = 0
+    for (const candidate of result.candidates) {
+      let status: SkillScoutCandidate['status']
+      let skillId: string | undefined
+      let error: string | undefined
+      // Import the best safe candidates up to the requested limit. If a top
+      // candidate was already imported earlier, backfill from the next safe one.
+      if (candidate.risk.length > 0) {
+        status = 'rejected'
+      } else if (imported >= limit) {
+        status = 'skipped'
+      } else if (existingUrls.has(candidate.url)) {
+        status = 'skipped'
+        error = 'already imported'
+      } else {
+        try {
+          const recorded = await this.store.importSkill({
+            url: candidate.url,
+            raw: candidate.raw,
+            name: candidate.name,
+            description: candidate.description,
+            roleIds: candidate.roles,
+            tags: candidate.tags,
+          })
+          imported += 1
+          status = 'imported'
+          skillId = recorded.skill.id
+          existingUrls.add(candidate.url)
+        } catch (err) {
+          status = 'error'
+          error = errorMessage(err)
+        }
+      }
+      candidates.push({
+        url: candidate.url,
+        repo: candidate.repo,
+        name: candidate.name,
+        description: candidate.description,
+        stars: candidate.stars,
+        score: Math.round(candidate.score * 100) / 100,
+        why: candidate.why,
+        tags: candidate.tags,
+        roles: candidate.roles,
+        status,
+        ...(skillId !== undefined ? { skillId } : {}),
+        ...(error !== undefined ? { error } : {}),
+        ...(candidate.risk.length > 0 ? { risk: candidate.risk } : {}),
+      })
+    }
+    this.stateRevision += 1
+    const rejected = candidates.filter(candidate => candidate.status === 'rejected').length
+    const report = 'Skill Scout: ' + result.candidates.length + ' candidate(s) found on GitHub; analysis=' + result.analysis +
+      '; imported ' + imported + ' into quarantine' + (rejected > 0 ? '; rejected ' + rejected + ' by safety checks' : '') +
+      (result.notes.length > 0 ? ' (' + result.notes.slice(0, 3).join('; ') + ')' : '')
+    return { query, analysis: result.analysis, candidates, imported, report, state: this.getState() }
   }
 
   async updateSettings(patch: SettingsPatch): Promise<SettingsUpdateResponse> {

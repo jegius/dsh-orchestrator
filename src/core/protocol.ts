@@ -26,6 +26,7 @@ export const API_PREFIX = '/api/orchestrator'
 export const API_ROUTES = {
   health: `${API_PREFIX}/health`,
   state: `${API_PREFIX}/state`,
+  models: `${API_PREFIX}/models`,
   runs: `${API_PREFIX}/runs`,
   actions: `${API_PREFIX}/actions`,
   demo: `${API_PREFIX}/demo`,
@@ -33,6 +34,7 @@ export const API_ROUTES = {
   roles: `${API_PREFIX}/roles`,
   skills: `${API_PREFIX}/skills`,
   skillsImport: `${API_PREFIX}/skills/import`,
+  skillsScout: `${API_PREFIX}/skills/scout`,
   settings: `${API_PREFIX}/settings`,
 } as const
 
@@ -165,6 +167,29 @@ export interface SettingsPatch {
   planning?: Partial<OrchestratorSettings['planning']>
 }
 
+/** One model advertised by a DSH LLM provider (from ctx.llm.listModels). */
+export interface DshModelOption {
+  provider: string
+  id: string
+  name: string
+  description?: string
+}
+
+/** Models registered for one DSH provider route. */
+export interface DshProviderModels {
+  id: string
+  name: string
+  models: DshModelOption[]
+  error?: string
+}
+
+/** GET /models — the model catalog currently registered in DSH. */
+export interface ModelCatalogResponse {
+  providers: DshProviderModels[]
+  fetchedAt: IsoDate
+  detail?: string
+}
+
 export interface JevTestRequest {
   baseUrl?: string
   mode?: JevConfig['mode']
@@ -172,6 +197,42 @@ export interface JevTestRequest {
 
 export interface JevTestResponse {
   status: JevStatus
+  state: OrchestratorState
+}
+
+export interface SkillScoutRequest {
+  /** Topic or task description, e.g. "React accessibility" or "PostgreSQL migrations". */
+  query: string
+  /** Optional role filter/inference hint; defaults to roles inferred from the query. */
+  roles?: RoleId[]
+  /** How many of the best candidates to import (1..5, default 3). */
+  limit?: number
+}
+
+export interface SkillScoutCandidate {
+  url: string
+  repo: string
+  name: string
+  description: string
+  stars: number
+  /** Combined analysis score 0..1. */
+  score: number
+  /** Why the scout selected or rejected this candidate. */
+  why: string
+  tags: string[]
+  roles: RoleId[]
+  status: 'imported' | 'skipped' | 'rejected' | 'error'
+  skillId?: string
+  error?: string
+  risk?: string[]
+}
+
+export interface SkillScoutResponse {
+  query: string
+  analysis: 'llm' | 'heuristic'
+  candidates: SkillScoutCandidate[]
+  imported: number
+  report: string
   state: OrchestratorState
 }
 

@@ -18,10 +18,13 @@ import {
   type ImportSkillResponse,
   type JevTestRequest,
   type JevTestResponse,
+  type ModelCatalogResponse,
   type RoleUpdateResponse,
   type RunActionResponse,
   type SettingsPatch,
   type SettingsUpdateResponse,
+  type SkillScoutRequest,
+  type SkillScoutResponse,
   type SkillUpsertResponse,
   type StartDemoRequest,
   type UpdateRoleRequest,
@@ -71,10 +74,14 @@ export interface OrchestratorClient {
   upsertSkill(input: UpsertSkillRequest, signal?: AbortSignal): Promise<SkillUpsertResponse>
   /** POST /skills/import — fetch a SKILL.md by URL into quarantine. */
   importSkill(input: ImportSkillRequest, signal?: AbortSignal): Promise<ImportSkillResponse>
+  /** POST /skills/scout — search the internet, analyze candidates and import the best into quarantine. */
+  scoutSkills(input: SkillScoutRequest, signal?: AbortSignal): Promise<SkillScoutResponse>
   /** POST /settings — merge a settings patch (execution / review / jev / planning). */
   updateSettings(patch: SettingsPatch, signal?: AbortSignal): Promise<SettingsUpdateResponse>
   /** POST /jev/test — probe Jev with optional draft overrides; returns status + fresh state. */
   testJev(input?: JevTestRequest, signal?: AbortSignal): Promise<JevTestResponse>
+  /** GET /models — models currently registered in DSH, grouped by provider. */
+  listModels(signal?: AbortSignal): Promise<ModelCatalogResponse>
 }
 
 /**
@@ -159,6 +166,24 @@ function parseImportResponse(value: unknown): ImportSkillResponse {
   return { skill: record['skill'] as ImportSkillResponse['skill'], quarantine: record['quarantine'], state }
 }
 
+function parseScoutResponse(value: unknown): SkillScoutResponse {
+  const record = asRecord(value, 'scout response')
+  const state = requireState(record['state'], 'scout response.state')
+  if (typeof record['query'] !== 'string' || typeof record['report'] !== 'string' || typeof record['imported'] !== 'number') {
+    throw invalidResponse('scout response.shape')
+  }
+  if (record['analysis'] !== 'llm' && record['analysis'] !== 'heuristic') throw invalidResponse('scout response.analysis')
+  if (!Array.isArray(record['candidates'])) throw invalidResponse('scout response.candidates')
+  return {
+    query: record['query'],
+    analysis: record['analysis'],
+    candidates: record['candidates'] as SkillScoutResponse['candidates'],
+    imported: record['imported'],
+    report: record['report'],
+    state,
+  }
+}
+
 function parseSettingsResponse(value: unknown): SettingsUpdateResponse {
   const record = asRecord(value, 'settings response')
   return { state: requireState(record['state'], 'settings response.state') }
@@ -172,6 +197,30 @@ function parseJevTestResponse(value: unknown): JevTestResponse {
     throw invalidResponse('jev test response.status.shape')
   }
   return { status: record['status'] as JevTestResponse['status'], state }
+}
+
+function parseModelCatalog(value: unknown): ModelCatalogResponse {
+  const record = asRecord(value, 'models response')
+  if (!Array.isArray(record['providers'])) throw invalidResponse('models response.providers')
+  const providers = record['providers'].map((entry, index) => {
+    const provider = asRecord(entry, 'models response.providers[' + index + ']')
+    if (typeof provider['id'] !== 'string' || typeof provider['name'] !== 'string' || !Array.isArray(provider['models'])) {
+      throw invalidResponse('models response.providers[' + index + '].shape')
+    }
+    const models = provider['models'].map((model, modelIndex) => {
+      const item = asRecord(model, 'models response.providers[' + index + '].models[' + modelIndex + ']')
+      if (typeof item['provider'] !== 'string' || typeof item['id'] !== 'string' || typeof item['name'] !== 'string') {
+        throw invalidResponse('models response.providers[' + index + '].models[' + modelIndex + '].shape')
+      }
+      return item as unknown as ModelCatalogResponse['providers'][number]['models'][number]
+    })
+    return { ...provider, models } as unknown as ModelCatalogResponse['providers'][number]
+  })
+  return {
+    providers,
+    fetchedAt: typeof record['fetchedAt'] === 'string' ? record['fetchedAt'] : new Date().toISOString(),
+    ...(typeof record['detail'] === 'string' ? { detail: record['detail'] } : {}),
+  }
 }
 
 /**
@@ -276,12 +325,20 @@ export class HttpOrchestratorClient implements OrchestratorClient {
     return parseImportResponse(await this.request('skillsImport', 'POST', input, signal))
   }
 
+  async scoutSkills(input: SkillScoutRequest, signal?: AbortSignal): Promise<SkillScoutResponse> {
+    return parseScoutResponse(await this.request('skillsScout', 'POST', input, signal))
+  }
+
   async updateSettings(patch: SettingsPatch, signal?: AbortSignal): Promise<SettingsUpdateResponse> {
     return parseSettingsResponse(await this.request('settings', 'POST', patch, signal))
   }
 
   async testJev(input: JevTestRequest = {}, signal?: AbortSignal): Promise<JevTestResponse> {
     return parseJevTestResponse(await this.request('jevTest', 'POST', input, signal))
+  }
+
+  async listModels(signal?: AbortSignal): Promise<ModelCatalogResponse> {
+    return parseModelCatalog(await this.request('models', 'GET', undefined, signal))
   }
 }
 

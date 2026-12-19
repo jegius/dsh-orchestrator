@@ -131,6 +131,8 @@ export interface SkillMeta {
   source: SkillSource
   trust: SkillTrust
   license?: string
+  /** Original URL for imported/scouted skills (provenance and dedupe). */
+  sourceUrl?: string
   /** Content hash of the SKILL.md body (sha256 hex), when known. */
   hash?: string
   builtin?: boolean

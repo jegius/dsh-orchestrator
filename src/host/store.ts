@@ -290,6 +290,7 @@ export class StateStore {
       source: current?.source === 'imported' ? 'imported' : 'user',
       // A user edit is explicit confirmation; imported skills become community on save.
       trust: current?.trust === 'quarantined' ? 'community' : (current?.trust ?? 'community'),
+      ...(current?.sourceUrl ? { sourceUrl: current.sourceUrl } : {}),
       ...(input.license ?? current?.license ? { license: input.license ?? current?.license } : {}),
       hash: skillHash(content),
       builtin: false,
@@ -323,6 +324,7 @@ export class StateStore {
       roles: (input.roleIds && input.roleIds.length > 0 ? input.roleIds : parsed.roles) as RoleConfig['id'][],
       tags: [...new Set([...(input.tags ?? []), ...parsed.tags])],
       source: 'imported',
+      sourceUrl: input.url,
       trust: quarantine ? 'quarantined' : 'community',
       builtin: false,
       createdAt: now,

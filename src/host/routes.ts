@@ -16,6 +16,7 @@ import {
   type JevTestRequest,
   type RunActionRequest,
   type SettingsPatch,
+  type SkillScoutRequest,
   type StartDemoRequest,
   type UpdateRoleRequest,
   type UpsertSkillRequest,
@@ -94,6 +95,12 @@ export function createRoutes(service: OrchestratorService): RouteRegistration[] 
       fetch: handle(async () => json(service.getState())),
     },
     {
+      path: API_ROUTES.models,
+      methods: ['GET'],
+      requestBody: 'buffered',
+      fetch: handle(async () => json(await service.listModels())),
+    },
+    {
       path: API_ROUTES.runs,
       methods: ['POST'],
       requestBody: 'buffered',
@@ -157,6 +164,15 @@ export function createRoutes(service: OrchestratorService): RouteRegistration[] 
       fetch: handle(async (request) => {
         const body = asRecord(await readJson<unknown>(request)) as unknown as ImportSkillRequest
         return json(await service.importSkill(body), 201)
+      }),
+    },
+    {
+      path: API_ROUTES.skillsScout,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as SkillScoutRequest
+        return json(await service.scoutSkills(body))
       }),
     },
     {
