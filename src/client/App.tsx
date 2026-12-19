@@ -23,6 +23,7 @@ import {
 import { ArtifactViewer } from './ArtifactViewer.tsx'
 import { ChatPanel } from './ChatPanel.tsx'
 import { RunLifecycleBar } from './RunLifecycleBar.tsx'
+import { UI_OVERRIDES_CSS } from './ui-overrides-styles.ts'
 import { useRunLifecycle } from './useRunLifecycle.ts'
 import { NewRunModal, type NewRunInput } from './NewRunModal.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
@@ -386,6 +387,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
   return (
     <div className="orch-root">
       {style}
+      <style>{UI_OVERRIDES_CSS}</style>
       <header className="orch-header">
         <div className="orch-topbar">
           <div className="orch-brand">

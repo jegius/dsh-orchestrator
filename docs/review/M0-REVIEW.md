@@ -314,3 +314,11 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - **Root cause:** JEV-9B bucket = 256 tokens per rendered question; playbook option labels repeated playbook descriptions (24+44 chars x 11 options) + state + prompt = 288 tokens after skill_review/role_design/tool_pr were added. Live reproduction: `ok:false, decision failed: tooLong(tokens: 288, bucket: 256)`.
 - **Fix:** `src/host/jev-decide.ts` - playbook labels `id - title(<=20)` without descriptions, compact state (request <=140), compact retry on tooLong (ids-only options, state <=80, prompts <=90). Live JEV-9B: max 179/256, closures -> quick_answer (0.984, light); 1250-char -> fullstack (0.96); JevClient.decide ok. `test/jev-decide.test.ts` (5).
 - **Tests:** 125/125; lint 0 new; arch PASS. Historical runs keep old fallbackReason; new runs route through Jev.
+
+---
+
+## Lead addendum 18 (2026-12-20 04:05 MSK): skills block spacing + DSH-style chat session picker
+
+- **Skills:** root `.orch-skills` spacing overrides (gap 12) in `ui-overrides-styles.ts`; gaps 0/14/0/0 -> 12/12/12/12; screenshot `docs/assets/dsh-skills-spacing.png`.
+- **Chat:** native macOS select (28 px) replaced by custom popover `ChatSessionPicker` (trigger 32 px, listbox menu with counts/check/keyboard/Escape/outside-click); New chat 32 px; no native select in chat header; RU pluralization; preview E2E 0 errors, switching/new chat still work; screenshot `docs/assets/dsh-chat-session-picker.png`.
+- **Checks:** 125/125 tests, lint 687/0 new, arch PASS, verify PASS.

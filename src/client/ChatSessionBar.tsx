@@ -1,12 +1,11 @@
-/** Chat header with session switcher: new session resets the visible context; old sessions stay available. */
+/** Chat header with DSH-style session picker: new session resets the visible context; old sessions stay available. */
 import { useState, type ReactElement } from 'react'
 import type { ChatSessionSummary, OrchestratorState } from '../core/types.ts'
 import { errorMessage, type OrchestratorClient } from './api.ts'
 import { Icon } from './icons.tsx'
-import { clip } from './model.ts'
 import type { Lang, Translate } from './strings.ts'
 import { chatSessionCopy } from './chat-session-strings.ts'
-import { CHAT_SESSION_CSS } from './chat-session-styles.ts'
+import { ChatSessionPicker } from './ChatSessionPicker.tsx'
 
 export interface ChatSessionBarProps {
   state: OrchestratorState
@@ -18,23 +17,30 @@ export interface ChatSessionBarProps {
   onSessionSwitched: () => void
 }
 
-function sessionTitle(session: ChatSessionSummary, fallback: string): string {
-  return session.title.trim() === '' ? fallback : clip(session.title.trim(), 42)
-}
-
 function sessionList(state: OrchestratorState): ChatSessionSummary[] {
   if (state.chatSessions !== undefined && state.chatSessions.length > 0) return state.chatSessions
   const id = state.activeChatSessionId ?? 'chat-main'
   return [{ id, title: '', createdAt: '', updatedAt: '', turnCount: state.chat?.length ?? 0 }]
 }
 
-/** Teamlead chat header: title, active session selector and "New chat" (context reset). */
+function clipTitle(text: string, fallback: string): string {
+  const clean = text.trim()
+  if (clean === '') return fallback
+  return clean.length <= 42 ? clean : clean.slice(0, 41) + '…'
+}
+
+function resolveChatState(state: OrchestratorState, fallbackTitle: string): { sessions: ChatSessionSummary[]; activeId: string; activeTitle: string; turns: number } {
+  const sessions = sessionList(state)
+  const activeId = state.activeChatSessionId ?? sessions[sessions.length - 1]?.id ?? 'chat-main'
+  const active = sessions.find(session => session.id === activeId) ?? sessions[0]
+  return { sessions, activeId, activeTitle: clipTitle(active?.title ?? '', fallbackTitle), turns: state.chat?.length ?? 0 }
+}
+
+/** Teamlead chat header: title, session picker and "New chat" (context reset). */
 export function ChatSessionBar({ state, client, t, lang, onSnapshot, notify, onSessionSwitched }: ChatSessionBarProps): ReactElement {
   const copy = chatSessionCopy(lang)
   const [busy, setBusy] = useState<'new' | 'select' | null>(null)
-  const sessions = sessionList(state)
-  const activeId = state.activeChatSessionId ?? sessions[sessions.length - 1]?.id ?? 'chat-main'
-  const turns = state.chat ?? []
+  const { sessions, activeId, activeTitle, turns } = resolveChatState(state, copy.untitled)
   const createSession = async (): Promise<void> => {
     if (busy !== null) return
     setBusy('new')
@@ -64,7 +70,6 @@ export function ChatSessionBar({ state, client, t, lang, onSnapshot, notify, onS
   }
   return (
     <div className="orch-chat-head">
-      <style>{CHAT_SESSION_CSS}</style>
       <div className="orch-chat-head-main">
         <span className="orch-chat-head-avatar" aria-hidden="true"><Icon name="users" size={17} /></span>
         <div>
@@ -76,24 +81,16 @@ export function ChatSessionBar({ state, client, t, lang, onSnapshot, notify, onS
         </div>
       </div>
       <div className="orch-chat-head-tools">
-        {turns.length > 0 ? <span className="orch-chip"><Icon name="message" size={11} />{t('chat.turns', { n: turns.length })}</span> : null}
-        <label className="orch-chat-session">
-          <Icon name="layers" size={11} />
-          <span className="orch-chat-session-label">{copy.label}</span>
-          <select
-            className="orch-chat-session-select"
-            aria-label={copy.aria}
-            value={activeId}
-            disabled={busy !== null}
-            onChange={event => { void selectSession(event.target.value) }}
-          >
-            {sessions.map(session => (
-              <option key={session.id} value={session.id}>
-                {sessionTitle(session, copy.untitled)}{session.turnCount > 0 ? ' · ' + String(session.turnCount) : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        {turns > 0 ? <span className="orch-chip"><Icon name="message" size={11} />{t('chat.turns', { n: turns })}</span> : null}
+        <ChatSessionPicker
+          sessions={sessions}
+          activeId={activeId}
+          activeTitle={activeTitle}
+          copy={copy}
+          lang={lang}
+          disabled={busy !== null}
+          onSelect={sessionId => { void selectSession(sessionId) }}
+        />
         <button
           type="button"
           className="orch-btn orch-btn-secondary orch-btn-sm orch-chat-new"
