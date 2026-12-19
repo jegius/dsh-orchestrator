@@ -163,7 +163,7 @@
 
 Текущий код унаследовал крупные модули; правило 300 строк применяется к новому/изменяемому коду, а legacy-долг зафиксирован и может только уменьшаться:
 - `docs/architecture/file-size-baseline.json` — файлы >300 строк (28 шт. на момент введения правил; крупнейшие: styles.ts, service.ts, preview/mock-data.ts, strings.ts, model.ts).
-- `docs/architecture/lint-baseline.json` — legacy-находки строгого ESLint (см. фактическое число в файле/выводе `pnpm lint`); новые находки запрещены.
+- `docs/architecture/lint-baseline.json` — 727 legacy-находок (243 file/rule-бакета) строгого ESLint; новые находки запрещены, baseline может только уменьшаться.
 - План декомпозиции (M1): (1) styles → CSS-модули; (2) strings → i18n-модули; (3) service → доменные модули (runs/chat/artifacts/skills/scout/settings) + тонкий фасад; (4) UI-панели → подкомпоненты/хуки; (5) model/types/playbooks/review/router → доменные файлы; (6) tests/preview → фикстуры/сценарии; (7) burn-down lint по правилам (restrict-plus-operands, non-null, explicit-return, complexity).
 - Любая декомпозиция: тесты зелёные до/после, поведение не меняется, public API сохраняется (реэкспорт), baseline обновляется `pnpm arch:baseline`/`pnpm lint:baseline` только в сторону уменьшения.
 
@@ -190,6 +190,7 @@
 | A8 | Строгий TS/ESLint + ratchet-baseline для legacy | нельзя остановить разработку, но новые нарушения запрещены; долг видим и уменьшается |
 | A9 | Редактор по умолчанию (VS Code/IDEA) в настройках; open через macOS `open -a` | безопасный dryRun; path confinement; без запуска приложений в тестах |
 | A10 | ROOT `tsconfig.json` — solution для IDE; build/client — отдельные конфиги | IDE видит все файлы с DOM/JSX/strictest; host остаётся без DOM; 0 ошибок TS |
+| A11 | Строгий toolchain: ESLint 9 + typescript-eslint 8 + unicorn 60 + react/hooks/a11y + ratchet-baseline; bench; rules-тесты | только devDependencies (runtime-зависимости не менялись); новые правила сразу enforced, legacy-долг видим и уменьшается; альтернатива «сразу всё переписать» отклонена из-за риска регрессий |
 
 Новое архитектурное решение → добавить строку в таблицу + обновить `docs/DESIGN.md` при необходимости. Изменение границ слоёв → обновить `scripts/check-architecture.mjs` и `eslint.config.mjs` в том же PR.
 
