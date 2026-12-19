@@ -22,6 +22,17 @@ function clip(text: string, max: number): string {
   return text.slice(0, max - 1) + '…'
 }
 
+/** Delegation depth of the calling agent (0/undefined for the root session; >0 for subagents). */
+function delegationDepthOf(agent: unknown): number {
+  if (agent === null || typeof agent !== 'object') return 0
+  const session = (agent as { session?: unknown }).session
+  if (session === null || typeof session !== 'object') return 0
+  const header = (session as { header?: unknown }).header
+  if (header === null || typeof header !== 'object') return 0
+  const depth = (header as { delegationDepth?: unknown }).delegationDepth
+  return typeof depth === 'number' && Number.isSafeInteger(depth) && depth > 0 ? depth : 0
+}
+
 function reviewCount(run: Run): number {
   return run.tasks.reduce((total, task) => total + task.reviews.length, 0) + (run.finalReviewRecord ? 1 : 0)
 }
@@ -103,6 +114,10 @@ export function registerOrchestratorTools(ctx: Context, service: OrchestratorSer
       }],
     },
     async execute(args, exec) {
+      const depth = delegationDepthOf(exec.agent)
+      if (depth > 0) {
+        throw new Error('Nested orchestrator_run calls from subagents are not allowed (delegation depth ' + String(depth) + '). Only the root session agent may start a run.')
+      }
       const mode = args.mode ?? 'live'
       if (mode === 'live' && !exec.agent) {
         throw new Error('orchestrator_run live mode requires a calling agent; use mode "demo" without one.')

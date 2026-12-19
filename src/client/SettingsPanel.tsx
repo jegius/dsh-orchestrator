@@ -169,7 +169,7 @@ function buildPatch(draft: SettingsDraft, t: Translate): { patch: SettingsPatch 
         maxRevisionsPerTask: maxRevisionsPerTask ?? 2,
         maxRevisionsPerRun: maxRevisionsPerRun ?? 12,
         maxTasksPerRun: maxTasksPerRun ?? 40,
-        reviewerTimeoutMs: reviewerTimeoutMs ?? 180_000,
+        reviewerTimeoutMs: reviewerTimeoutMs ?? 360_000,
         taskTimeoutMs: taskTimeoutMs ?? 900_000,
       },
       planning: { mode: draft.planning.mode },

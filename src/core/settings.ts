@@ -12,7 +12,7 @@ export const DEFAULT_SETTINGS: OrchestratorSettings = {
     maxRevisionsPerTask: 2,
     maxRevisionsPerRun: 12,
     maxTasksPerRun: 40,
-    reviewerTimeoutMs: 180_000,
+    reviewerTimeoutMs: 360_000,
     taskTimeoutMs: 900_000,
   },
   jev: {

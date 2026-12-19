@@ -280,3 +280,12 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - **Root cause:** `createRun({parent})` never called `dshAdapter.registerParent`; `getParent` fell back to a preset-free anchor; children inherited `preset None` (confirmed in child sessions `811c4032…`/`fa88d4a7…`, parent anchor `48e24e0f…`).
 - **Fix:** register the live caller parent before drive; compose the deployment default preset onto the anchor (`agentPresets.resolve` + `meta.agentPreset` + setup `mount`) for UI/HTTP/chat live runs. TDD `test/live-parent.test.ts` (2); 103/103 tests; lint/arch/verify PASS.
 - **Next:** HMR + re-run live bugfix; verify experts now have tools, then use orchestrator to implement the nested-run guard (P0 backlog).
+
+---
+
+## Lead addendum 14 (2026-12-20 00:58 MSK): live bugfix works with tools; reviewer timeout fixed; nested-run guard completed from orchestrator RED test
+
+- **run-3a00488b:** delegated tester (preset ptc via root parent) used run_code/read (21–37 calls per session), wrote `test/nested-orchestrator-run-repro.test.ts` (RED, 4 cases) and `tests/REPRO-nested-orchestrator-run.md`; usage 124 722 in / 51 718 out / 3 637 365 total, 74 requests, 78 steps, 79 tool calls; artifact in 3.5 min. Tool-inheritance fix confirmed live.
+- **Blocker:** reviewer timed out twice at 180 s (Alfagen ~110 s fail + deepseek fallback needs more); run needs_human with 0 review rounds. Fixed default `reviewerTimeoutMs` 180 000 → 360 000.
+- **Guard:** implemented technical delegation-depth guard in `tools.ts`; orchestrator's RED test now GREEN 4/4; total 107/107 tests; lint/arch/verify PASS. Loop-step observation: 78/80 steps used → next tuning raise maxSteps to 120.
+- **Next:** third live bugfix run with 360 s reviewer budget; verify review → root-cause → fix → regression → final gate, then integrate fixes.
