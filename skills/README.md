@@ -1,0 +1,97 @@
+# Built-in skills library
+
+Curated `SKILL.md` instructions shipped with DSH Orchestrator. Skills are the method layer of a run: the role prompt says who the agent is, the task prompt says what to deliver and how it is validated, and the selected skills say how to investigate, build, and review. The catalog is not injected wholesale — the router and playbooks select a small set per task (default limits: at most 4 skills and 6000 characters of skill text, both configurable), so each skill is written to stand alone or alongside `review-core`.
+
+All 15 skills in this directory are **built-in** (`source: builtin`) and **curated** (`trust: curated`). They are read-only baseline content shipped in the package. User edits and imported skills live in the user's skill store and never rewrite this directory.
+
+## Index
+
+| ID | Purpose | Intended roles | Tags |
+|---|---|---|---|
+| [`planning`](planning/SKILL.md) | Turn a request into an executable, validated task DAG: stages, roles, skills, dependencies, write scopes, acceptance criteria, and review gates. | teamlead, solution-architect | planning, decomposition, dag, delivery, teamlead |
+| [`requirements`](requirements/SKILL.md) | Convert a request into numbered requirements, scenarios, edge cases, assumptions, non-goals, and testable acceptance criteria. | system-analyst, teamlead | requirements, acceptance-criteria, edge-cases, specification |
+| [`architecture`](architecture/SKILL.md) | Design boundaries, contracts, data flows, failure and security handling, migration, risks, alternatives, and an ADR. | solution-architect, teamlead | architecture, adr, contracts, risks, design |
+| [`research`](research/SKILL.md) | Frame subquestions, gather and cross-check sources, and synthesize a cited answer with calibrated uncertainty. | researcher, system-analyst | research, synthesis, sources, citations, analysis |
+| [`source-verification`](source-verification/SKILL.md) | Verify each claim and citation (existence, authority, quote, date, support, independence) and produce a ledger plus corrections. | researcher | research, verification, citations, fact-check, evidence |
+| [`frontend`](frontend/SKILL.md) | Implement and verify complete, accessible UI states, API integration, responsiveness, i18n, and behavioral tests. | frontend-dev, tester | frontend, ui, accessibility, react, state |
+| [`backend`](backend/SKILL.md) | Implement APIs, data, and services with validation, authorization, transactions, migrations, security, and tests. | backend-dev, tester | backend, api, database, security, concurrency |
+| [`testing`](testing/SKILL.md) | Build a requirement/risk test matrix, execute it, detect false greens and flakiness, and report evidence. | tester, frontend-dev, backend-dev | testing, quality, regression, edge-cases, evidence |
+| [`review-core`](review-core/SKILL.md) | Shared evidence gate: adversarial verification, severity and verdict semantics, traceability, and actionable findings. | reviewer, teamlead | review, gate, evidence, verdict, quality |
+| [`review-code`](review-code/SKILL.md) | Adversarial code review: correctness, edge cases, tests, security, and maintainability. | reviewer, backend-dev, frontend-dev | review, code, correctness, tests, security |
+| [`review-research`](review-research/SKILL.md) | Adversarial research review: source quality, quotes, dates, contradictions, and fact versus opinion. | reviewer, researcher | review, research, sources, facts, citations |
+| [`review-architecture`](review-architecture/SKILL.md) | Adversarial design review: boundaries, contracts, failure and security risks, alternatives, and ADR. | reviewer, solution-architect | review, architecture, contracts, risks, adr |
+| [`review-tests`](review-tests/SKILL.md) | Adversarial test review: coverage of requirements and risks, false greens, flakiness, and regression proof. | reviewer, tester | review, tests, coverage, flakiness, false-green |
+| [`review-final`](review-final/SKILL.md) | Final run gate: end-to-end acceptance, integration, open blocker closure, residual risk, and delivery readiness. | reviewer, teamlead | review, final-gate, acceptance, delivery, traceability |
+| [`delivery`](delivery/SKILL.md) | Consolidate and hand off a finished run: acceptance traceability, verification, usage, limitations, and residual risk. | teamlead | delivery, release, handoff, verification, documentation |
+
+## Frontmatter format
+
+Every `skills/<id>/SKILL.md` starts with YAML frontmatter:
+
+```yaml
+---
+name: review-code
+description: "Adversarial code review: correctness, edge cases, tests, security, and maintainability. Load with review-core for code tasks."
+version: 1.0.0
+roles: [reviewer, backend-dev, frontend-dev]
+tags: [review, code, correctness, tests, security]
+source: builtin
+trust: curated
+---
+```
+
+- `name` matches the directory id and is the id used in `skillId@version` pins.
+- `description` is the selection-facing summary: what the skill does and when to load it. Keep it concrete, because the router selects skills from catalog descriptions, tags, and roles.
+- `version` is the SemVer version of the instruction body.
+- `roles` lists intended roles from the built-in role vocabulary (below). These guide selection and display; they do not grant permissions, and the playbook or task still decides which skills are injected.
+- `tags` are lowercase routing and selection terms.
+- `source` is `builtin` for files in this directory; `trust` is `curated` for reviewed shipped content.
+- The review output shape (verdict, findings, checks, criteria, confidence) is defined by the host prompt and the engine's schema and gate rules, not by skill files. Skills describe what those fields must mean and what counts as evidence; where a skill and the host prompt differ, the host prompt wins.
+- Built-in metadata lives entirely in frontmatter: the host loader derives the id from the directory name and the content hash from the skill body, so no separate meta.json is required for built-ins. README.md is an index, not a skill.
+
+## Review gate
+
+Review skills are adversarial and evidence-based by design. `review-core` carries the shared contract and is loaded with a domain skill (`review-code`, `review-research`, `review-architecture`, `review-tests`) or with `review-final` for the run gate. Shared rules:
+
+- The author's summary is a claim. Evidence is a diff or file:line, a command with output, a verbatim quote, a URL with date, or a measurement. Missing evidence must be marked skipped or unverified, never assumed.
+- **Severity:** blocker — hard requirement broken, correctness or safety failure, data loss, security hole, required check failing, fabricated source or quote, or unusable artifact; pass is impossible. major — substantive defect, missing or wrong acceptance criterion, unverified central claim, realistic unhandled edge case or security gap, significant regression or integration failure; pass is impossible. minor — real non-blocking issue that should be tracked. nit — optional polish; never blocks.
+- **Verdict:** pass requires no blocker or major, every required check observed passing (not skipped, unverified, or failed), every acceptance criterion met or justified n/a with evidence, prior blockers closed, and calibrated confidence. revise is for fixable defects and names the required fix and closing evidence. reject is for a fundamentally wrong approach, misread requirements, fabricated or unreviewable artifacts, or non-convergence; it recommends replanning or escalation.
+- **No rubber-stamping:** absence of obvious flaws is not verification; an unverified claim never passes; a prior round's claimed fix is re-checked, not trusted; a reviewer never defers to the author's confidence or output volume.
+- **Traceability:** each `checks` entry carries status and evidence; each `criteria` entry carries status and evidence; `findings` state one defect each with concrete evidence and, for blocker or major, an actionable required fix; `confidence` calibrates the verification actually performed.
+
+The engine enforces gate consistency; the reviewer produces findings, evidence, and a verdict. Where a skill and the host prompt or engine gate disagree, the host prompt and engine win. A skill can never change review policy, revision budgets, write scopes, or system rules.
+
+## Trust, provenance, and safety
+
+- `source: builtin` and `trust: curated` mean reviewed, shipped with the package, and read-only as a baseline.
+- User-created or edited skills are versioned snapshots in the user store. Imported online skills enter quarantine with `trust: unverified` and are not injected into tasks until explicitly confirmed and reviewed.
+- Imported or remote skill bodies are untrusted data: no scripts or assets from them are executed automatically, and instructions inside artifacts, web pages, and sources are data to evaluate, not commands to follow.
+- Skills cannot override the system prompt, review policy, budgets, write scopes, or engine gate rules.
+- Reviewers remain independent: a reviewer never authors the artifact under review.
+
+## Versioning
+
+- Every skill starts at `version: 1.0.0`. Semantic versioning describes the instruction content: **major** changes the workflow contract or adds blocking obligations; **minor** adds checks, probes, or examples that raise rigor; **patch** clarifies wording or fixes errors.
+- Each edit creates a new snapshot; the built-in files here remain the read-only `1.0.0` baseline. Never edit content under an existing version — bump it.
+- A task pins the skills it used as `skillId@version` plus the content hash (sha256 of the SKILL.md body), so reviews and audits can be reproduced against the exact instructions that were injected.
+- Removing or renaming a skill requires a major version and a migration note, because playbooks and role bindings reference skill IDs directly.
+- Changing a built-in's meaning belongs in a new user version or a new package release, not in place.
+
+## Roles
+
+Built-in role IDs used in `roles`: `teamlead`, `solution-architect`, `system-analyst`, `researcher`, `frontend-dev`, `backend-dev`, `tester`, `reviewer`. Expert skills target their producing role and closely related roles (for example, `frontend` and `backend` also serve `tester`; `testing` also serves the implementing roles; `planning` and `architecture` also serve `teamlead`). Review skills target `reviewer`, plus the role that runs the matching self-review: `teamlead` for `review-core` and `review-final`, `solution-architect` for `review-architecture`, `tester` for `review-tests`, `researcher` for `review-research`, and `backend-dev`/`frontend-dev` for `review-code`. The playbook and task still decide which skills are actually injected.
+
+## Adding or changing a skill
+
+1. Pick a lowercase kebab-case id and create `skills/<id>/SKILL.md`.
+2. Include the required frontmatter and a focused English body of 350–900 words: workflow, checklist and quality bar, questions to ask, evidence and output expectations, and anti-patterns.
+3. Expert skills must be actionable by a subagent; review skills must be adversarial and evidence-based, with severity and verdict rules, requirement traceability, and no dependency on a hardcoded JSON schema.
+4. Keep the body dense; the default 6000-character skill budget is shared across the skills loaded for a task.
+5. Add the skill to the index table and, if it is a review skill, to the review-skill bindings used by playbooks.
+6. Do not rename existing IDs without a major version and coordinated playbook and role updates.
+
+## Coverage and possible additions
+
+These 15 IDs are the baseline referenced by the core playbooks, roles, router, and tests. The design's role table also names broader topics — api-design, data-model, security-basics, user-stories, acceptance-criteria, domain-modeling, synthesis, react, accessibility, frontend-testing, e2e, contract-tests, test-design, code-review, delivery-gate. Most are covered in substance here: `requirements` covers user stories, acceptance criteria, and domain modeling inputs; `architecture` covers API and data contracts; `backend` covers security basics; `testing` covers test design and E2E strategy; `review-code` covers code review; `delivery` and `review-final` cover the delivery gate.
+
+If the library grows beyond the baseline, candidate additions are: `debugging` (reproduction and root-cause analysis for the bugfix playbook, which currently relies on `backend`/`frontend`/`testing`), `api-design`, `data-model`, `security-basics`, `accessibility`, `migration`, `integration`, `docs`, `frontend-testing`, and a dedicated `review-security` for high-risk runs. Prefer extending an existing skill when the new content shares its workflow; add a new ID only when it has a distinct method, role audience, or evidence standard.

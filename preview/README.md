@@ -1,0 +1,64 @@
+# Standalone canvas preview
+
+The preview runs the exact same `src/client/App.tsx` used inside the DSH Web GUI,
+with a mock `OrchestratorClient` (no host, no network, no DSH).
+
+## Run
+
+```bash
+node scripts/build-preview.mjs   # esbuild -> preview/dist/app.js + index.html (React bundled)
+node scripts/serve-preview.mjs   # http://127.0.0.1:4173
+```
+
+Query parameters:
+
+| Param | Effect |
+|---|---|
+| `?lang=ru` / `?lang=en` | Force the UI language (otherwise `navigator.language`; RU default for ru, EN otherwise). |
+| `?theme=dark` / `?theme=light` | Initial theme; the header has a theme toggle (persisted in localStorage). |
+| `?empty=1` | Start with no runs to inspect the empty state and the "Start demo run" CTA. |
+
+## Mock behaviour
+
+- The default fixture is a fullstack CSV-export run mid-flight with tasks in
+  every board column, multi-round reviews, findings with evidence and required
+  fixes, checks, criteria traces, artifacts, event history, roles, skills
+  (including quarantined imports), playbooks, settings, and Jev status.
+- A second, completed bugfix run is Jev-routed and shows the final gate.
+- Mutations are real against the in-memory state: role/skill/settings edits,
+  skill import into quarantine, retry, manual accept with a reason, cancel run.
+- New demo runs advance one step per poll (1s while active), including one
+  revise → rework → pass loop, so the board visibly moves.
+- Jev test simulates a probe: local URLs (`127.0.0.1` / `localhost`) are
+  reported reachable, other URLs fall back; no real network request is made.
+- The header carries a "Preview · mock data" badge. Nothing here claims to be a
+  live DSH run.
+
+## Screenshots
+
+`preview/screenshot.mjs` captures the board, task detail, team, skills,
+settings, empty state, mobile board, and RU/dark variants into
+`docs/assets/canvas-preview*.png` using Playwright when it is available locally.
+It also asserts that the inspector does not auto-open, that card click opens it
+and Escape closes it, and that the required tabs and states render:
+
+```bash
+node scripts/serve-preview.mjs &
+node preview/screenshot.mjs
+```
+
+| File | View |
+|---|---|
+| `docs/assets/canvas-preview.png` | EN board, light, full preview width |
+| `docs/assets/canvas-preview-detail.png` | Blocked task inspector (findings, actions) |
+| `docs/assets/canvas-preview-team.png` | Team tab |
+| `docs/assets/canvas-preview-skills.png` | Skills tab with a quarantined import |
+| `docs/assets/canvas-preview-settings.png` | Settings after a Jev connection test |
+| `docs/assets/canvas-preview-ru.png` | RU board |
+| `docs/assets/canvas-preview-dark.png` | Dark theme board |
+| `docs/assets/canvas-preview-empty.png` | Empty state with demo CTA |
+| `docs/assets/canvas-preview-mobile.png` | Mobile board (horizontal scroll) |
+
+Screenshots copied from other verification runs (`canvas-board-*.png`,
+`canvas-detail.png`, `team.png`, `skills.png`, `settings.png`,
+`dsh-real-canvas.png`) are kept alongside these.

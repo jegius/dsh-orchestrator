@@ -1,0 +1,15 @@
+node_modules/
+lib/
+coverage/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+preview/dist/
+.orchestrator/
+*.tsbuildinfo
+spikes/hello-plugin/node_modules/
+spikes/hello-plugin/lib/
+
+.idea/

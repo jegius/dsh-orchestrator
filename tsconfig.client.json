@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": [],
+    "noEmit": true,
+    "declaration": false,
+    "declarationDir": null,
+    "rootDir": "src"
+  },
+  "include": ["src/client"],
+  "exclude": ["node_modules", "lib", "spikes", "test", "preview"]
+}

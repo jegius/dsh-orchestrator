@@ -1,0 +1,154 @@
+# M0 Independent Review — DSH Orchestrator
+
+**Auditor:** reviewer (independent, read-only over product code)
+**Final snapshot audited:** 2026-12-19 20:50 MSK — src at 20:43–20:48 (`src/core/review.ts` 20:47, `src/core/run.ts` 20:43, `src/core/router.ts` 20:48, `src/host/service.ts` 20:48, `src/host/store.ts` 20:48, `test/core.test.ts` 20:48), docs at 20:49–20:50 (`docs/DESIGN.md` 20:50, `docs/verification.md` 20:49, `README.md` 20:50); 32 tests; scratch DSH host on 127.0.0.1:38991 (new build, PID 32735, started 20:48:49).
+**Earlier snapshot:** an interim audit at 20:48 found five major defects (M1–M5); the lead fixed them (and the relevant minors) in 20:47–20:49. This report reflects the final snapshot; §3.5 records the fixes and what I re-verified. I wrote only this file.
+**Scope:** `src/core/*`, `src/host/*`, `src/client/*`, `test/*`, `scripts/verify.mjs`, `package.json`, `README.md`, `docs/DESIGN.md`, `docs/verification.md`, `docs/research/*` (contracts), scratch DSH state at `/tmp/dsh-orch-home`.
+
+---
+
+## 0. Verdict
+
+**ship-ready-for-scaffold** (M0). **No blocker and no major defects remain** on the audited snapshot. The review gate, budget escalation, final gate, manual-override semantics, quarantine, reviewer independence, route auth, secret handling and client polling/error handling all hold; `pnpm build`, `pnpm typecheck`, `pnpm test` (32/32) and `node scripts/verify.mjs` (10/10) pass; the real-DSH demo path and live HTTP regressions are corroborated by persisted state and the screenshot.
+
+The audit found five genuinely serious defects in the 20:48 snapshot (zero-evidence pass, quarantine bypass, manual override counted as reviewer pass, cancel no-op on `needs_human`, reviewer self-review); all five are now fixed and re-verified. What remains is a short list of **minor/latent** items and **accepted, documented M0 limitations** (§3.3–§3.4), none of which blocks the M0 scaffold/demo sign-off. The main scoping caveats remain as documented: live DSH subagent execution and real Jev are not verified (M1), and `OrchestratorService` itself has no unit tests (covered by core tests + live HTTP + scratch E2E).
+
+---
+
+## 1. What I ran and verified on the final snapshot
+
+| Check | Command / source | Result |
+|---|---|---|
+| Build | `pnpm build` (20:50) | PASS |
+| Typecheck | `pnpm typecheck` | PASS |
+| Tests | `pnpm test` | **32/32 PASS** (core 25, host 7) |
+| Artifact verification | `node scripts/verify.mjs` | **10/10 PASS** |
+| Scratch host auth | `GET /api/orchestrator/state` without cookie | **401 unauthorized** |
+| Cross-site fence | `POST /api/orchestrator/actions` with `Origin: https://evil.example` | **403** |
+| Secret scan | grep of `/tmp/dsh-orch-home/orchestrator` for api key/bearer/secret/password/token/sk-* | **no matches** |
+| Live HTTP regression evidence (new build) | `run-13864e07` persisted state | 4 tasks done, reviews `revise/demo → pass/manual` on `impl-frontend`, final review `pass`, final gate decision **`escalate`** ("tasks without an independent reviewer pass (manual acceptance is not a reviewer pass): impl-frontend"), run `cancelled` ("Owner closed the escalated run") — matches the lead's live-HTTP description |
+| Earlier completed runs | `run-6f52f514` (fullstack), `run-b888fb53` (coding) | `completed`, final gate `pass`; `run-77917f06` (20:46, pre-fix build) shows a manual-only task completing — superseded by the 20:48 build / `run-13864e07` |
+| Visual evidence | `docs/assets/dsh-real-canvas.png` | Real DSH Web GUI, Orchestrator panel, run `run-b888fb53`, 4/4 done, 6 rounds, 2 revisions, final gate pass — consistent with run.json |
+
+**Reproductions:** gate/manual/import/independence behaviors were re-run on the final source with throwaway scripts in `/tmp` (`node --import tsx`), outputs in §7. I did not independently re-run plugin install/--dump-config, the with-cookie Playwright run, or the manual/cancel HTTP calls against the live host; I inspected persisted run state + screenshot and the lead's live-HTTP evidence instead. The scratch host is an external process; I only probed it read-only (401/403).
+
+---
+
+## 2. Severe failure modes — checklist (final snapshot)
+
+| Requirement / failure mode | Result | Evidence |
+|---|---|---|
+| Reviewer invalid output must never auto-pass | **PASS** | Invalid output retried once then task blocked/needs_human (`service.ts:804-840`, final `946-980`); exceptions now also retry once (`catch → continue` in task loop; final loop retries); `buildReview` validates verdict/shape (`service.ts:877-913`); `evaluateGate` unknown verdict → escalate (`review.ts:436-445`); test `core.test.ts:686-694`. |
+| Budget exhaustion must escalate | **PASS** | `review.ts:376, 396-414`; `run.ts:257-272`; tests `core.test.ts:510-531`; manual override uses `maxRevisions:0`. |
+| Pass with blocking findings must not pass | **PASS** | `review.ts:322-325, 432-434`; test `core.test.ts:407-411`. |
+| Missing criteria must not pass | **PASS** | Every `passed` check and every `met`/`n/a` criterion now requires non-empty evidence (`review.ts:333-353`); required verification commands must match `required: true` checks (`review.ts:381-389`); task coverage (`review.ts:350-355`), final-gate per-task coverage (`review.ts:480-490`); tests `core.test.ts:422-425, 624-632, 636-683`; zero-evidence repro now returns **revise**. |
+| Final gate cannot pass with unfinished/unreviewed tasks | **PASS** | Unfinished + no independent pass blocked (`review.ts:466-471`, `hasIndependentPass` excludes `source:'manual'`); final review criteria trace every task criterion (`review.ts:480-490`); no-final-gate branch refuses manual-only runs (`service.ts:1008-1020`); live `run-13864e07`: final verdict `pass` + manual-only task → **escalate**; tests `core.test.ts:696-709`. |
+| Jev low confidence / abstain falls back | **PASS** | `router.ts:401-408`; `service.ts:590-629`; tests `core.test.ts:325-383`; choice confidence uses top probability (`jev-client.ts:158-167`), `noul` confidence `max(p,1-p)`. |
+| AutoJev 9527 is not Jev | **PASS** | `jev-client.ts:55-58, 73-80, 321-355`; test `host.test.ts:168-218`; DESIGN §8.1/§8.2 corrected. |
+| Role/skill overrides cannot remove mandatory reviewer | **PASS** | Gate forced (`run.ts:115-116`), Jev/heuristic keep reviewer, overrides additive; `updateRole` rejects disabling reviewer / `canReview:false` / empty `reviewSkillIds` (`service.ts:1327-1331`); `reviewerRoleFor` never returns the author and has no unsafe fallback (`service.ts:450-457`); `expertRoleId:'reviewer'` ignored/rejected (`router.ts:279-283, 486-488`; `playbooks.ts:134-140`); test `core.test.ts:725-735`; repro now author=`system-analyst`, reviewer=`reviewer`. |
+| Imported skills are quarantined | **PASS** | Store always sets `quarantine=true` and ignores `activate` (`store.ts:311-323`); service passes it but store ignores (`service.ts:1389-1396`); UI sends `activate:false`; quarantined excluded from prompts/routing (`skills.ts:7-8`, `service.ts:432-443`, `router.ts:355,373,435`); repro: default + `activate:true` both `quarantined`, not in catalog. |
+| Routes owner-auth via DSH | **PASS** | Registered only under `ctx.inject(['connection'])` via `connection.fetch.register` (`routes.ts:184-192`); verified unauth 401 + cross-site 403; DSH contract §5.2. |
+| No secrets leak | **PASS with accepted caveat** | Scan clean; `apiKeyEnv` name only in settings; Bearer only to explicit origin (`jev-client.ts:242-256`); `apiKeyEnv` restricted to JEV*/JEVSTYLE*/TYPESAFE*/AUTOJEV*/KEV* on settings patch (`service.ts:204-206`); Jev error body truncated (`jev-client.ts:121-128`). Residual: allowlist is not applied to bootstrap `cordis.patch.yml` config or role `openai.apiKeyEnv` (unused in live adapter); accepted/documented. |
+| Client polls and handles errors | **PASS** | Adaptive 1 s/4 s polling, in-flight + abort + sequence guards, last-good snapshot, offline banner/retry (`App.tsx:122-162`); shape-validated responses/errors (`api.ts:177-285`); API matches exact routes; action predicates now match host (`model.ts:147-154`: manual accept blocked/changes_requested, cancel planning/running/needs_human); `canCancelRun` on `needs_human` is now real (M4). |
+| Docs internally consistent | **PASS with trivial residuals** | DESIGN/README/verification were updated at 20:49–20:50; §9.5 routes, §10.1 store layout/events, §14 tree, §8.5 fallbackReason, final-gate exception, manual semantics, test counts (32), audit fixes and accepted limitations are now accurate. Two tiny residuals in §3.3 R3. |
+
+---
+
+## 3. Findings (final snapshot)
+
+### 3.1 Blockers
+
+**None.**
+
+### 3.2 Major
+
+**None remaining.** The five majors from the 20:48 snapshot (M1 zero-evidence pass; M2 `activate` quarantine bypass; M3 manual counted as reviewer pass; M4 cancel no-op on `needs_human`; M5 reviewer self-review/role guardrails) are fixed and re-verified — see §3.5.
+
+### 3.3 Residual minor / latent findings (non-blocking)
+
+- **R1 (latent, core API): `evaluateFinalGate` still treats an unknown verdict as pass.** `src/core/review.ts:497-523` branches on `reject`/`revise`, then returns pass if no reasons; task gate was fixed (`review.ts:436-445`, test `core.test.ts:686-694`) but the final gate was not. Reproduced directly: a final review with `verdict:'approved'`, all tasks done with independent pass, and traced criteria → `evaluateFinalGate` **pass**. Not reachable through the host today (final review goes through `buildReviewFromPayload`, which rejects invalid verdicts; `service.ts:877-913`), so latent/defense-in-depth. **Fix:** add an explicit `if (review.verdict !== 'pass') return escalate` before the pass return in `evaluateFinalGate` + test.
+- **R2 (minor, retry budget semantics): `retry_task`/`replan`/`unblock` do not reset the per-task revision budget.** `service.ts:1212-1245` puts blocked tasks back to `ready` but keeps `attempts` and `run.counters.revisions`; a budget-exhausted task (attempts 3) retried by the owner gets one expert attempt, and any reviewer `revise` immediately re-escalates (canRevise false). Also `retry_task` does not clear `finishedAt` on the task (unlike core `retryTask`). One more attempt is still possible and a clean pass succeeds; document the semantics or reset the task budget on explicit owner retry.
+- **R3 (trivial docs residuals):** DESIGN §12 line 891 still says overlapping write scopes "получают предупреждение/эскалацию", while Appendix C (line 1163) and README say write scopes are advisory and overlaps are not blocked (not implemented; M1). DESIGN §13.1 line 911 shows `types` for `./client` and §13.4 line 958 says `engines.dsh: ">=0.2.2-rc.3 <0.3.0"`, while actual `package.json:13-15,33` has no client types entry and `<0.3.0-0`. README:218 still says "(если отчёт уже создан)" although this report now exists. Cosmetic.
+- **R4 (minor, accepted test gaps):** no unit tests instantiate `OrchestratorService`; the new import-`activate` quarantine, reviewer-role protection (400s), retry-on-exception and manual-accept live HTTP paths are covered by code inspection + live HTTP/scratch state rather than automated tests (explicitly noted in DESIGN C.3/README). Task-gate unknown verdict is tested; final-gate unknown verdict is not (R1). Route auth remains manual curl + DSH contract; client polling/action predicates have no automated tests. The suite is otherwise strong (32 tests: core 25, host 7).
+- **R5 (product/UX note, accepted by design):** manual acceptance has no path to run delivery. A `manual_accept` sets the task done, then the final gate (or the no-final-gate branch) refuses completion without an independent pass → run returns to `needs_human`; the owner can only cancel or rerun (reproduced in live `run-13864e07`, where the owner cancelled). This is now explicitly documented (README:130/198–205; DESIGN §4.3/§4.6/Appendix C) and is consistent with the requirement that the final gate not pass unreviewed work. If the product later wants "accept and deliver", add an explicit human delivery override (recorded as a separate human mode, not as a reviewer pass) — not required for M0.
+- **R6 (low residual notes / accepted limitations):**
+  - Jev choice confidence is `max(probabilities)` (`jev-client.ts:158-167`), not the probability of the chosen option; a malformed gateway returning `choice` ≠ argmax could be over-confident. Low risk (guardrails still apply); optionally use `probabilities[choice]` when present.
+  - URL import still follows redirects and does not block private/loopback targets; body is fully buffered before the 250k cap (content-length precheck, NUL/HTML/octet-stream checks added). Owner-only route; accepted/documented in README/Appendix C.
+  - Write-scope overlap detection is not implemented (advisory in M0, built-in plans avoid overlap); documented.
+  - Manual override bypasses code/source/prior-blocker checks inside `evaluateGate` (`GateOptions.manual`); remaining criteria evidence is supplied by the human reason. Intentional explicit override; final gate still refuses manual-only delivery.
+
+### 3.4 Fixed during the audit (re-verified on final snapshot)
+
+| ID | Defect (20:48 snapshot) | Fix + verification |
+|---|---|---|
+| M1 | Pass with zero evidence (n/a criteria, non-required checks, optional checks satisfying required commands) | `review.ts:333-353, 381-389, 436-445`; tests `core.test.ts:636-694`; repros now return **revise** for all zero-evidence variants and **escalate** for unknown verdict. |
+| M2 | `activate:true` bypassed quarantine | `store.ts:311-323` always quarantines and ignores `activate`; `protocol.ts:137` marks it legacy; repro: `activate:true` → quarantined, not in catalog; live HTTP confirmed by lead. |
+| M3 | Manual override counted as a reviewer pass / manual-only run could complete | `review.ts:460-471` (`hasIndependentPass` excludes manual; final gate reason), `service.ts:1008-1020` (no-final-gate branch refuses manual-only), `service.ts:1254-1266` (run must not be settled); tests `core.test.ts:696-709`; live `run-13864e07` shows manual + final pass → escalate → cancelled; docs updated. |
+| M4 | Cancel on `needs_human` was a no-op; UI showed success | `service.ts:1175-1176` now only skips completed/failed/cancelled; core cancel test + board archive test `core.test.ts:711-723`; `model.ts:147-154` predicates aligned; live HTTP cancel confirmed by lead. |
+| M5 | Reviewer could be disabled/self-review; `expertRoleId:'reviewer'` made reviewer the author | `service.ts:1327-1331` rejects disabling/canReview:false/empty review skills for `reviewer`; `service.ts:450-457` excludes author with no unsafe fallback; `router.ts:279-283, 486-488` ignores reviewer as expert; test `core.test.ts:725-735`; repro now author `system-analyst` / reviewer `reviewer`. |
+| m1 | Reviewer timeout/exception was not retried | Task loop catch now emits + `continue` (retry once), final loop retries on exception too; eventually blocks/needs_human. |
+| m4 | Unknown task verdict fell through to pass | `review.ts:436-445`; test `core.test.ts:686-694`. |
+| m5 | Artifact `files` came from write scopes | `service.ts:1023-1031` now uses `task.artifact.files`; demo uses a note for planned scopes. |
+| m6 | Jev choice confidence used wire confidence before top probability | `jev-client.ts:158-167` prefers top probability. (Chosen-option nuance in R6.) |
+| m7 | Client action predicates mismatched server | `model.ts:147-154` manual accept only blocked/changes_requested; cancel planning/running/needs_human. |
+| m9 | Core board mapped `cancelled` into Blocked | `board.ts:13-19` excludes cancelled; test `core.test.ts:711-723`. |
+| m11 | Test counts/doc coverage stale | 32/32 in README:54, verification.md:24, DESIGN:999/1167; new tests list updated; `task.artifacts` typo removed. |
+| docs | §9.5 routes, §10.1 store/audit, §14 tree, §8.5 fallbackReason, final-gate exception, manual semantics, audit-fix section | Updated at 20:49–20:50; only residuals R3 remain. |
+
+### 3.5 Audit history
+
+The first report draft (written 20:48) flagged M1–M5 and several minors against the 20:46 snapshot. The lead's 20:47–20:49 fixes landed while I was finishing; I re-ran the reproductions, rebuilt/re-tested, inspected the new live-HTTP run `run-13864e07` and updated this report. No M1–M5 defect is reported as open; only R1–R6 remain (minor/latent/accepted).
+
+---
+
+## 4. Tests — coverage and gaps (final)
+
+**Covered (32):** settings/roles; all 7 playbooks' DAG/closures; heuristic routing RU/EN + guardrails/overrides; skill quarantine/caps/rendering; Jev questionnaire + mapping/fallback/llm-router; review payload parsing/validation; gate matrix (blocking findings, failed/skipped/unverified checks, missing criteria, zero-evidence pass, required-command matching, unknown verdict, code evidence, per-task/run budgets, reject, prior blockers); final gate (unfinished, independent-pass requirement, missing code check, criteria trace, manual-only); manual acceptance; cancel/archive; reviewer-author independence; demo lifecycles (fullstack/research); budget exhaustion; recovery; board; prompts; store round-trip/quarantine/corruption; Jev client auto/openai/9527/errors; DemoAdapter; exact routes/dispatch.
+
+**Gaps / notes:** R4 (no `OrchestratorService` unit tests; import-`activate`, reviewer-role 400s and retry-on-exception not automated; auth manual; client polling/predicates untested); R1 (final-gate unknown verdict). These are documented as M0 limitations or are low-risk latent items; they do not block M0.
+
+---
+
+## 5. Prioritized remaining actions
+
+**P3 (optional / next iteration) — nothing blocks M0:**
+1. R1: explicit `verdict==='pass'` guard in `evaluateFinalGate` + test (one-line hardening; also closes the only latent engine inconsistency).
+2. R2: decide retry/replan budget semantics; either reset per-task budget on explicit owner retry or document one-attempt behavior; clear `finishedAt` in `retry_task`.
+3. R3: fix the three trivial docs residuals (overlap wording; package manifest example; "если отчёт уже создан").
+4. M1-scope follow-ups already listed in DESIGN C.3/README: live DSH subagent run + golden set, real Kev/JevStyle, verification commands in playbooks, LLM planner, SkillScout/SSE/worktree/remote workers; consider service-level tests and an explicit human delivery override if "manual accept and deliver" is desired.
+
+---
+
+## 6. What was NOT verified (and is honestly disclosed)
+
+- **Live DSH subagent execution** (`DshSubagentAdapter`, real models, structured reviewer output): not run; disclosed in README, DESIGN C.3, verification §6.
+- **Real Jev/Kev/JevStyle**: not running; mocks/unit tests + fallback only; AutoJev :9527 correctly excluded from `auto`.
+- **With-cookie Playwright UI / Electron/Desktop profile / `--dump-config` / plugin install**: not independently re-executed by me; corroborated by docs/verification, the real-DSH screenshot and persisted runs. Unauth 401 / cross-site 403 were independently verified.
+- **Live manual/cancel HTTP calls**: performed by the lead on the scratch host; I verified the persisted `run-13864e07` result, core reproductions and service code.
+- **No product code/tests/design docs modified by me** other than this report.
+
+---
+
+## 7. Appendix — final reproduction outputs (20:50 MSK)
+
+```text
+[gate evidence holes — FIXED]
+1. all criteria n/a with NO evidence => revise (criterion marked n/a without evidence ...)
+1b. second criterion n/a NO evidence => revise
+2. code task, single passed check required=false, NO evidence => revise (passed check has no evidence; code task ...)
+zero-evidence quick_answer pass => revise
+3. evaluateGate with verdict "approved" => escalate (invalid reviewer verdict)
+[manual override + final gate — FIXED]
+manual accept => pass task=done reviews=[{"verdict":"pass","source":"manual"}]
+final gate with ONLY manual pass review => escalate (tasks without an independent reviewer pass ...)
+[reviewer self-review via override — FIXED]
+route.expertRoleId = system-analyst roleIds = system-analyst,reviewer source = user
+task.roleId = system-analyst task.review.reviewerRoleId = reviewer
+[import quarantine — FIXED]
+6a. default import => quarantined quarantine=true visibleInCatalog=false
+6b. import with activate:true => quarantined quarantine=true visibleInCatalog=false
+[remaining latent, R1]
+final gate with unknown verdict "approved" => pass  (host validates first; not reachable over HTTP)
+```
+
+*Report updated by reviewer; final evidence snapshot 2026-12-19 20:50 MSK. Earlier 20:48 draft findings M1–M5 are resolved and tracked in §3.4.*

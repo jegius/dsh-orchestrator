@@ -1,0 +1,293 @@
+/**
+ * Browser-side transport for the orchestrator canvas.
+ *
+ * The client talks to the host over exact HTTP paths under /api/orchestrator:
+ * GET for state, POST for every mutation (DSH Fetch routes allow GET/HEAD/POST
+ * only; ids travel in bodies). Responses are shape-checked before use so a
+ * 200 with garbage can never replace the last known-good snapshot.
+ *
+ * No Node imports: this module is bundled into the DSH browser client and the
+ * standalone preview.
+ */
+import {
+  API_PREFIX,
+  API_ROUTES,
+  type CreateRunRequest,
+  type CreateRunResponse,
+  type ImportSkillRequest,
+  type ImportSkillResponse,
+  type JevTestRequest,
+  type JevTestResponse,
+  type RoleUpdateResponse,
+  type RunActionResponse,
+  type SettingsPatch,
+  type SettingsUpdateResponse,
+  type SkillUpsertResponse,
+  type StartDemoRequest,
+  type UpdateRoleRequest,
+  type UpsertSkillRequest,
+} from '../core/protocol.ts'
+import type { OrchestratorState, RoleId, RunActionInput, RunId } from '../core/types.ts'
+
+/** Business error surfaced by the host as { error: { code, message, details? } }. */
+export class OrchestratorApiError extends Error {
+  readonly code: string
+  readonly status: number
+  readonly details?: unknown
+
+  constructor(code: string, message: string, status = 0, details?: unknown) {
+    super(message)
+    this.name = 'OrchestratorApiError'
+    this.code = code
+    this.status = status
+    this.details = details
+  }
+}
+
+export function isOrchestratorApiError(error: unknown): error is OrchestratorApiError {
+  return error instanceof OrchestratorApiError
+}
+
+/** Abort errors and our own 'aborted' code are expected during unmount/run switch. */
+export function isAbortError(error: unknown): boolean {
+  if (isOrchestratorApiError(error)) return error.code === 'aborted'
+  if (error instanceof DOMException && error.name === 'AbortError') return true
+  if (error instanceof Error && error.name === 'AbortError') return true
+  return false
+}
+
+export interface OrchestratorClient {
+  /** Snapshot of settings, roles, skills, playbooks, runs, and Jev status. */
+  getState(signal?: AbortSignal): Promise<OrchestratorState>
+  /** POST /runs — create a run (live or demo; the host may route and plan it). */
+  createRun(input: CreateRunRequest, signal?: AbortSignal): Promise<CreateRunResponse>
+  /** POST /demo — deterministic simulated run for a first look at the board. */
+  startDemo(input?: StartDemoRequest, signal?: AbortSignal): Promise<CreateRunResponse>
+  /** POST /actions — cancel / retry_task / manual_accept / replan / unblock / reject_task. */
+  runAction(runId: RunId, input: RunActionInput, signal?: AbortSignal): Promise<RunActionResponse>
+  /** POST /roles — update one role; roleId travels in the body. */
+  updateRole(roleId: RoleId, patch: Omit<UpdateRoleRequest, 'roleId'>, signal?: AbortSignal): Promise<RoleUpdateResponse>
+  /** POST /skills — create (no id) or update (id present) a user/imported skill. */
+  upsertSkill(input: UpsertSkillRequest, signal?: AbortSignal): Promise<SkillUpsertResponse>
+  /** POST /skills/import — fetch a SKILL.md by URL into quarantine. */
+  importSkill(input: ImportSkillRequest, signal?: AbortSignal): Promise<ImportSkillResponse>
+  /** POST /settings — merge a settings patch (execution / review / jev / planning). */
+  updateSettings(patch: SettingsPatch, signal?: AbortSignal): Promise<SettingsUpdateResponse>
+  /** POST /jev/test — probe Jev with optional draft overrides; returns status + fresh state. */
+  testJev(input?: JevTestRequest, signal?: AbortSignal): Promise<JevTestResponse>
+}
+
+/**
+ * Relative by default so the canvas also works when the DSH Web GUI is mounted
+ * under a subpath (e.g. /plugins/...): the browser resolves 'api/orchestrator'
+ * against the current document base. Pass baseUrl for an absolute override.
+ */
+export const DEFAULT_API_BASE = 'api/orchestrator'
+
+export interface HttpOrchestratorClientOptions {
+  /** Defaults to the relative 'api/orchestrator'; may be absolute or '/api/...'. */
+  baseUrl?: string
+  /** Injectable for tests and non-browser hosts. */
+  fetchImpl?: typeof fetch
+}
+
+type RouteName = keyof typeof API_ROUTES
+
+function invalidResponse(what: string): OrchestratorApiError {
+  return new OrchestratorApiError('invalid_response', `The host returned an unexpected response (${what}).`, 0)
+}
+
+function asRecord(value: unknown, what: string): Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw invalidResponse(what)
+  return value as Record<string, unknown>
+}
+
+function requireState(value: unknown, what: string): OrchestratorState {
+  const record = asRecord(value, what)
+  if (typeof record['revision'] !== 'number') throw invalidResponse(`${what}.revision`)
+  if (!Array.isArray(record['runs'])) throw invalidResponse(`${what}.runs`)
+  if (!Array.isArray(record['roles'])) throw invalidResponse(`${what}.roles`)
+  if (!Array.isArray(record['skills'])) throw invalidResponse(`${what}.skills`)
+  if (!Array.isArray(record['playbooks'])) throw invalidResponse(`${what}.playbooks`)
+  if (record['settings'] === null || typeof record['settings'] !== 'object') throw invalidResponse(`${what}.settings`)
+  if (record['jev'] === null || typeof record['jev'] !== 'object') throw invalidResponse(`${what}.jev`)
+  for (const run of record['runs'] as unknown[]) {
+    const r = asRecord(run, `${what}.runs[]`)
+    if (typeof r['id'] !== 'string' || typeof r['status'] !== 'string' || !Array.isArray(r['tasks'])) {
+      throw invalidResponse(`${what}.runs[].shape`)
+    }
+  }
+  return record as unknown as OrchestratorState
+}
+
+function requireEntity(value: unknown, what: string): void {
+  const record = asRecord(value, what)
+  if (typeof record['id'] !== 'string') throw invalidResponse(`${what}.id`)
+}
+
+/** Validate GET /state. Exported for tests and the preview mock. */
+export function parseStateResponse(value: unknown): OrchestratorState {
+  return requireState(value, 'state')
+}
+
+function parseRunResponse(value: unknown): CreateRunResponse {
+  const record = asRecord(value, 'run response')
+  const state = requireState(record['state'], 'run response.state')
+  requireEntity(record['run'], 'run response.run')
+  return { run: record['run'] as CreateRunResponse['run'], state }
+}
+
+function parseRoleResponse(value: unknown): RoleUpdateResponse {
+  const record = asRecord(value, 'role response')
+  const state = requireState(record['state'], 'role response.state')
+  requireEntity(record['role'], 'role response.role')
+  return { role: record['role'] as RoleUpdateResponse['role'], state }
+}
+
+function parseSkillResponse(value: unknown): SkillUpsertResponse {
+  const record = asRecord(value, 'skill response')
+  const state = requireState(record['state'], 'skill response.state')
+  requireEntity(record['skill'], 'skill response.skill')
+  return { skill: record['skill'] as SkillUpsertResponse['skill'], state }
+}
+
+function parseImportResponse(value: unknown): ImportSkillResponse {
+  const record = asRecord(value, 'import response')
+  const state = requireState(record['state'], 'import response.state')
+  requireEntity(record['skill'], 'import response.skill')
+  if (typeof record['quarantine'] !== 'boolean') throw invalidResponse('import response.quarantine')
+  return { skill: record['skill'] as ImportSkillResponse['skill'], quarantine: record['quarantine'], state }
+}
+
+function parseSettingsResponse(value: unknown): SettingsUpdateResponse {
+  const record = asRecord(value, 'settings response')
+  return { state: requireState(record['state'], 'settings response.state') }
+}
+
+function parseJevTestResponse(value: unknown): JevTestResponse {
+  const record = asRecord(value, 'jev test response')
+  const state = requireState(record['state'], 'jev test response.state')
+  const status = asRecord(record['status'], 'jev test response.status')
+  if (typeof status['reachable'] !== 'boolean' || typeof status['mode'] !== 'string') {
+    throw invalidResponse('jev test response.status.shape')
+  }
+  return { status: record['status'] as JevTestResponse['status'], state }
+}
+
+/**
+ * HTTP implementation of OrchestratorClient.
+ *
+ * Errors are normalized to OrchestratorApiError:
+ * - { error: { code, message, details } } bodies keep their code/message;
+ * - non-JSON failures fall back to http_<status>;
+ * - transport failures become code 'network';
+ * - aborted requests become code 'aborted'.
+ */
+export class HttpOrchestratorClient implements OrchestratorClient {
+  private readonly baseUrl: string
+  private readonly fetchImpl: typeof fetch
+
+  constructor(options: HttpOrchestratorClientOptions = {}) {
+    this.baseUrl = (options.baseUrl ?? DEFAULT_API_BASE).replace(/\/+$/, '')
+    this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init))
+  }
+
+  private url(route: RouteName): string {
+    const suffix = API_ROUTES[route].slice(API_PREFIX.length)
+    return this.baseUrl === '' ? API_ROUTES[route] : `${this.baseUrl}${suffix}`
+  }
+
+  private async request(route: RouteName, method: 'GET' | 'POST', body?: unknown, signal?: AbortSignal): Promise<unknown> {
+    const headers: Record<string, string> = { Accept: 'application/json' }
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    const init: RequestInit = {
+      method,
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers,
+      ...(signal !== undefined ? { signal } : {}),
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    }
+    let response: Response
+    try {
+      response = await this.fetchImpl(this.url(route), init)
+    } catch (error: unknown) {
+      if (isAbortError(error)) throw new OrchestratorApiError('aborted', 'Request was cancelled.', 0)
+      throw new OrchestratorApiError('network', 'Network error — the orchestrator host did not respond.', 0)
+    }
+    let text = ''
+    try {
+      text = await response.text()
+    } catch {
+      text = ''
+    }
+    let parsed: unknown
+    let parsedOk = false
+    if (text.trim() !== '') {
+      try {
+        parsed = JSON.parse(text)
+        parsedOk = true
+      } catch {
+        parsedOk = false
+      }
+    }
+    if (!response.ok) {
+      if (parsedOk) {
+        const bodyRecord = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined
+        const err = bodyRecord?.['error']
+        if (err !== null && typeof err === 'object' && !Array.isArray(err)) {
+          const errRecord = err as Record<string, unknown>
+          const code = typeof errRecord['code'] === 'string' && errRecord['code'].length > 0 ? errRecord['code'] : `http_${response.status}`
+          const message = typeof errRecord['message'] === 'string' && errRecord['message'].length > 0 ? errRecord['message'] : `HTTP ${response.status}`
+          throw new OrchestratorApiError(code, message, response.status, errRecord['details'])
+        }
+      }
+      throw new OrchestratorApiError(`http_${response.status}`, text.trim().slice(0, 300) || `HTTP ${response.status} ${response.statusText}`.trim(), response.status)
+    }
+    if (!parsedOk) throw invalidResponse(`${route} was not JSON`)
+    return parsed
+  }
+
+  async getState(signal?: AbortSignal): Promise<OrchestratorState> {
+    return parseStateResponse(await this.request('state', 'GET', undefined, signal))
+  }
+
+  async createRun(input: CreateRunRequest, signal?: AbortSignal): Promise<CreateRunResponse> {
+    return parseRunResponse(await this.request('runs', 'POST', input, signal))
+  }
+
+  async startDemo(input: StartDemoRequest = {}, signal?: AbortSignal): Promise<CreateRunResponse> {
+    return parseRunResponse(await this.request('demo', 'POST', input, signal))
+  }
+
+  async runAction(runId: RunId, input: RunActionInput, signal?: AbortSignal): Promise<RunActionResponse> {
+    return parseRunResponse(await this.request('actions', 'POST', { ...input, runId }, signal))
+  }
+
+  async updateRole(roleId: RoleId, patch: Omit<UpdateRoleRequest, 'roleId'>, signal?: AbortSignal): Promise<RoleUpdateResponse> {
+    return parseRoleResponse(await this.request('roles', 'POST', { ...patch, roleId }, signal))
+  }
+
+  async upsertSkill(input: UpsertSkillRequest, signal?: AbortSignal): Promise<SkillUpsertResponse> {
+    return parseSkillResponse(await this.request('skills', 'POST', input, signal))
+  }
+
+  async importSkill(input: ImportSkillRequest, signal?: AbortSignal): Promise<ImportSkillResponse> {
+    return parseImportResponse(await this.request('skillsImport', 'POST', input, signal))
+  }
+
+  async updateSettings(patch: SettingsPatch, signal?: AbortSignal): Promise<SettingsUpdateResponse> {
+    return parseSettingsResponse(await this.request('settings', 'POST', patch, signal))
+  }
+
+  async testJev(input: JevTestRequest = {}, signal?: AbortSignal): Promise<JevTestResponse> {
+    return parseJevTestResponse(await this.request('jevTest', 'POST', input, signal))
+  }
+}
+
+/** Human-readable message for a thrown value. */
+export function errorMessage(error: unknown): string {
+  if (isOrchestratorApiError(error)) return error.message
+  if (error instanceof Error && error.message.trim() !== '') return error.message
+  return 'Unknown error'
+}

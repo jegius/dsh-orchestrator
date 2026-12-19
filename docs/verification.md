@@ -1,0 +1,178 @@
+# Verification — M0
+
+Дата: 2026-12-19. Окружение: macOS (Apple Silicon), Node 22.21.1, pnpm 10.33.2, DeepSeek Harness Desktop 0.2.2-rc.3, runtime извлечён из установленного приложения. Рабочий `desktop`-профиль не изменялся.
+
+Этот документ фиксирует **что реально проверено**, какими командами и с каким результатом. Всё, что не проверено, перечислено в конце.
+
+---
+
+## 1. Сборка, типы, тесты, артефакты
+
+```bash
+cd ~/IdeaProjects/dsh-orchestrator
+pnpm install
+pnpm build
+pnpm typecheck
+pnpm test
+node scripts/verify.mjs
+```
+
+Результат:
+
+- `pnpm build` — PASS: `tsc -p tsconfig.json` (host+core → `lib/index.js`, `lib/host`, `lib/core`) + `esbuild` → `lib/client.js` (~457 KB, CJS closure-factory).
+- `pnpm typecheck` — PASS: host/core (`tsconfig.json`) и client (`tsconfig.client.json`).
+- `pnpm test` — **33/33 PASS**: `test/core.test.ts` (26) + `test/host.test.ts` (7), `node:test` + `tsx`, ~0.2 s.
+- `node scripts/verify.mjs` — **10/10 PASS**: манифест, `dsh.bundle.patch`, `dsh.client`, `engines.dsh`, `exports`, 15 встроенных скилов, loader-envelope, exports `apply/inject`, только React externals, отсутствие node/host импортов в client, host default export + версия.
+
+Что покрывают тесты:
+
+- **core:** merge/валидация настроек; роли; heuristic-роутинг всех 7 playbook'ов (RU/EN); additive overrides + guardrails; DAG-валидность и состав playbook'ов; выбор/рендер скилов (карантин, лимиты); Jev-вопросник (bounded, без секретов); маппинг Jev-ответов (confidence/abstain/upgrade/llm-router); парсинг/валидация вердикта; матрица гейта (clean pass; pass+blocker/major; failed/skipped/unverified checks; несопоставленные критерии; code-evidence; budgets per task/run; reject; prior blocker closure); финальный гейт (unfinished, missing code check, revise, reject); полный demo-lifecycle fullstack (7 задач, 4 ревизии, 11 task-ревью + финальный гейт, `completed`); research lifecycle; исчерпание бюджета → blocked; recovery → needs_human; board/progress; промпты (критерии, скилы, evidence, revision, JSON schema).
+- **host:** `StateStore` (15 builtin skills, 8 ролей, обновления, user/imported skills+quarantine, run persistence, events.ndjson, reload, active run restore, corrupt run skip); `JevClient` (auto probe :8765/:8009, System One request/answer normalization, explicit openai AutoJev, auto не трогает :9527, key не уходит на auto-хост, connection failure/garbage → attempt error); `DemoAdapter` + engine (все review/final проверки проходят); routes (точные пути, GET/POST only, JSON validation, dispatch, роль/скил/настройки).
+
+---
+
+## 2. Установка в scratch-профиль DSH и композиция
+
+```bash
+export DSH_HOME=/tmp/dsh-orch-home
+APP='/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness'
+DSH='/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js'
+ELECTRON_RUN_AS_NODE=1 "$APP" "$DSH" web --help >/dev/null
+ELECTRON_RUN_AS_NODE=1 "$APP" "$DSH" plugin --profile web add /Users/alfa/IdeaProjects/dsh-orchestrator
+ELECTRON_RUN_AS_NODE=1 "$APP" "$DSH" --profile web --dump-config | grep -A8 dsh-orchestrator
+```
+
+Результат:
+
+- `plugin add` → `dependencies: dsh-orchestrator link:/Users/alfa/IdeaProjects/dsh-orchestrator`; в `dsh.profile.bundles` добавлен `dsh-orchestrator`.
+- `--dump-config` содержит слой и строку:
+
+```yaml
+# == dsh-orchestrator
+- id: orchestrator
+  name: dsh-orchestrator
+  config:
+    execution:
+      defaultMode: demo
+      memberProvider: spawn
+      maxConcurrentTasks: 2
+      demoDelayMs: 320
+    review: ...
+    jev: ...
+```
+
+Примечание: `plugin add` в пустой профиль без web-шаблона создаёт base-only профиль без Web-клиента; поэтому профиль `web` сначала инициализируется из шаблона (`web --help`).
+
+---
+
+## 3. Реальный boot, HTTP API и demo-run
+
+Запуск:
+
+```bash
+ELECTRON_RUN_AS_NODE=1 "$APP" "$DSH" --profile web --no-open --port 38991
+# dsh web: http://127.0.0.1:38991/?token=...
+```
+
+Проверки через curl:
+
+- `GET /api/orchestrator/state` без cookie → **401**; с cookie (после `/?token` → 303 + `dsh-auth-*` HttpOnly) → **200**.
+- state: `version: 0.1.0`, `roles: 8`, `skills: 15`, playbooks: `quick_answer, research, design, bugfix, coding, fullstack, review_only`; `jev: {configured:false, reachable:false, mode:'auto', detail:'...ECONNREFUSED 127.0.0.1:8009'}`; capabilities `{demo:true, liveExecution:true, remoteWorkers:false, skillImport:true, skillScout:false}`.
+- `GET /api/orchestrator/health` → 200 `{ok:true, plugin:'dsh-orchestrator', ...}`.
+- Boot graph (`window.__DSH_BOOT__`) содержит entry `{id:'dsh-orchestrator', url:'plugins/??dsh-orchestrator/client.js&rev=...', inject:[layout,renderer,sidebar]}`; bundle отдаётся 200 (467 923 байта) с cookie.
+
+Demo-run (fullstack): `POST /api/orchestrator/demo` с запросом про CSV-экспорт → 201, `run-6f52f514`, 7 задач. Наблюдение по `/state` раз в секунду:
+
+| t, с | Статус run | Статусы задач | События | Раунды ревью |
+|---|---|---|---|---|
+| 1 | running | done 1, in_review 1, backlog 5 | 11 | 1 |
+| 2 | running | done 3, in_review 2, backlog 2 | 24 | 3 |
+| 3 | running | done 5, in_progress 1, backlog 1 | 39 | 7 |
+| 4 | running | done 6, in_progress 1 | 49 | 9 |
+| 5 | running | done 6, in_review 1 | 56 | 10 |
+| 6 | completed | done 7 | 61 | 12 |
+
+Итог: 7/7 задач done, 11 task-ревью + 1 финальный гейт, 4 доработки (backend, frontend, integration, qa), `finalReviewRecord.verdict = pass`, `completed`. Второй demo-run (coding): 4 задачи, 6 раундов, 2 доработки, `completed` за ~3 с.
+
+### 3.1. Ручное принятие, retry и эскалация (реальный HTTP)
+
+После пересборки host и перезапуска scratch-хоста проверено:
+
+1. `POST /settings` с `maxRevisionsPerTask: 0`; `POST /demo` (fullstack) → на первом же `revise` задача `impl-frontend` становится `blocked`, run → `needs_human` (t1/t2 done, t3 blocked, t4 backlog).
+2. `POST /actions {action:'manual_accept', taskId:'t3', reason:'Owner accepts the known limitation…'}` → **200**; задача `impl-frontend` → `done`, в её истории ревью `[demo:revise, manual:pass]`, run снова `running`; следующие задачи продолжают выполняться; t4 `tests` при нулевом бюджете уходит в `blocked`, run → `needs_human`.
+3. `POST /settings` обратно `maxRevisionsPerTask: 2, maxRevisionsPerRun: 12`; `POST /actions {action:'retry_task', taskId:'t4'}` → **200**; через ~3 с run `completed`, t4 `done`, финальный гейт `pass`.
+
+Это проверяет, что ручное принятие — явный override (не auto-pass), не ломает пайплайн и фиксируется как `source: manual`; а `retry_task` возвращает заблокированную задачу в работу и доводит run до финального гейта.
+
+Там же проверены: `POST /roles` (изменение `tester` → 200, модель/название применены), `POST /settings` (200), `POST /skills/import` (после исправления content-type: локальный `.md` с `application/octet-stream` принимается; бинарный/HTML — отклоняется), создание/сохранение скила.
+
+### 3.2. Hardening-регрессия по итогам независимого аудита (реальный HTTP, пересобранный host)
+
+После исправлений M1–M5 и перезапуска scratch-хоста:
+
+- **Review gate evidence:** `passed`-check и `met`/`n/a`-критерий без evidence не проходят; `required`-команды засчитываются только по `required`-проверкам; неизвестный вердикт → `escalate`. Покрыто тестами (`core.test.ts`).
+- **Reviewer guardrails:** `POST /roles {roleId:'reviewer', enabled:false}` → **400**; `{canReview:false}` → **400**; `{reviewSkillIds:[]}` → **400**. `POST /runs` с `overrides.expertRoleId:'reviewer'` → **400**. `reviewerRoleFor` исключает автора во всех fallback.
+- **Quarantine:** `POST /skills/import` с `activate:true` → **201**, `skill.trust='quarantined'`, `quarantine=true`, скил **не** попадает в selectable-каталог; явное сохранение (`POST /skills` с id) → `trust='community'`.
+- **Manual override + final gate:** при `maxRevisionsPerTask:0` fullstack demo → `impl-frontend` blocked, run `needs_human`; `manual_accept` → **200**, задача `done` (`[demo:revise, manual:pass]`), run продолжает, `tests` блокируется; после восстановления лимитов и `retry_task` → `tests` проходит, финальный ревьюер возвращает `verdict=pass`, но движок выносит `decision=escalate` и run → `needs_human` с причиной «tasks without an independent reviewer pass (manual acceptance is not a reviewer pass)». То есть manual-accept не считается независимым ревью и не завершает run.
+- **Cancel:** `cancel` на `needs_human` → **200**, run `cancelled`; повторный `cancel` → 200 no-op; `cancelled` не показывается на доске (архивируется), `progress.cancelled` учитывается.
+- **Финальный смоук после всех правок:** scratch-хост перезапущен с финальной сборкой; `run-3f111a87` (coding, 4 задачи) прошёл `plan → architecture → impl-frontend → tests`, 2 доработки, финальный гейт `pass`, `completed`; health/state 200. Финальные счётчики: 33/33 теста, build/typecheck/verify PASS.
+- **R1/R2/R3/R6:** финальный гейт теперь явно отклоняет неизвестный вердикт (тест); retry/replan не сбрасывают бюджет ревизий — семантика задокументирована, `finishedAt` очищается; docs-остатки (write-scope overlap, `./client` types, `engines.dsh`, ссылка на отчёт) исправлены; Jev confidence — вероятность выбранного варианта (тест).
+- **Reviewer timeout/exception:** в task-review цикл добавлен один повтор (`continue`), затем block/needs_human; в финальном гейте — аналогично; safety (нет auto-pass) сохранён.
+- **Jev:** choice confidence теперь берётся из top probability (`probabilities`), fallback на `confidence`; `apiKeyEnv` ограничен Jev-выделенными именами (`JEV_*`, `JEVSTYLE_*`, `TYPESAFE_*`, `AUTOJEV_*`, `KEV_*`).
+- **Artifacts:** `files` в артефактах — только реальные файлы из task-артефактов; demo кладёт write-scope как note «planned write scope (simulated)», не как files.
+
+---
+
+## 4. Canvas в реальном Web GUI (Playwright)
+
+Сценарий: Chromium headless (`chromium_headless_shell-1187`), viewport 1600×1000, locale `ru-RU`, URL с token; закрыть onboarding-модалку «Войдите…» (кнопка «Закрыть»), кликнуть **Orchestrator** в сайдбаре.
+
+Проверено:
+
+- Sidebar содержит пункт **Orchestrator**; клик открывает main-панель.
+- Доска рендерится: заголовок «ЦЕНТР УПРАВЛЕНИЯ / Orchestrator», селектор run, бейджи `Jev fallback`, `Онлайн`, `ДЕМО`; вкладки `Доска 7`, `Команда 8`, `Скилы 15`, `Настройки`; pipeline strip; 6 колонок; 7 карточек; финальный гейт.
+- Свежий mount: `.orch-inspector` = 0 (детали не открываются сами). Клик по карточке → inspector = 1; закрытие (кнопка/Еscape) → 0.
+- Вкладки Команда / Скилы / Настройки рендерятся и работают с реальным API: роли 8, скилы 15, предупреждение о совпадении модели reviewer/автора, редактор SKILL.md, импорт-карантин, Jev/лимиты/Test Jev.
+- «Новый запуск» открывает модалку: запрос, режим (Демо/Живой), плейбук, рабочая папка; кнопка запуска.
+- Ошибок страницы/консоли: **0** (pageerror + console.error).
+- Скриншот реального DSH: [docs/assets/dsh-real-canvas.png](assets/dsh-real-canvas.png).
+
+После финальной сборки клиента (container query: 6 колонок помещаются в 1288px контента DSH; inspector открывается только по клику и закрывается Escape) реальный DSH проверен повторно: inspector=0 после открытия панели, карточка открывает детали, Escape закрывает, вкладки Команда/Скилы/Настройки и модалка «Новый запуск» работают, ошибок консоли 0.
+
+Standalone preview (те же компоненты, мок-клиент): `node scripts/build-preview.mjs && node scripts/serve-preview.mjs`; сценарий `preview/screenshot.mjs` снял RU/EN/dark доску, детали, команду, скилы, настройки → `docs/assets/`. На скриншотах виден mid-flight fullstack-run с задачами во всех колонках, находками blocker/major и blocked-задачей.
+
+---
+
+## 5. Jev
+
+- Реальный Jev/Kev/JevStyle на машине **не запущен**; `auto` probe :8765 и :8009 завершается connection refused; статус `configured:false, reachable:false`; run идёт по heuristic (`Jev fallback`). Это штатный fallback.
+- AutoJev :9527 в `auto` не опрашивается; если явно указать baseUrl :9527 в `auto`, статус объясняет, что это LLM-router, и предлагает `mode: openai`.
+- Моками проверено: System One request/response (choice/noul/score), confidence-порог, низкая уверенность/abstain → fallback, noul-порог, additive роли/скилы, guardrails, явный openai AutoJev → `llm-router`, отсутствие утечки ключа на auto-хост, ошибки сети/мусор → attempt error без исключения.
+- Реальный Jev-сервис и hosted TypeSafe не проверялись (hosted из этой сети отдаёт HTTP 451).
+
+---
+
+## 6. Что НЕ проверено
+
+- **Живой live-режим** (`DshSubagentAdapter`): реальные субагенты, реальные ответы моделей, реальные ревью-вызовы, structured output от ревьюера. Код адаптера/промпты/схема собраны и проходят типы, но живой прогон не выполнялся.
+- **Jev/Kev/JevStyle** в реальном запуске; hosted TypeSafe (451).
+- **Desktop-профиль**: установка в рабочий `~/.dsh/profiles/desktop` и реальный Electron shell. Проверен scratch web-профиль на том же установленном runtime. Скрипт `scripts/install-desktop.sh` проверен на копии профиля (link + pnpm install).
+- **HMR/горячая перезагрузка** клиента, React 19, DSH 0.3.x, мульти-пир/remote/TLS.
+- **Онлайн-поиск скилов**, SSE, worktree, удалённые воркеры, LLM-планировщик тимлида.
+- **Verification-команды** из playbook'ов: движок умеет запускать и прикладывать evidence, встроенные playbook'и команд не содержат.
+- **Стоимость/качество** на реальных моделях: метрики M1 (first-pass rate, caught/escaped defects, cost/latency) ещё не снимались.
+
+---
+
+## 7. Воспроизведение
+
+1. `cd ~/IdeaProjects/dsh-orchestrator && pnpm install && pnpm build && pnpm typecheck && pnpm test && node scripts/verify.mjs`.
+2. Scratch DSH: команды из §2–3; открыть URL с token; при необходимости `curl -b cookies`.
+3. Browser: `node /tmp/dsh-real-shot.cjs`-подобный сценарий или вручную; для preview — `preview/screenshot.mjs`.
+4. Если порт 38991 занят — взять другой; после проверки остановить background-процесс (`job_kill`/Ctrl-C), чтобы не оставлять сервер.
+
+---
+
+## 8. Независимый аудит
+
+Отчёт независимого ревьюера: [docs/review/M0-REVIEW.md](review/M0-REVIEW.md) (если ещё не создан на момент чтения — см. `docs/review/`). Найденные им дефекты и их статус фиксируются в отчёте и в финальном сообщении.
