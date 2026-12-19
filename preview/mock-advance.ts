@@ -1,6 +1,7 @@
 /** Advance simulated runs one visible step per poll (split from mock-client.ts for size). */
 import type { OrchestratorState, Run } from '../src/core/types.ts'
 import { stepSimulatedRun } from './mock-data.ts'
+import { attachMockUsage } from './mock-usage.ts'
 
 function isTerminal(run: Run): boolean {
   return run.status === 'completed' || run.status === 'cancelled' || run.status === 'failed'
@@ -16,8 +17,8 @@ export function advanceMockRuns(host: MockAdvanceHost): void {
   let changed = false
   const now = Date.now()
   for (const run of host.state.runs) {
-    if (!host.simulated.has(run.id)) continue
-    if (stepSimulatedRun(run, host.state.settings.execution.maxConcurrentTasks, now)) changed = true
+    if (host.simulated.has(run.id) && stepSimulatedRun(run, host.state.settings.execution.maxConcurrentTasks, now)) changed = true
+    if (attachMockUsage(run)) changed = true
   }
   if (!changed) return
   host.touch()

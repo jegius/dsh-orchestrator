@@ -7,9 +7,11 @@
 // ---------------------------------------------------------------------------
 // Identifiers and primitives
 // ---------------------------------------------------------------------------
-import type { ArtifactRevision, ChatTurn, EditorSettings } from './runtime-types.ts'
+import type { ArtifactRevision, ChatTurn, EditorSettings, TaskLease } from './runtime-types.ts'
+export type { TaskLease } from './runtime-types.ts'
+import type { ModelUsage } from './model-usage.ts'
+export type { ModelUsage } from './model-usage.ts'
 export type { ArtifactComment, ArtifactRevision, ArtifactRevisionStatus, ChatTurn, EditorChoice, EditorSettings } from './runtime-types.ts'
-
 export type RunId = string
 export type TaskId = string
 export type ReviewId = string
@@ -288,6 +290,8 @@ export interface Review {
   checks: ReviewCheck[]
   criteria: ReviewCriterion[]
   confidence?: number
+  /** Tokens/model activity spent on this review call (live DSH only). */
+  usage?: ModelUsage | undefined
   /** Who produced the review: deterministic demo, live DSH subagent, or a human override. */
   source: 'demo' | 'dsh' | 'manual'
   createdAt: IsoDate
@@ -339,6 +343,8 @@ export interface Task {
   error?: string | undefined
   /** Lease metadata reserved for remote workers; unused in local M0/M1. */
   lease?: TaskLease
+  /** Model tokens/activity spent on this task (author attempts + task reviews). */
+  usage?: ModelUsage | undefined
 
   createdAt: IsoDate
   startedAt?: IsoDate | undefined
@@ -346,13 +352,6 @@ export interface Task {
   updatedAt?: IsoDate
 }
 
-export interface TaskLease {
-  leaseId: string
-  workerId: string
-  attempt: number
-  expiresAt: IsoDate
-  heartbeatAt?: IsoDate
-}
 
 // ---------------------------------------------------------------------------
 // Routing (Jev + fallback)
@@ -477,6 +476,8 @@ export interface Run {
   finalReview: FinalReviewPolicy
   finalReviewRecord?: Review
   finalReviewDecision?: GateDecision
+  /** Model tokens/activity across all tasks and the final gate (live DSH only). */
+  usage?: ModelUsage | undefined
   /** Source run when this run was created to revise a final artifact. */
   revisionOf?: RunId
   /** Artifact revision requests recorded on the source run. */

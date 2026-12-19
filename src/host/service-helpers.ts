@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import type { EditorChoice, RoleId, SkillId } from '../core/types.ts'
+import type { EditorChoice, RoleId, Run, RunStatus, SkillId } from '../core/types.ts'
 
 export const execFileAsync = promisify(execFile)
 
@@ -61,3 +61,33 @@ export interface RevisionPlan {
 }
 
 export const MAX_REQUEST_CHARS = 20_000
+
+const TERMINAL_RUN_STATUSES = new Set<RunStatus>(['completed', 'failed', 'cancelled', 'needs_human'])
+
+export function isTerminal(status: RunStatus): boolean {
+  return TERMINAL_RUN_STATUSES.has(status)
+}
+
+export function isActive(status: RunStatus): boolean {
+  return status === 'planning' || status === 'running'
+}
+
+export function isCancelledRun(run: Run): boolean {
+  return run.status === 'cancelled'
+}
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function nowIso(): string {
+  return new Date().toISOString()
+}
+
+export function clip(text: string, max: number): string {
+  return text.length <= max ? text : text.slice(0, max - 1) + '…'
+}
+
+export function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}

@@ -43,7 +43,6 @@ import type {
   RunEvent,
   RunId,
   RunMode,
-  RunStatus,
   SkillId,
   SkillRecord,
   Task,
@@ -114,16 +113,16 @@ import { createScoutAnalyst } from './llm-analyst.ts'
 import { applyRoleDesignRun } from './role-design.ts'
 import { resolveFinalReviewerForRun, resolveReviewerForRun, resolveRoleForRun } from './role-overrides.ts'
 import { openToolPrForRun } from './tool-pr.ts'
+import { createRunUsageHandle } from './run-usage.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
 import { OrchestratorError, badRequest, conflict, limitExceeded, notFound } from './errors.ts'
-import { MAX_REQUEST_CHARS, RevisionPlan, clipText, execFileAsync, extractJsonObject, isPathInside, resolveEditorApp } from './service-helpers.ts'
+import { MAX_REQUEST_CHARS, RevisionPlan, clip, clipText, delay, errorMessage, execFileAsync, extractJsonObject, isActive, isCancelledRun, isPathInside, isTerminal, nowIso, resolveEditorApp } from './service-helpers.ts'
 import { mountRoutes } from './routes.ts'
 import { registerOrchestratorTools } from './tools.ts'
 
 export const ORCHESTRATOR_VERSION = '0.1.0'
 const ORCHESTRATOR_PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const DEFAULT_DEMO_REQUEST = 'Add CSV export to the report page: an API endpoint, a UI export button, and regression tests (fullstack feature).'
-const TERMINAL_RUN_STATUSES: RunStatus[] = ['completed', 'failed', 'cancelled', 'needs_human']
 export interface Config {
   stateDir?: string
   execution?: {
@@ -143,35 +142,6 @@ declare module '@deepseek-ai/cordis' {
     /** Self-validating multi-agent orchestrator service. */
     orchestrator: OrchestratorService
   }
-}
-
-function isTerminal(status: RunStatus): boolean {
-  return TERMINAL_RUN_STATUSES.includes(status)
-}
-
-function isActive(status: RunStatus): boolean {
-  return status === 'planning' || status === 'running'
-}
-
-function isCancelledRun(run: Run): boolean {
-  return run.status === 'cancelled'
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
-function nowIso(): string {
-  return new Date().toISOString()
-}
-
-function clip(text: string, max: number): string {
-  if (text.length <= max) return text
-  return text.slice(0, max - 1) + '…'
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms))
 }
 
 function settingsFromConfig(config: Config): Partial<OrchestratorSettings> {
@@ -863,6 +833,7 @@ export class OrchestratorService extends Service {
     const skills = this.skillsFor([...role.skillIds, ...task.skillIds])
     const reviewerSkills = this.skillsFor([...(reviewerRole.reviewSkillIds ?? reviewerRole.skillIds), ...task.review.skillIds])
     const runner = this.runnerFor(run)
+    const usage = createRunUsageHandle(run).forTask(task)
     try {
       const feedback = task.revisionFeedback
       beginTask(run, taskId, nowIso())
@@ -881,6 +852,7 @@ export class OrchestratorService extends Service {
           ...(feedback !== undefined ? { feedback } : {}),
           signal: taskSignal,
           ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
+          onUsage: usage.author.record,
         })
       })
       const verification = await this.runVerification(run, task, signal)
@@ -900,6 +872,7 @@ export class OrchestratorService extends Service {
       await this.persist(run)
 
       const round = task.reviews.length + 1
+      const reviewUsage = usage.review()
       let resolved: { ok: true; review: Review } | { ok: false; errors: string[] } | undefined
       for (let reviewAttempt = 1; reviewAttempt <= 2; reviewAttempt++) {
         this.emit(run, 'task.review_started', 'Review round ' + round + ' by ' + reviewerRole.id + (reviewAttempt > 1 ? ' (retry after invalid output)' : ''), taskId, { round, reviewAttempt })
@@ -917,6 +890,7 @@ export class OrchestratorService extends Service {
               round,
               signal: reviewSignal,
               ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
+              onUsage: reviewUsage.record,
             })
           })
         } catch (error) {
@@ -940,6 +914,8 @@ export class OrchestratorService extends Service {
         return
       }
       const review = resolved.review
+      const reviewTokens = reviewUsage.take()
+      if (reviewTokens !== undefined) review.usage = reviewTokens
       if (verification.checks.length > 0) {
         const verifiedNames = new Set(verification.checks.map(c => c.name))
         review.checks = [...verification.checks, ...review.checks.filter(c => !verifiedNames.has(c.name))]
@@ -1047,6 +1023,7 @@ export class OrchestratorService extends Service {
       }
       const skills = this.skillsFor([...(role.reviewSkillIds ?? role.skillIds), ...finalPolicy.skillIds])
       const runner = this.runnerFor(run)
+      const finalUsage = createRunUsageHandle(run).final()
       let resolved: { ok: true; review: Review } | { ok: false; errors: string[] } | undefined
       for (let attempt = 1; attempt <= 2; attempt++) {
         this.emit(run, 'run.final_review_started', 'Final delivery gate by ' + role.id + (attempt > 1 ? ' (retry after invalid output)' : ''), undefined, { attempt })
@@ -1059,6 +1036,7 @@ export class OrchestratorService extends Service {
               skills,
               signal: reviewSignal,
               ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
+              onUsage: finalUsage.record,
             })
           })
           if (raw.modelFallback) {
@@ -1082,6 +1060,8 @@ export class OrchestratorService extends Service {
         this.notifyWaiters(run.id)
         return
       }
+      const finalTokens = finalUsage.take()
+      if (finalTokens !== undefined) resolved.review.usage = finalTokens
       const decision = recordFinalReview(run, resolved.review, nowIso())
       this.emit(run, 'run.final_reviewed', 'Final review ' + resolved.review.verdict + ': ' + clip(resolved.review.summary, 300), undefined, {
         reviewId: resolved.review.id,

@@ -263,3 +263,11 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - **Fix:** `artifactAvailability` (ready/generating/unavailable), `ChatActions`/`ChatGenerating`, local RU/EN strings + CSS; disabled button with spinner and «Итоговый артефакт генерируется…», status line with loader «Идёт генерация итогового артефакта…» (revision variant), tooltip; terminal no-artifact → disabled «Итоговый артефакт недоступен»; ArtifactViewer subtitle fixed.
 - **Verified:** 2 TDD tests for availability; Playwright preview E2E (running: generating+disabled+spinner, disabled click no viewer; completed: enabled → viewer opens; no console errors); screenshot docs/assets/dsh-chat-generating.png; build/verify PASS; ChatPanel kept at baseline 381; new files ≤300/0 lint.
 - **Not verified:** Desktop GUI after HMR (auth token); same components as preview.
+
+---
+
+## Lead addendum 12 (2026-12-20 00:40 MSK): per-task token/reasoning counters + loop/hang protection
+
+- **Token counter:** `ModelUsage`/`TokenSample` (`model-usage.ts`), child session observer (`child-observer.ts`), task/review/run usage (`Task.usage`, `Review.usage`, `Run.usage`), TaskDetail panel (input/output/reasoning/total/requests/steps/tool calls/models/limits/run total; live spinner; loop warning; local strings/styles; TaskDetail kept 543).
+- **Loop protection:** pure loop guard (40 steps / 80 tool calls / 8 identical / 5 consecutive / 30 same tool) + observer; loop abort disposes activation, no fallback retry, task blocked with `Loop guard: …`; deadline abort now disposes activation (`raceWithAbort` + bounded 3s dispose); partial usage kept on block; existing revision/iteration guards remain.
+- **Verified:** 101/101 tests (14 new: model-usage 3, loop-guard 4, child-observer 3, subagent-child 4), lint 694 baseline/0 new, arch 26/0 new, preview E2E live token panel (1 191→1 850 input, reasoning 48→170, steps 3→5, tools 1→2, live spinner, run total 3 133) + screenshots; real DSH session event shapes validated. Real DeepSeek flash usage has no `reasoningTokens` → UI shows «— / провайдер не сообщил». Live orchestrator run E2E and real-loop UI warning not exercised; temp providers do not complete live calls.

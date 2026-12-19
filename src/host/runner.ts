@@ -18,6 +18,7 @@ import type {
   Task,
   VerificationCommand,
 } from '../core/types.ts'
+import type { ModelUsage } from '../core/model-usage.ts'
 import { demoDelay } from './demo-util.ts'
 
 export interface TaskRunInput {
@@ -28,6 +29,8 @@ export interface TaskRunInput {
   feedback?: string
   signal: AbortSignal
   cwd?: string
+  /** Incremental token/activity deltas observed from the child activation (live DSH only). */
+  onUsage?: (usage: ModelUsage) => void
 }
 
 export interface ReviewRunInput {
@@ -40,6 +43,8 @@ export interface ReviewRunInput {
   round: number
   signal: AbortSignal
   cwd?: string
+  /** Incremental token/activity deltas observed from the child activation (live DSH only). */
+  onUsage?: (usage: ModelUsage) => void
 }
 
 export interface FinalReviewInput {
@@ -48,6 +53,8 @@ export interface FinalReviewInput {
   skills: SkillRecord[]
   signal: AbortSignal
   cwd?: string
+  /** Incremental token/activity deltas observed from the child activation (live DSH only). */
+  onUsage?: (usage: ModelUsage) => void
 }
 
 export interface ReviewRunOutput {

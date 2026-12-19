@@ -27,13 +27,12 @@ import {
 } from './model.ts'
 import { type Lang, stageLabel, type StringKey, type Translate } from './strings.ts'
 import { CancelRunButton, ReviewBody, RoleLabel, StatusPill, VerdictPill, criterionIcon } from './ui.tsx'
-
+import { TaskUsagePanel } from './TaskUsagePanel.tsx'
 export interface TaskActionHandlers {
   onRetry: (taskId: TaskId) => Promise<{ ok: boolean; error?: string }>
   onManualAccept: (taskId: TaskId, reason: string) => Promise<{ ok: boolean; error?: string }>
   onCancelRun: () => Promise<boolean>
 }
-
 export interface TaskDetailProps extends TaskActionHandlers {
   state: OrchestratorState
   run: Run
@@ -42,7 +41,6 @@ export interface TaskDetailProps extends TaskActionHandlers {
   lang: Lang
   onClose: () => void
 }
-
 const EVIDENCE_ICON: Record<EvidenceItem['kind'], IconName> = {
   command: 'terminal',
   file: 'file',
@@ -211,6 +209,8 @@ export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManu
             </ul>
           </section>
         ) : null}
+
+        <TaskUsagePanel task={task} run={run} t={t} lang={lang} />
 
         <section className="orch-section" aria-label={t('detail.artifact')}>
           <div className="orch-section-title">

@@ -47,3 +47,12 @@ export interface ArtifactRevision {
   planRationale: string
   taskTitle: string
 }
+
+/** Lease metadata reserved for remote workers; unused in local M0/M1. */
+export interface TaskLease {
+  leaseId: string
+  workerId: string
+  attempt: number
+  expiresAt: IsoDate
+  heartbeatAt?: IsoDate
+}
