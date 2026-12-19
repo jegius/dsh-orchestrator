@@ -109,7 +109,17 @@ const ROLE_DESIGN: Playbook = {
   finalReview: finalPolicy(true, 'teamlead', ROLE_DESIGN_FINAL_SKILLS, 1),
 }
 
-export const BUILTIN_PLAYBOOKS: Playbook[] = [QUICK_ANSWER, RESEARCH, DESIGN, BUGFIX, CODING, FULLSTACK, REVIEW_ONLY, SKILL_REVIEW, ROLE_DESIGN]
+const TOOL_PR: Playbook = {
+  id: 'tool_pr',
+  title: 'Tool PR (human-gated)',
+  description: 'Team Lead designs a new orchestrator tool (DSH defineTool module + test + docs), an independent reviewer verifies safety and tests, and the final gate checks the review. The host opens a pull request; a human must review and merge it.',
+  whenToUse: 'Adding a missing model-facing orchestrator tool to the plugin repository through a human-gated PR. Usually selected explicitly in New Run with a description of the needed tool.',
+  stages: ['tool_pr'],
+  reviewDepth: 'strict',
+  finalReview: finalPolicy(true, 'teamlead', ['review-core', 'review-final', 'delivery'], 1),
+}
+
+export const BUILTIN_PLAYBOOKS: Playbook[] = [QUICK_ANSWER, RESEARCH, DESIGN, BUGFIX, CODING, FULLSTACK, REVIEW_ONLY, SKILL_REVIEW, ROLE_DESIGN, TOOL_PR]
 export const PLAYBOOK_IDS: PlaybookId[] = BUILTIN_PLAYBOOKS.map(playbook => playbook.id)
 
 export function getPlaybook(id: string, playbooks: readonly Playbook[] = BUILTIN_PLAYBOOKS): Playbook | undefined {

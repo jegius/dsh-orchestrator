@@ -14,15 +14,12 @@ import {
   RESEARCH_REVIEW_SKILLS,
   getPlaybook,
 } from './playbooks-catalog.ts'
-import { reviewOnlySeeds, roleDesignSeeds } from './extra-playbooks.ts'
-
+import { reviewOnlySeeds, roleDesignSeeds, toolPrSeeds } from './extra-playbooks.ts'
 export { BUILTIN_PLAYBOOKS, PLAYBOOK_IDS, getPlaybook } from './playbooks-catalog.ts'
-
 function clip(text: string, max: number): string {
   if (text.length <= max) return text
   return text.slice(0, max - 1) + '…'
 }
-
 function hasAny(text: string, pattern: RegExp): boolean {
   return pattern.test(text)
 }
@@ -559,6 +556,9 @@ export function expandPlaybook(playbookOrId: Playbook | PlaybookId, route: Routi
 
     case 'role_design':
       return roleDesignSeeds()
+
+    case 'tool_pr':
+      return toolPrSeeds()
 
     default:
       throw new Error('No expansion defined for playbook: ' + playbook.id)

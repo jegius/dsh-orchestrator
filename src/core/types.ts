@@ -4,11 +4,9 @@
  * This module is pure: no Node built-ins, no DSH imports, no network. It is
  * shared by the host runtime and the browser client (types only).
  */
-
 // ---------------------------------------------------------------------------
 // Identifiers and primitives
 // ---------------------------------------------------------------------------
-
 import type { ArtifactRevision, ChatTurn, EditorSettings } from './runtime-types.ts'
 export type { ArtifactComment, ArtifactRevision, ArtifactRevisionStatus, ChatTurn, EditorChoice, EditorSettings } from './runtime-types.ts'
 
@@ -67,7 +65,6 @@ export type GateOutcome = 'pass' | 'revise' | 'reject' | 'escalate'
 
 export type SkillSource = 'builtin' | 'imported' | 'user'
 export type SkillTrust = 'curated' | 'community' | 'unverified' | 'quarantined'
-
 // ---------------------------------------------------------------------------
 // Models and roles
 // ---------------------------------------------------------------------------
@@ -369,6 +366,8 @@ export interface RoutingOverrides {
   extraSkillIds?: SkillId[]
   reviewDepth?: ReviewDepth
   expertRoleId?: RoleId
+  /** Per-run teamlead model override; applied only to the teamlead role (author/reviewer/final gate). */
+  leadModel?: { provider: string; model: string } | undefined
 }
 
 export interface RoutingDecision {

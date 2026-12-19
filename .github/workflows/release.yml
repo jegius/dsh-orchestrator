@@ -1,0 +1,113 @@
+# Release for GitHub Actions on v* tags. Uses softprops/action-gh-release@v2 with
+# GITHUB_TOKEN (permissions: contents: write). If the token is unavailable the
+# release step is skipped with a warning and the workflow artifact is still uploaded.
+# GitVerse uses .gitverse/workflows/release.yml (actions/create-release@v1) instead.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Validate tag matches package.json version
+        id: meta
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="${REF#refs/tags/}"
+          TAG="${TAG#v}"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "error: tag v$TAG does not match package.json version $VERSION" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Tag v$TAG matches package.json version $VERSION"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify and package release
+        run: pnpm verify:release
+
+      - name: Verify checksums and installer
+        run: |
+          bash -n scripts/install-release.sh
+          cd dist
+          if command -v sha256sum >/dev/null 2>&1; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
+
+      - name: Upload release assets as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-orchestrator-v${{ steps.meta.outputs.version }}
+          path: |
+            dist/dsh-orchestrator-${{ steps.meta.outputs.version }}.tgz
+            dist/SHA256SUMS
+            scripts/install-release.sh
+          retention-days: 30
+
+      - name: Check release token
+        id: credentials
+        env:
+          RELEASE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -n "${RELEASE_TOKEN:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "GITHUB_TOKEN is available; publishing the release."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "WARNING: GITHUB_TOKEN is not available; release publication skipped. The workflow artifact is still available."
+          fi
+
+      - name: Create GitHub release
+        if: steps.credentials.outputs.enabled == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          name: "dsh-orchestrator v${{ steps.meta.outputs.version }}"
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            ## dsh-orchestrator v${{ steps.meta.outputs.version }}
+
+            Устанавливаемый bundle для DeepSeek Harness Desktop (DSH 0.2.2-rc.3+, Node 22+, pnpm 10).
+
+            Ассеты релиза:
+            - `dsh-orchestrator-${{ steps.meta.outputs.version }}.tgz` — архив плагина;
+            - `SHA256SUMS` — контрольная сумма SHA-256;
+            - `install-release.sh` — установщик.
+
+            Установка (подробно — в docs/INSTALL.md репозитория):
+            ```bash
+            shasum -a 256 -c SHA256SUMS   # или: sha256sum -c SHA256SUMS
+            bash install-release.sh ./dsh-orchestrator-${{ steps.meta.outputs.version }}.tgz
+            ```
+          files: |
+            dist/dsh-orchestrator-${{ steps.meta.outputs.version }}.tgz
+            dist/SHA256SUMS
+            scripts/install-release.sh

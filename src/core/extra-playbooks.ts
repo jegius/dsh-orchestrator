@@ -108,3 +108,43 @@ export function roleDesignSeeds(): TaskSeed[] {
     }),
   ]
 }
+
+/** tool_pr: teamlead proposes one community DSH tool as a human-gated PR; reviewer checks safety/tests; final gate checks the review. */
+export function toolPrSeeds(): TaskSeed[] {
+  return [
+    seed({
+      key: 'analyze',
+      title: 'Design a safe orchestrator tool PR',
+      description: 'Act as the Team Lead and design ONE small, safe, read-only orchestrator tool for the owner request. Prepare the source (defineTool module with default register(ctx, service)), a node:test test and docs, then return ONLY the JSON proposal exactly as requested (id, name, description, rationale, risk, files). Never merge: this is a human-gated PR.',
+      roleId: 'teamlead',
+      stage: 'tool_pr',
+      taskSkills: ['planning', 'review-core', 'delivery'],
+      acceptance: [
+        'The response is a single valid JSON tool proposal with exactly the required files.',
+        'The tool is read-only, bounded and uses only OrchestratorService public read methods; no network/process/fs/eval/env/secrets.',
+        'The test uses node:test + assert and checks registration and a compact result; docs explain purpose, parameters and security.',
+        'The tool name is unique (orchestrator_<slug>) and does not duplicate an existing orchestrator tool.',
+      ],
+      reviewSkills: ['review-core', 'review-final', 'delivery'],
+      reviewerRoleId: 'reviewer',
+    }),
+    seed({
+      key: 'verify',
+      title: 'Independently verify the tool proposal',
+      description: 'Independently verify the Team Lead tool proposal: safety (no forbidden imports/patterns), read-only bounded behaviour, test quality, docs, tool-name uniqueness and human-gate PR hygiene. Do not rewrite the proposal; return findings and a verdict.',
+      roleId: 'reviewer',
+      stage: 'tool_pr',
+      dependsOn: ['analyze'],
+      taskSkills: ['review-core', 'review-code', 'review-final', 'testing'],
+      acceptance: [
+        'Forbidden patterns (child_process, fs, network, fetch, eval, dynamic import, process.env, secrets, suppressions) are absent.',
+        'The tool only reads orchestrator state and never mutates runs/roles/skills or writes externally.',
+        'The test would catch a missing registration or malformed result; docs are accurate.',
+        'The verdict follows from the findings; rejected proposals must not be opened as PRs.',
+      ],
+      reviewSkills: ['review-core', 'review-final', 'delivery'],
+      reviewerRoleId: 'teamlead',
+      maxRevisions: 1,
+    }),
+  ]
+}

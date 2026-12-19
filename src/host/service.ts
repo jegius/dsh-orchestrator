@@ -112,6 +112,8 @@ import { DshSubagentAdapter } from './runner-dsh.ts'
 import { runSkillScout, type ScoutLlm } from './scout.ts'
 import { createScoutAnalyst } from './llm-analyst.ts'
 import { applyRoleDesignRun } from './role-design.ts'
+import { resolveFinalReviewerForRun, resolveReviewerForRun, resolveRoleForRun } from './role-overrides.ts'
+import { openToolPrForRun } from './tool-pr.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
 import { OrchestratorError, badRequest, conflict, limitExceeded, notFound } from './errors.ts'
 import { MAX_REQUEST_CHARS, RevisionPlan, clipText, execFileAsync, extractJsonObject, isPathInside, resolveEditorApp } from './service-helpers.ts'
@@ -540,24 +542,6 @@ export class OrchestratorService extends Service {
     return out
   }
 
-  private roleFor(roleId: string): RoleConfig | undefined {
-    return this.store.getRole(roleId) ?? this.store.getRoles().find(role => role.id === roleId)
-  }
-
-  private reviewerRoleFor(task: Task): RoleConfig | undefined {
-    const preferred = this.roleFor(task.review.reviewerRoleId)
-    // Independence is enforced structurally: the author role can never review itself.
-    if (preferred && preferred.enabled && preferred.canReview && preferred.id !== task.roleId) return preferred
-    return this.store.getRoles().find(role => role.enabled && role.canReview && role.id !== task.roleId)
-  }
-
-  private finalReviewerRole(run: Run): RoleConfig | undefined {
-    const preferred = this.roleFor(run.finalReview.reviewerRoleId)
-    if (preferred && preferred.enabled && preferred.canReview) return preferred
-    return this.store.getRoles().find(role => role.enabled && role.canReview && role.id !== 'reviewer')
-      ?? this.store.getRoles().find(role => role.enabled && role.canReview)
-  }
-
   private runnerFor(run: Run): ExecutionAdapter {
     if (run.demo || run.mode === 'demo') {
       return new DemoAdapter(this.store.getSettings().execution.demoDelayMs)
@@ -673,6 +657,12 @@ export class OrchestratorService extends Service {
     if (overrides.extraSkillIds !== undefined && (!Array.isArray(overrides.extraSkillIds) || overrides.extraSkillIds.some(id => typeof id !== 'string'))) throw badRequest('overrides.extraSkillIds must be an array of skill ids.')
     if (overrides.expertRoleId !== undefined && overrides.expertRoleId === 'reviewer') {
       throw badRequest('The independent reviewer role cannot be used as the task author; choose an expert role.')
+    }
+    if (overrides.leadModel !== undefined) {
+      if (typeof overrides.leadModel !== 'object' || overrides.leadModel === null || typeof overrides.leadModel.provider !== 'string' || overrides.leadModel.provider.trim() === '' || typeof overrides.leadModel.model !== 'string' || overrides.leadModel.model.trim() === '') {
+        throw badRequest('overrides.leadModel must be {provider, model} with non-empty strings.')
+      }
+      overrides.leadModel = { provider: overrides.leadModel.provider.trim(), model: overrides.leadModel.model.trim() }
     }
 
     const catalog = this.catalog()
@@ -822,6 +812,8 @@ export class OrchestratorService extends Service {
         if (settled && !isActive(settled.status)) void this.syncRevisionStatus(settled).catch(() => undefined)
         // Teamlead-designed roles are applied once the role_design run settles (idempotent by originRunId).
         void applyRoleDesignRun(this, runId).catch(() => undefined)
+        // Human-gated tool PR: opens a PR for a completed tool_pr run; never merges.
+        void openToolPrForRun(this, runId).catch(() => undefined)
       })
     this.driverPromises.set(runId, promise)
   }
@@ -863,9 +855,10 @@ export class OrchestratorService extends Service {
     if (run.status !== 'running' || signal.aborted) return
     const task = run.tasks.find(candidate => candidate.id === taskId)
     if (!task) return
-    const role = this.roleFor(task.roleId)
+    const roles = this.store.getRoles()
+    const role = resolveRoleForRun(roles, run, task.roleId)
     if (!role) { await this.blockTask(run, taskId, 'Role not found or disabled: ' + task.roleId); return }
-    const reviewerRole = this.reviewerRoleFor(task)
+    const reviewerRole = resolveReviewerForRun(roles, run, task)
     if (!reviewerRole) { await this.blockTask(run, taskId, 'No reviewer role is available; mandatory review cannot run.'); return }
     const skills = this.skillsFor([...role.skillIds, ...task.skillIds])
     const reviewerSkills = this.skillsFor([...(reviewerRole.reviewSkillIds ?? reviewerRole.skillIds), ...task.review.skillIds])
@@ -1042,7 +1035,7 @@ export class OrchestratorService extends Service {
     }
     const finalPolicy = run.finalReview
     if (finalPolicy?.required) {
-      const role = this.finalReviewerRole(run)
+      const role = resolveFinalReviewerForRun(this.store.getRoles(), run)
       if (!role) {
         run.status = 'needs_human'
         run.statusReason = 'No enabled reviewer role is available for the final delivery gate.'
@@ -1424,6 +1417,13 @@ export class OrchestratorService extends Service {
   // ---------------------------------------------------------------------
   // Configuration, roles, skills, Jev
   // ---------------------------------------------------------------------
+
+  /** Persist a mutated run (used by post-completion hooks such as human-gated tool PRs). */
+  async saveRun(run: Run): Promise<void> {
+    this.assertReady()
+    await this.persist(run)
+    this.stateRevision += 1
+  }
 
   /** Persist a role created manually or by the teamlead role_design pipeline. */
   async createRole(input: RoleCreateRequest): Promise<RoleCreateResponse> {

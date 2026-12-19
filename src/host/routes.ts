@@ -8,7 +8,6 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
-
 import {
   API_ROUTES,
   type ApiErrorBody,
@@ -32,14 +31,14 @@ import { SKILL_REVIEW_ROUTES, type SkillReviewDecisionRequest, type SkillReviewS
 import { decideSkillReview, startSkillReview } from './skill-review.ts'
 import { ROLE_DESIGN_ROUTES, type RoleCreateRequest, type RoleDesignStartRequest } from '../core/role-design.ts'
 import { createCustomRole, startRoleDesign } from './role-design.ts'
-
+import { TOOL_PR_ROUTES } from '../core/tool-pr.ts'
+import { openToolPrForRun } from './tool-pr.ts'
 export interface RouteRegistration {
   path: string
   methods: ('GET' | 'HEAD' | 'POST')[]
   requestBody: 'buffered' | 'streaming'
   fetch: (request: Request) => Promise<Response>
 }
-
 function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {
     status,
@@ -182,6 +181,17 @@ export function createRoutes(service: OrchestratorService): RouteRegistration[] 
       fetch: handle(async (request) => {
         const body = asRecord(await readJson<unknown>(request)) as unknown as SkillScoutRequest
         return json(await service.scoutSkills(body))
+      }),
+    },
+    {
+      path: TOOL_PR_ROUTES.open,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request))
+        const runId = typeof body['runId'] === 'string' ? body['runId'].trim() : ''
+        if (runId === '') throw badRequest('runId is required.')
+        return json(await openToolPrForRun(service, runId))
       }),
     },
     {

@@ -14,7 +14,7 @@
 | `createRunState`/`recordReview` | ≤ 2 ms (≤50 tasks) | `pnpm bench` |
 | Artifact read/open | ≤ 100 ms (файл ≤300KB); тяжёлое чтение — вне poll | замер; лимиты |
 | Store write | атомарно, вне горячего UI-пути; батчи/очередь | persistChain; без sync FS в запросах |
-| Bundle client | ≤ 750 KB (сейчас ~702 KB; рост +72 KB — Skill Review и Add Member UI: модалка, role_design, пикеры/строки; новых зависимостей нет) | `pnpm build`, verify |
+| Bundle client | ≤ 750 KB (сейчас ~697 KB; рост — Skill Review, Add Member и LeadModelPicker UI; новых зависимостей нет) | `pnpm build`, verify |
 
 Бюджеты — ориентиры для ревью; при превышении — профилирование и обоснование/оптимизация в PR.
 

@@ -4,6 +4,8 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { useDialogFocus } from './dialog.ts'
+import type { OrchestratorClient } from './api.ts'
+import { LeadModelPicker, type LeadModelChoice } from './LeadModelPicker.tsx'
 import type { PlaybookId, PlaybookSummary, RunMode } from '../core/types.ts'
 import { Icon } from './icons.tsx'
 import type { Translate } from './strings.ts'
@@ -13,22 +15,25 @@ export interface NewRunInput {
   mode: RunMode
   playbookId?: PlaybookId
   cwd?: string
+  leadModel?: LeadModelChoice
 }
 
 export interface NewRunModalProps {
   t: Translate
   playbooks: readonly PlaybookSummary[]
+  client: OrchestratorClient
   defaultMode: RunMode
   liveUnavailable: boolean
   onClose: () => void
   onSubmit: (input: NewRunInput) => Promise<{ ok: boolean; error?: string }>
 }
 
-export function NewRunModal({ t, playbooks, defaultMode, liveUnavailable, onClose, onSubmit }: NewRunModalProps) {
+export function NewRunModal({ t, playbooks, client, defaultMode, liveUnavailable, onClose, onSubmit }: NewRunModalProps) {
   const [request, setRequest] = useState('')
   const [mode, setMode] = useState<RunMode>(defaultMode === 'live' && liveUnavailable ? 'demo' : defaultMode)
   const [playbookId, setPlaybookId] = useState('')
   const [cwd, setCwd] = useState('')
+  const [leadModel, setLeadModel] = useState<LeadModelChoice | undefined>(undefined)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -72,6 +77,7 @@ export function NewRunModal({ t, playbooks, defaultMode, liveUnavailable, onClos
         mode,
         ...(playbookId !== '' ? { playbookId } : {}),
         ...(cwd.trim() !== '' ? { cwd: cwd.trim() } : {}),
+        ...(leadModel !== undefined && mode === 'live' ? { leadModel } : {}),
       })
       if (result.ok) {
         onClose()
@@ -190,6 +196,8 @@ export function NewRunModal({ t, playbooks, defaultMode, liveUnavailable, onClos
             ) : null}
             <span className="orch-hint">{mode === 'demo' ? t('run.mode.demoHint') : t('run.mode.liveHint')}</span>
           </div>
+
+          <LeadModelPicker client={client} t={t} value={leadModel} onChange={setLeadModel} disabled={submitting} />
 
           <div className="orch-form-grid-2">
             <label className="orch-field">

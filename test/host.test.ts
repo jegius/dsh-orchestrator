@@ -24,6 +24,7 @@ import {
 import type { ReviewLimits, SkillRecord } from '../src/core/index.ts'
 import { SKILL_REVIEW_ROUTES } from '../src/core/skill-review.ts'
 import { ROLE_DESIGN_ROUTES } from '../src/core/role-design.ts'
+import { TOOL_PR_ROUTES } from '../src/core/tool-pr.ts'
 import { DemoAdapter } from '../src/host/runner.ts'
 import { JevClient } from '../src/host/jev-client.ts'
 import { modelCandidates } from '../src/host/runner-dsh.ts'
@@ -35,7 +36,6 @@ const root = resolve(import.meta.dirname, '..')
 const skills: SkillRecord[] = await loadBuiltinSkills(resolve(root, 'skills'))
 const catalog = { playbooks: BUILTIN_PLAYBOOKS, roles: BUILTIN_ROLES, skills }
 const LIMITS: ReviewLimits = { maxRevisionsPerTask: 2, maxRevisionsPerRun: 12, maxTasksPerRun: 40, reviewerTimeoutMs: 30_000, taskTimeoutMs: 60_000 }
-
 async function tempDir(prefix: string): Promise<string> {
   return await mkdtemp(join(tmpdir(), prefix))
 }
@@ -303,7 +303,7 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
   const fake = makeFakeService()
   const routes = createRoutes(fake)
   const byPath = new Map(routes.map(route => [route.path, route]))
-  assert.deepEqual([...byPath.keys()].sort(), [...Object.values(API_ROUTES), ...Object.values(SKILL_REVIEW_ROUTES), ...Object.values(ROLE_DESIGN_ROUTES)].sort())
+  assert.deepEqual([...byPath.keys()].sort(), [...Object.values(API_ROUTES), ...Object.values(SKILL_REVIEW_ROUTES), ...Object.values(ROLE_DESIGN_ROUTES), ...Object.values(TOOL_PR_ROUTES)].sort())
   for (const [path, route] of byPath) {
     assert.ok(path.startsWith('/api/'), path)
     for (const segment of path.slice('/api/'.length).split('/')) assert.match(segment, /^[A-Za-z0-9_$.-]+$/)

@@ -1,0 +1,156 @@
+# Release for GitVerse on v* tags (https://gitverse.ru/docs/cicd/docs/workflow.md).
+# Tag filtering: GitVerse docs show both wildcard (tags: ['*'] in
+# https://gitverse.ru/docs/cicd/manuals/release-action) and regex-like filters
+# (https://gitverse.ru/docs/cicd/docs/triggers), so the workflow triggers on any tag
+# and gates the job with startsWith(gitverse.ref, 'refs/tags/v'); the version check
+# step then requires the tag to equal v<package.json version>.
+# Uses the documented GitVerse Release Action (actions/create-release@v1) with
+# inputs api_key/title/body/files/draft/pre_release and the GITVERSE_API_KEY secret:
+# https://gitverse.ru/docs/cicd/manuals/release-action
+# GITVERSE_TOKEN is accepted as a fallback secret name; the REST API alternative is
+# POST https://api.gitverse.ru/repos/{owner}/{repo}/releases
+# (https://gitverse.ru/docs/developers/public-api/releases/api-post-releases).
+# When neither secret is configured the release step is skipped with a warning and
+# the workflow artifact (tgz + SHA256SUMS + installer) is still uploaded.
+name: Release
+
+on:
+  push:
+    tags:
+      - '*'
+
+jobs:
+  release:
+    name: Build and publish release
+    if: startsWith(gitverse.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PNPM_VERSION: 10.33.2
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install pnpm
+        run: |
+          if ! npm install --global "pnpm@${PNPM_VERSION}"; then
+            echo "npm global install failed; falling back to corepack"
+            corepack enable
+            corepack prepare "pnpm@${PNPM_VERSION}" --activate
+          fi
+          pnpm --version
+
+      - name: Validate tag matches package.json version
+        id: meta
+        env:
+          REF: ${{ gitverse.ref }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="${REF#refs/tags/}"
+          TAG="${TAG#v}"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "error: tag v$TAG does not match package.json version $VERSION" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITVERSE_OUTPUT"
+          echo "Tag v$TAG matches package.json version $VERSION"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify and package release
+        run: pnpm verify:release
+
+      - name: Verify checksums and installer
+        run: |
+          bash -n scripts/install-release.sh
+          cd dist
+          if command -v sha256sum >/dev/null 2>&1; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
+
+      - name: Upload release assets as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-orchestrator-v${{ steps.meta.outputs.version }}
+          path: |
+            dist/dsh-orchestrator-${{ steps.meta.outputs.version }}.tgz
+            dist/SHA256SUMS
+            scripts/install-release.sh
+          retention-days: 30
+
+      - name: Check release credentials
+        id: credentials
+        env:
+          GITVERSE_API_KEY: ${{ secrets.GITVERSE_API_KEY }}
+          GITVERSE_TOKEN: ${{ secrets.GITVERSE_TOKEN }}
+        run: |
+          if [ -n "${GITVERSE_API_KEY:-}" ]; then
+            echo "mode=api_key" >> "$GITVERSE_OUTPUT"
+            echo "GITVERSE_API_KEY is configured; publishing the release."
+          elif [ -n "${GITVERSE_TOKEN:-}" ]; then
+            echo "mode=token" >> "$GITVERSE_OUTPUT"
+            echo "GITVERSE_TOKEN is configured; publishing the release."
+          else
+            echo "mode=none" >> "$GITVERSE_OUTPUT"
+            echo "WARNING: neither GITVERSE_API_KEY nor GITVERSE_TOKEN is configured; release publication skipped. The workflow artifact is still available."
+          fi
+
+      - name: Create release (GITVERSE_API_KEY)
+        if: steps.credentials.outputs.mode == 'api_key'
+        uses: actions/create-release@v1
+        with:
+          api_key: ${{ secrets.GITVERSE_API_KEY }}
+          title: "dsh-orchestrator v${{ steps.meta.outputs.version }}"
+          body: |
+            ## dsh-orchestrator v${{ steps.meta.outputs.version }}
+
+            Устанавливаемый bundle для DeepSeek Harness Desktop (DSH 0.2.2-rc.3+, Node 22+, pnpm 10).
+
+            Ассеты релиза:
+            - `dsh-orchestrator-${{ steps.meta.outputs.version }}.tgz` — архив плагина;
+            - `SHA256SUMS` — контрольная сумма SHA-256;
+            - `install-release.sh` — установщик.
+
+            Установка (подробно — в docs/INSTALL.md репозитория):
+            ```bash
+            shasum -a 256 -c SHA256SUMS   # или: sha256sum -c SHA256SUMS
+            bash install-release.sh ./dsh-orchestrator-${{ steps.meta.outputs.version }}.tgz
+            ```
+          files: |
+            dist/dsh-orchestrator-${{ steps.meta.outputs.version }}.tgz
+            dist/SHA256SUMS
+            scripts/install-release.sh
+          draft: false
+          pre_release: false
+
+      - name: Create release (GITVERSE_TOKEN fallback)
+        if: steps.credentials.outputs.mode == 'token'
+        uses: actions/create-release@v1
+        with:
+          api_key: ${{ secrets.GITVERSE_TOKEN }}
+          title: "dsh-orchestrator v${{ steps.meta.outputs.version }}"
+          body: |
+            ## dsh-orchestrator v${{ steps.meta.outputs.version }}
+
+            Устанавливаемый bundle для DeepSeek Harness Desktop (DSH 0.2.2-rc.3+, Node 22+, pnpm 10).
+
+            Ассеты релиза:
+            - `dsh-orchestrator-${{ steps.meta.outputs.version }}.tgz` — архив плагина;
+            - `SHA256SUMS` — контрольная сумма SHA-256;
+            - `install-release.sh` — установщик.
+
+            Установка (подробно — в docs/INSTALL.md репозитория):
+            ```bash
+            shasum -a 256 -c SHA256SUMS   # или: sha256sum -c SHA256SUMS
+            bash install-release.sh ./dsh-orchestrator-${{ steps.meta.outputs.version }}.tgz
+            ```
+          files: |
+            dist/dsh-orchestrator-${{ steps.meta.outputs.version }}.tgz
+            dist/SHA256SUMS
+            scripts/install-release.sh
+          draft: false
+          pre_release: false

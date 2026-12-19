@@ -53,6 +53,8 @@
     "test": "node --import tsx --test test/*.test.ts",
     "verify:smoke": "node scripts/verify.mjs",
     "verify": "pnpm build && pnpm typecheck && pnpm lint && pnpm arch && pnpm test && node scripts/verify.mjs",
+    "verify:release": "pnpm verify && pnpm package:release && bash -n scripts/install-release.sh",
+    "package:release": "node scripts/package-release.mjs",
     "preview:build": "node scripts/build-preview.mjs",
     "preview:serve": "node scripts/serve-preview.mjs",
     "clean": "node scripts/clean.mjs",

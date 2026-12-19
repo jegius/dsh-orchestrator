@@ -1,0 +1,58 @@
+# CI for GitVerse (https://gitverse.ru/docs/cicd/quick-start.md).
+# Workflows live in .gitverse/workflows/; GitVerse exposes the gitverse.* context
+# (github.* is a compatible alias). The cloud runner is ubuntu-24.04 with a
+# 30-minute job limit and no caching (https://gitverse.ru/docs/cicd/docs/runners/cloud-hosted.md);
+# starter-workflows document no pnpm action, so pnpm is installed with npm.
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Verify build, lint, arch, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PNPM_VERSION: 10.33.2
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install pnpm
+        run: |
+          if ! npm install --global "pnpm@${PNPM_VERSION}"; then
+            echo "npm global install failed; falling back to corepack"
+            corepack enable
+            corepack prepare "pnpm@${PNPM_VERSION}" --activate
+          fi
+          pnpm --version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify (build, typecheck, lint, arch, tests, smoke)
+        run: pnpm verify
+
+      - name: Package release artifact (smoke)
+        run: node scripts/package-release.mjs
+
+      - name: Validate installer syntax
+        run: bash -n scripts/install-release.sh
+
+      - name: Benchmark (informational)
+        run: pnpm bench
+        continue-on-error: true

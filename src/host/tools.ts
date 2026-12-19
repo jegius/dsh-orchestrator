@@ -10,6 +10,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Run, RunStatus, TaskStatus } from '../core/types.ts'
 import type { OrchestratorService } from './service.ts'
+import { loadCommunityTools } from './community-tools.ts'
 
 const RUN_STATUSES: RunStatus[] = ['planning', 'running', 'needs_human', 'completed', 'failed', 'cancelled']
 const TASK_STATUSES: TaskStatus[] = ['backlog', 'ready', 'in_progress', 'in_review', 'changes_requested', 'blocked', 'done', 'failed', 'cancelled']
@@ -173,4 +174,7 @@ export function registerOrchestratorTools(ctx: Context, service: OrchestratorSer
       return { runId: result.run.id, status: result.run.status }
     },
   }))
+  // Human-merged community tools (added via tool PRs) load dynamically after the built-ins.
+  void loadCommunityTools(ctx, service)
+
 }

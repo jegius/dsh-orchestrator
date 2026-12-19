@@ -62,20 +62,8 @@ export interface CreateRunRequest {
     extraSkillIds?: SkillId[]
     reviewDepth?: ReviewDepth
     expertRoleId?: RoleId
-  }
-}
-
-export interface CreateRunRequest {
-  request: string
-  cwd?: string
-  playbookId?: PlaybookId
-  mode?: RunMode
-  /** Optional explicit overrides that bypass Jev for this run. */
-  overrides?: {
-    roleIds?: RoleId[]
-    extraSkillIds?: SkillId[]
-    reviewDepth?: ReviewDepth
-    expertRoleId?: RoleId
+    /** Per-run teamlead model override (DSH catalog provider/model); does not change stored roles. */
+    leadModel?: { provider: string; model: string }
   }
 }
 

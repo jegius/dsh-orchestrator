@@ -29,7 +29,6 @@ import { TaskDetail } from './TaskDetail.tsx'
 import { TeamPanel } from './TeamPanel.tsx'
 import { createTranslator, detectLang, type Lang, type StringKey, type Translate } from './strings.ts'
 import { ORCHESTRATOR_CSS } from './styles.ts'
-
 export interface AppProps {
   /** Injectable transport; defaults to the same-origin HTTP client. */
   client?: OrchestratorClient
@@ -40,7 +39,6 @@ export interface AppProps {
   theme?: 'light' | 'dark'
   onToggleTheme?: () => void
 }
-
 type TabId = 'chat' | 'board' | 'team' | 'skills' | 'settings'
 
 interface Toast {
@@ -236,6 +234,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
             mode: 'live',
             ...(playbookId !== undefined ? { playbookId } : {}),
             ...(cwd !== undefined ? { cwd } : {}),
+            ...(input.leadModel !== undefined ? { overrides: { leadModel: input.leadModel } } : {}),
           })
       commitSnapshot(result.state)
       setSelectedRunId(result.run.id)
@@ -666,6 +665,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
       {newRunOpen ? (
         <NewRunModal
           t={t}
+          client={client}
           playbooks={state.playbooks}
           defaultMode={state.settings.execution.defaultMode}
           liveUnavailable={!state.capabilities.liveExecution}

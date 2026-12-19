@@ -1,6 +1,6 @@
 /** "Via teamlead" add-member flow: describe a role, run role_design, show the applied archetype. */
 import { useState, type ReactElement } from 'react'
-import { roleDraftFromRun, type RoleCreateRequest, type RoleDraft } from '../core/index.ts'
+import { roleDraftFromRun, type RoleCreateRequest, type RoleDraft } from '../core/role-design.ts'
 import type { OrchestratorState, RoleConfig, Run } from '../core/types.ts'
 import type { OrchestratorClient } from './api.ts'
 import { Icon } from './icons.tsx'
