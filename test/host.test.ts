@@ -112,7 +112,7 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 }
 
 test('Jev client: auto-probes System One candidates and maps normalized answers', async () => {
-  const calls: Array<{ url: string; init?: RequestInit }> = []
+  const calls: { url: string; init?: RequestInit }[] = []
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = String(input)
     calls.push({ url, ...(init ? { init } : {}) })
@@ -160,7 +160,7 @@ test('Jev client: auto-probes System One candidates and maps normalized answers'
   assert.ok(Array.isArray((body.questions['playbook']?.criteria as Record<string, unknown> | undefined) ? Object.keys(body.questions['playbook']?.criteria as Record<string, unknown>) : []))
   assert.equal(body.questions['needs_code']?.type, 'noul')
   assert.equal(body.questions['risk']?.type, 'score')
-  const auth = new Headers(post.init?.headers as HeadersInit)
+  const auth = new Headers(post.init?.headers)
   assert.equal(auth.get('authorization'), null, 'a key is never sent to an auto-discovered host')
 })
 
@@ -206,7 +206,7 @@ test('Jev client: auto mode ignores AutoJev 9527 and falls back; explicit openai
   const openaiClient2 = new JevClient({
     config: () => ({ enabled: true, mode: 'openai', baseUrl: 'http://127.0.0.1:9527/v1', systemOnePath: '/v1/systemone', model: 'autojev/quality', apiKeyEnv: 'TEST_JEV_KEY', timeoutMs: 1500, confidenceThreshold: 0.65 }),
     fetchImpl: async (input, init) => {
-      const headers = new Headers(init?.headers as HeadersInit)
+      const headers = new Headers(init?.headers)
       if (String(input).endsWith('/v1/chat/completions')) return jsonResponse({ choices: [{ message: { content: '{"playbook":{"choice":"research","confidence":0.86}}' } }] }, 200, { 'x-seen-auth': headers.get('authorization') ?? '' })
       return fetchImpl(input, init)
     },
@@ -300,7 +300,7 @@ function makeFakeService() {
 }
 
 test('routes: exact paths, GET/POST only, JSON validation and dispatch', async () => {
-  const fake = makeFakeService() as OrchestratorService & { calls: string[] }
+  const fake = makeFakeService()
   const routes = createRoutes(fake)
   const byPath = new Map(routes.map(route => [route.path, route]))
   assert.deepEqual([...byPath.keys()].sort(), Object.values(API_ROUTES).sort())
@@ -385,7 +385,7 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
 })
 
 test('Jev client: auto-detects JEV-9B CoreML /decide and maps ordered decisions', async () => {
-  const calls: Array<{ url: string; method: string; body?: string }> = []
+  const calls: { url: string; method: string; body?: string }[] = []
   const health = { ok: true, ready: true, model: 'JEV-9B-CoreML', bucket: 256, compute: 'gpu' }
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = String(input)
@@ -393,7 +393,7 @@ test('Jev client: auto-detects JEV-9B CoreML /decide and maps ordered decisions'
     calls.push({ url, method, ...(typeof init?.body === 'string' ? { body: init.body } : {}) })
     if (url.endsWith('/health')) return jsonResponse(health)
     if (url.endsWith('/decide') && method === 'POST') {
-      const body = JSON.parse(String(init?.body ?? '{}')) as { questions?: Array<Record<string, unknown>> }
+      const body = JSON.parse(String(init?.body ?? '{}')) as { questions?: Record<string, unknown>[] }
       const questions = body.questions ?? []
       const decisions = questions.map(question => {
         if (question['kind'] === 'choice') {
@@ -405,14 +405,14 @@ test('Jev client: auto-detects JEV-9B CoreML /decide and maps ordered decisions'
           return { options, probabilities, choice: options[wanted] }
         }
         if (question['kind'] === 'noul') return { options: ['false', 'true'], probabilities: [0.9, 0.1], choice: 'false', yes: 0.1 }
-        return { options: ['0', '1', '2', '3', '4', '5'], probabilities: [0.1, 0.2, 0.3, 0.2, 0.1, 0.1], choice: '1', expected_score: 1.0 }
+        return { options: ['0', '1', '2', '3', '4', '5'], probabilities: [0.1, 0.2, 0.3, 0.2, 0.1, 0.1], choice: '1', expected_score: 1 }
       })
       return jsonResponse({ ok: true, model: 'JEV-9B-CoreML', decisions, total_ms: 12 })
     }
     return new Response('not found', { status: 404 })
   }
   const client = new JevClient({
-    config: () => ({ enabled: true, mode: 'auto', baseUrl: 'http://127.0.0.1:8011', systemOnePath: '/v1/systemone', model: 'JEV-9B-CoreML', apiKeyEnv: '', timeoutMs: 2000, confidenceThreshold: 0.70 }),
+    config: () => ({ enabled: true, mode: 'auto', baseUrl: 'http://127.0.0.1:8011', systemOnePath: '/v1/systemone', model: 'JEV-9B-CoreML', apiKeyEnv: '', timeoutMs: 2000, confidenceThreshold: 0.7 }),
     fetchImpl,
   })
   const status = await client.check()
@@ -439,11 +439,11 @@ test('Jev client: auto-detects JEV-9B CoreML /decide and maps ordered decisions'
   assert.ok(Array.isArray(sent['questions']))
   assert.equal('model' in sent, false, 'JEV-9B /decide is addressed without a model field')
 
-  const route = routeFromJev(attempt.answers!, request, catalog, {
+  const route = routeFromJev(attempt.answers, request, catalog, {
     ...(attempt.endpoint !== undefined ? { endpoint: attempt.endpoint } : {}),
     ...(attempt.mode !== undefined ? { mode: attempt.mode } : {}),
     ...(attempt.model !== undefined ? { model: attempt.model } : {}),
-    confidenceThreshold: 0.70,
+    confidenceThreshold: 0.7,
   })
   assert.equal(route?.source, 'jev')
   assert.equal(route?.playbookId, 'quick_answer')

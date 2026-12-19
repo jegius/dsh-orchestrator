@@ -218,7 +218,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
       }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('keydown', onKeyDown); }
   }, [selectedTask, tab, newRunOpen, closeDetail])
 
   const launchRun = useCallback(async (input: NewRunInput): Promise<{ ok: boolean; error?: string }> => {
@@ -331,10 +331,25 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
 
   const onTabKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
     let nextIndex = -1
-    if (event.key === 'ArrowRight') nextIndex = (index + 1) % TAB_ORDER.length
-    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + TAB_ORDER.length) % TAB_ORDER.length
-    else if (event.key === 'Home') nextIndex = 0
-    else if (event.key === 'End') nextIndex = TAB_ORDER.length - 1
+    switch (event.key) {
+    case 'ArrowRight': {
+    nextIndex = (index + 1) % TAB_ORDER.length
+    break;
+    }
+    case 'ArrowLeft': {
+    nextIndex = (index - 1 + TAB_ORDER.length) % TAB_ORDER.length
+    break;
+    }
+    case 'Home': {
+    nextIndex = 0
+    break;
+    }
+    case 'End': {
+    nextIndex = TAB_ORDER.length - 1
+    // No default
+    }
+    break;
+    }
     if (nextIndex === -1) return
     event.preventDefault()
     const next = TAB_ORDER[nextIndex]
@@ -405,7 +420,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
               <select
                 className="orch-select"
                 value={selectedRun?.id ?? ''}
-                onChange={event => selectRun(event.target.value)}
+                onChange={event => { selectRun(event.target.value); }}
                 aria-label={t('run.selectorAria')}
                 title={selectedRun?.request}
                 disabled={state.runs.length === 0}
@@ -480,12 +495,12 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
               </button>
             ) : null}
             {selectedRun?.artifact !== undefined ? (
-              <button type="button" className="orch-btn orch-btn-secondary" onClick={() => setArtifactOpen(true)}>
+              <button type="button" className="orch-btn orch-btn-secondary" onClick={() => { setArtifactOpen(true); }}>
                 <Icon name="file" size={14} />
                 {t('artifact.openButton')}
               </button>
             ) : null}
-            <button type="button" className="orch-btn orch-btn-primary" onClick={() => setNewRunOpen(true)}>
+            <button type="button" className="orch-btn orch-btn-primary" onClick={() => { setNewRunOpen(true); }}>
               <Icon name="plus" size={15} />
               {t('run.new')}
             </button>
@@ -504,8 +519,8 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
                 aria-selected={tab === tabDef.id}
                 aria-controls={`orch-panel-${tabDef.id}`}
                 tabIndex={tab === tabDef.id ? 0 : -1}
-                onClick={() => setTab(tabDef.id)}
-                onKeyDown={event => onTabKeyDown(event, index)}
+                onClick={() => { setTab(tabDef.id); }}
+                onKeyDown={event => { onTabKeyDown(event, index); }}
               >
                 <Icon name={tabDef.icon} size={14} />
                 {t(tabDef.labelKey)}
@@ -587,7 +602,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
                 starting={demoPending}
                 error={demoError ?? undefined}
                 onStartDemo={() => { void startDemoFromEmpty() }}
-                onNewRun={() => setNewRunOpen(true)}
+                onNewRun={() => { setNewRunOpen(true); }}
               />
             )
           ) : null}
@@ -624,7 +639,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
             <button
               type="button"
               className="orch-toast-close"
-              onClick={() => dismissToast(toast.id)}
+              onClick={() => { dismissToast(toast.id); }}
               aria-label={t('toast.dismiss')}
             >
               <Icon name="x" size={12} />
@@ -640,7 +655,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
           client={client}
           t={t}
           lang={lang}
-          onClose={() => setArtifactOpen(false)}
+          onClose={() => { setArtifactOpen(false); }}
           onSnapshot={commitSnapshot}
           onOpenRun={runId => { selectRun(runId); setTab('board') }}
           onRevisionStarted={runId => { setSelectedRunId(runId); setArtifactOpen(false) }}
@@ -653,8 +668,8 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
           t={t}
           playbooks={state.playbooks}
           defaultMode={state.settings.execution.defaultMode}
-          liveUnavailable={state.capabilities.liveExecution === false}
-          onClose={() => setNewRunOpen(false)}
+          liveUnavailable={!state.capabilities.liveExecution}
+          onClose={() => { setNewRunOpen(false); }}
           onSubmit={handleNewRunSubmit}
         />
       ) : null}

@@ -98,8 +98,8 @@ function sameBinding(a: ModelBinding, b: ModelBinding): boolean {
 }
 
 /** Ordered model bindings for a role: primary, then the optional degraded-mode fallback. */
-export function modelCandidates(role: RoleConfig): Array<{ binding: ModelBinding; fallback: boolean }> {
-  const list: Array<{ binding: ModelBinding; fallback: boolean }> = [{ binding: role.model, fallback: false }]
+export function modelCandidates(role: RoleConfig): { binding: ModelBinding; fallback: boolean }[] {
+  const list: { binding: ModelBinding; fallback: boolean }[] = [{ binding: role.model, fallback: false }]
   if (role.fallbackModel && !sameBinding(role.model, role.fallbackModel)) list.push({ binding: role.fallbackModel, fallback: true })
   return list
 }
@@ -118,7 +118,7 @@ function bindingToAgentOptions(binding: ModelBinding, role: RoleConfig): AgentOp
   const options: Record<string, unknown> = { provider: binding.provider, model: binding.model }
   if (binding.reasoningEffort) options['reasoningEffort'] = binding.reasoningEffort
   if (typeof binding.maxTokens === 'number' && binding.maxTokens > 0) options['maxTokens'] = binding.maxTokens
-  return options as AgentOptions
+  return options
 }
 
 export class DshSubagentAdapter implements ExecutionAdapter {
@@ -186,7 +186,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
       startActivation: (spec: Record<string, unknown>) => Promise<ActivationLike>
     }
     if (typeof runtime.startActivation !== 'function') {
-      throw new Error('This DSH runtime has no ctx.subagents.startActivation(); live execution is unavailable.')
+      throw new TypeError('This DSH runtime has no ctx.subagents.startActivation(); live execution is unavailable.')
     }
     let activation: ActivationLike
     try {

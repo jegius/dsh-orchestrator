@@ -82,7 +82,7 @@ export function createRun(input: CreateRunInput): Run {
   const now = nowOr(input.now)
   if (!input.request || input.request.trim() === '') throw new Error('createRun: request must not be empty')
   if (!input.playbook) throw new Error('createRun: playbook is required')
-  if (!input.routing || !input.routing.playbookId) throw new Error('createRun: routing decision is required')
+  if (!input.routing?.playbookId) throw new Error('createRun: routing decision is required')
   if (input.tasks.length > input.limits.maxTasksPerRun) {
     throw new Error('createRun: plan has ' + input.tasks.length + ' tasks, above maxTasksPerRun=' + input.limits.maxTasksPerRun)
   }

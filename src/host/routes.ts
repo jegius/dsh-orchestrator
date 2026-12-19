@@ -8,6 +8,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
+
 import {
   API_ROUTES,
   type ApiErrorBody,
@@ -127,7 +128,7 @@ export function createRoutes(service: OrchestratorService): RouteRegistration[] 
       methods: ['POST'],
       requestBody: 'buffered',
       fetch: handle(async (request) => {
-        const body = asRecord(await readJson<unknown>(request)) as Record<string, unknown>
+        const body = asRecord(await readJson<unknown>(request))
         const runId = typeof body['runId'] === 'string' ? body['runId'] : ''
         const action = typeof body['action'] === 'string' ? body['action'] : ''
         if (!runId) throw badRequest('runId is required.')
@@ -149,7 +150,7 @@ export function createRoutes(service: OrchestratorService): RouteRegistration[] 
         const body = asRecord(await readJson<unknown>(request)) as unknown as UpdateRoleRequest
         if (typeof body.roleId !== 'string' || body.roleId.length === 0) throw badRequest('roleId is required.')
         const { roleId, ...patch } = body
-        return json(await service.updateRole(roleId, patch as Omit<UpdateRoleRequest, 'roleId'>))
+        return json(await service.updateRole(roleId, patch))
       }),
     },
     {

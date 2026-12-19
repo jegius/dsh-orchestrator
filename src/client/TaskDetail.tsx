@@ -237,7 +237,7 @@ export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManu
                     {contentLong && !contentExpanded ? `${content.slice(0, 420).trimEnd()}…` : content}
                   </pre>
                   {contentLong ? (
-                    <button type="button" className="orch-toggle-link" onClick={() => setContentExpanded(v => !v)} aria-expanded={contentExpanded}>
+                    <button type="button" className="orch-toggle-link" onClick={() => { setContentExpanded(v => !v); }} aria-expanded={contentExpanded}>
                       <Icon name={contentExpanded ? 'chevronDown' : 'chevronRight'} size={11} />
                       {contentExpanded ? t('detail.showLess') : t('detail.showMore')}
                     </button>
@@ -336,7 +336,7 @@ export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManu
               <button
                 type="button"
                 className="orch-toggle-link orch-history-show"
-                onClick={() => setHistoryOpen(v => !v)}
+                onClick={() => { setHistoryOpen(v => !v); }}
                 aria-expanded={historyOpen}
               >
                 <Icon name={historyOpen ? 'chevronDown' : 'chevronRight'} size={11} />

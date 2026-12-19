@@ -1,4 +1,4 @@
-// Strict project lint. Rules are configured here; inline disables are forbidden.
+// Strict project lint. Rules live here; inline disables are forbidden.
 import js from '@eslint/js'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
@@ -7,7 +7,7 @@ import react from 'eslint-plugin-react'
 import reactHooks from 'eslint-plugin-react-hooks'
 import jsxA11y from 'eslint-plugin-jsx-a11y'
 
-const files = ['src/**/*.{ts,tsx}', 'preview/**/*.{ts,tsx}', 'test/**/*.ts']
+const tsFiles = ['src/**/*.{ts,tsx}', 'preview/**/*.{ts,tsx}', 'test/**/*.ts']
 
 const forbiddenDisables = [
   { selector: 'LineComment[value=/eslint-disable/]', message: 'Inline eslint-disable is forbidden; fix the code or the rule configuration.' },
@@ -20,34 +20,35 @@ const forbiddenDisables = [
 
 export default tseslint.config(
   { ignores: ['node_modules/**', 'lib/**', 'preview/dist/**', 'coverage/**', 'spikes/**', '.idea/**', 'docs/**'] },
-  js.configs.recommended,
-  ...tseslint.configs.strictTypeChecked,
-  ...tseslint.configs.stylisticTypeChecked,
-  unicorn.configs.recommended,
-  react.configs.flat.recommended,
-  react.configs.flat['jsx-runtime'],
-  reactHooks.configs.flat['recommended-latest'],
-  jsxA11y.flatConfigs.recommended,
   {
-    files,
+    files: ['**/*.{js,mjs}'],
+    ...js.configs.recommended,
+    languageOptions: { globals: { ...globals.node } },
+    rules: { 'no-console': ['error', { allow: ['warn', 'error', 'log'] }], 'no-warning-comments': ['error', { terms: ['TODO', 'FIXME', 'HACK', 'XXX'], location: 'anywhere' }] },
+  },
+  ...tseslint.configs.strictTypeChecked.map(config => ({ ...config, files: tsFiles })),
+  ...tseslint.configs.stylisticTypeChecked.map(config => ({ ...config, files: tsFiles })),
+  { ...unicorn.configs.recommended, files: tsFiles },
+  { ...react.configs.flat.recommended, files: tsFiles },
+  { ...react.configs.flat['jsx-runtime'], files: tsFiles },
+  { ...reactHooks.configs.flat['recommended-latest'], files: tsFiles },
+  { ...jsxA11y.flatConfigs.recommended, files: tsFiles },
+  {
+    files: tsFiles,
     languageOptions: {
       globals: { ...globals.browser, ...globals.node },
-      parserOptions: {
-        projectService: true,
-        tsconfigRootDir: import.meta.dirname,
-      },
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
     settings: { react: { version: 'detect' } },
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     rules: {
-      // --- correctness / safety -------------------------------------------------
       '@typescript-eslint/ban-ts-comment': ['error', { 'ts-ignore': true, 'ts-nocheck': true, 'ts-expect-error': false }],
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-misused-promises': 'error',
-      '@typescript-eslint/consistent-type-imports': ['error', { prefer: 'type-imports', fixStyle: 'inline-type-imports' }],
       '@typescript-eslint/explicit-function-return-type': ['error', { allowExpressions: true, allowTypedFunctionExpressions: true, allowHigherOrderFunctions: true }],
       '@typescript-eslint/no-unnecessary-condition': 'off',
+      '@typescript-eslint/no-non-null-assertion': 'error',
       'no-console': ['error', { allow: ['warn', 'error'] }],
       'no-alert': 'error',
       'no-eval': 'error',
@@ -62,7 +63,6 @@ export default tseslint.config(
       'no-useless-catch': 'error',
       'no-warning-comments': ['error', { terms: ['TODO', 'FIXME', 'HACK', 'XXX'], location: 'anywhere' }],
       'require-atomic-updates': 'error',
-      // --- complexity / performance budget --------------------------------------
       complexity: ['error', 10],
       'max-depth': ['error', 4],
       'max-lines': ['error', { max: 300, skipBlankLines: false, skipComments: false }],
@@ -72,14 +72,12 @@ export default tseslint.config(
       'max-statements': ['error', 25],
       'no-await-in-loop': 'error',
       'no-loop-func': 'error',
-      '@typescript-eslint/no-for-in-array': 'error',
       'no-restricted-syntax': ['error',
         { selector: 'ForInStatement', message: 'for...in is forbidden; iterate Object.keys/entries explicitly.' },
         { selector: 'WithStatement', message: 'with is forbidden.' },
         { selector: 'LabeledStatement', message: 'Labels are forbidden; decompose the control flow.' },
         ...forbiddenDisables,
       ],
-      // --- React / a11y ---------------------------------------------------------
       'react/prop-types': 'off',
       'react/react-in-jsx-scope': 'off',
       'react/jsx-no-useless-fragment': 'error',
@@ -91,7 +89,6 @@ export default tseslint.config(
       'react-hooks/rules-of-hooks': 'error',
       'jsx-a11y/no-autofocus': 'off',
       'jsx-a11y/no-noninteractive-element-interactions': 'off',
-      // --- style / consistency ---------------------------------------------------
       'unicorn/filename-case': ['error', { cases: { camelCase: true, pascalCase: true, kebabCase: true } }],
       'unicorn/no-null': 'off',
       'unicorn/prevent-abbreviations': 'off',
@@ -106,9 +103,15 @@ export default tseslint.config(
       'unicorn/no-negated-condition': 'off',
       'unicorn/no-nested-ternary': 'off',
       'unicorn/prefer-string-raw': 'off',
+      'unicorn/prefer-single-call': 'off',
+      'unicorn/switch-case-braces': 'off',
+      'unicorn/prefer-global-this': 'off',
+      'unicorn/prefer-string-replace-all': 'off',
+      'unicorn/numeric-separators-style': 'off',
+      'unicorn/prefer-at': 'off',
+      'unicorn/catch-error-name': 'off',
     },
   },
-  // Layered architecture: dependencies only point inward/downward.
   {
     files: ['src/core/**/*.ts'],
     rules: {

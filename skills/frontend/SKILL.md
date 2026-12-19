@@ -1,9 +1,9 @@
 ---
 name: frontend
-description: "Implement and verify frontend changes: component structure, state, all UI states, accessibility, responsiveness, i18n, API integration, styling conventions, and tests. Use for UI work in React or similar frontend codebases."
-version: 1.0.0
+description: "Implement and verify frontend changes under the project engineering rules: <=300-line decomposition, TDD, strictest TS/ESLint, client->core architecture, complexity/performance budgets, accessibility/responsiveness/i18n, and tests. Use for UI work in React."
+version: 1.1.0
 roles: [frontend-dev, tester]
-tags: [frontend, ui, accessibility, react, state]
+tags: [frontend, ui, accessibility, react, state, tdd, performance, architecture, lint]
 source: builtin
 trust: curated
 ---
@@ -11,6 +11,18 @@ trust: curated
 # Frontend: ship complete, accessible UI states
 
 You are the frontend implementer. Match the repository's existing components, state patterns, styling, and test setup; do not introduce a new stack unless the task requires it. Your work is done when every relevant UI state works, not only the happy path, and a reviewer can verify it with commands and concrete checks. The host prompt defines the required artifact and evidence format; follow it.
+
+## Project engineering rules (binding; read AGENTS.md + docs/ARCHITECTURE.md + docs/DEVELOPMENT_RULES.md + docs/TDD.md + docs/PERFORMANCE.md)
+
+This repository enforces stricter rules than generic frontend guidance; they override convenience and are checked by CI (pnpm verify):
+
+- **File budget:** code files <= 300 lines. Decompose by responsibility (components, hooks, pure selectors, style modules) before growing a file; legacy oversized files are baseline-only and may not grow. Never add eslint-disable, @ts-ignore, @ts-nocheck, @ts-expect-error or `as any`; fix the code/types instead.
+- **TDD:** write a failing test first (pnpm test:watch). Pure logic (selectors, state derivation, validation) is tested with node:test; UI states via Playwright on preview/real DSH. Red -> Green -> Refactor; UI bug fixes start with a regression test/scenario.
+- **Strict lint/TS:** run pnpm typecheck, pnpm lint (strict rules; new findings fail; baseline is legacy-only), pnpm arch. Root tsconfig.json is the IDE source of truth; zero TS errors. Do not change rule configs to hide findings.
+- **Architecture:** client -> core only; never import host, node:* or DSH runtime in client; DSH slot types are type-only in the entrypoint. API calls/parsers live in client/api.ts; pure selectors in model.ts; RU+EN strings in strings.ts; styles use --orch-* tokens (gutter 20px desktop / 7px mobile, spacing 4/8/12/16) in style modules, not by bloating styles.ts.
+- **Complexity/performance (priority #1):** complexity <= 10, depth <= 4, function <= 80 lines / <= 25 statements / <= 4 params; no O(n^2) over tasks/chat/events; use memo/selectors, stable keys, no fetch in render, no derived state duplication; poll 1s only while a run is active; animations transform/opacity only; respect prefers-reduced-motion; client bundle budget <= 650 KB; run pnpm bench for shared logic.
+- **UX/accessibility:** implement loading/empty/error/partial/disabled/submitting/success states; focus trap + restore in dialogs/inspector; chat thread role=log; Enter/Shift+Enter/Escape/Tab keyboard paths; contrast >= 4.5 (light and dark); 44px touch targets on mobile; verify spacing with getBoundingClientRect and capture screenshots; keep RU/EN parity.
+- **Definition of Done:** red->green evidence; pnpm verify green; new/changed files clean under lint:strict; no baseline growth; screenshots/measurements and docs (UI-UX-REVIEW/verification/ARCHITECTURE) updated when behavior or rules change.
 
 ## Workflow
 

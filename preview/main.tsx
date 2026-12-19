@@ -26,8 +26,8 @@ function readTheme(): Theme {
 function applyTheme(theme: Theme): void {
   document.documentElement.dataset['theme'] = theme
   document.documentElement.style.colorScheme = theme
-  if (theme === 'dark') document.body.setAttribute('data-ds-dark-theme', '')
-  else document.body.removeAttribute('data-ds-dark-theme')
+  if (theme === 'dark') document.body.dataset['dsDarkTheme'] = ''
+  else delete document.body.dataset['dsDarkTheme']
   try {
     window.localStorage.setItem(THEME_KEY, theme)
   } catch {
@@ -49,12 +49,12 @@ function Preview() {
       client={client}
       preview
       theme={theme}
-      onToggleTheme={() => setTheme(previous => (previous === 'dark' ? 'light' : 'dark'))}
+      onToggleTheme={() => { setTheme(previous => (previous === 'dark' ? 'light' : 'dark')); }}
     />
   )
 }
 
-const container = document.getElementById('root')
+const container = document.querySelector('#root')
 if (container !== null) {
   createRoot(container).render(
     <StrictMode>

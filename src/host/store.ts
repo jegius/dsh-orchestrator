@@ -301,7 +301,7 @@ export class StateStore {
       name: input.name.trim() || current?.name || id,
       description: input.description.trim() || current?.description || '',
       version: input.version?.trim() || current?.version || '1.0.0',
-      roles: (input.roles ?? current?.roles ?? []) as RoleConfig['id'][],
+      roles: (input.roles ?? current?.roles ?? []),
       tags: input.tags ?? current?.tags ?? [],
       source: current?.source === 'imported' ? 'imported' : 'user',
       // A user edit is explicit confirmation; imported skills become community on save.
@@ -337,7 +337,7 @@ export class StateStore {
       id,
       name: baseName,
       description: input.description?.trim() || parsed.description || `Imported from ${input.url}`,
-      roles: (input.roleIds && input.roleIds.length > 0 ? input.roleIds : parsed.roles) as RoleConfig['id'][],
+      roles: (input.roleIds && input.roleIds.length > 0 ? input.roleIds : parsed.roles),
       tags: [...new Set([...(input.tags ?? []), ...parsed.tags])],
       source: 'imported',
       sourceUrl: input.url,

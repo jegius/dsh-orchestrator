@@ -307,7 +307,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
     try {
       const result = await client.scoutSkills({
         query,
-        ...(scoutRole !== '' ? { roles: [scoutRole as OrchestratorState['roles'][number]['id']] } : {}),
+        ...(scoutRole !== '' ? { roles: [scoutRole] } : {}),
         limit: 3,
       })
       setScoutResult(result)
@@ -369,7 +369,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
           <input
             className="orch-input orch-import-tags"
             value={importTags}
-            onChange={event => setImportTags(event.target.value)}
+            onChange={event => { setImportTags(event.target.value); }}
             placeholder={t('skills.importTagsPlaceholder')}
             aria-label={t('skills.importTags')}
             autoComplete="off"
@@ -431,7 +431,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
           <select
             className="orch-select"
             value={scoutRole}
-            onChange={event => setScoutRole(event.target.value)}
+            onChange={event => { setScoutRole(event.target.value); }}
             aria-label={t('skills.scoutRoleAria')}
           >
             <option value="">{t('skills.scoutRoleAny')}</option>
@@ -483,7 +483,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
                         {candidate.risk !== undefined && candidate.risk.length > 0 ? <span className="orch-scout-risk">{candidate.risk.join(', ')}</span> : null}
                         {candidate.error !== undefined ? <span className="orch-hint">{candidate.error}</span> : null}
                         {candidate.status === 'imported' && candidate.skillId !== undefined ? (
-                          <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => openScoutedSkill(candidate.skillId!)}>
+                          <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => { openScoutedSkill(candidate.skillId!); }}>
                             <Icon name="edit" size={11} />{t('skills.scoutOpen')}
                           </button>
                         ) : null}
@@ -514,7 +514,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
                 className="orch-input"
                 type="search"
                 value={query}
-                onChange={event => setQuery(event.target.value)}
+                onChange={event => { setQuery(event.target.value); }}
                 placeholder={t('skills.search')}
                 aria-label={t('skills.searchAria')}
                 autoComplete="off"
@@ -531,7 +531,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
                   type="button"
                   className="orch-filter-chip"
                   aria-pressed={trust === filter}
-                  onClick={() => setTrust(filter)}
+                  onClick={() => { setTrust(filter); }}
                 >
                   {label}
                   <span className="orch-filter-chip-count">{counts[filter]}</span>
@@ -554,7 +554,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
                   className="orch-skill-item"
                   aria-current={editing === skill.id ? 'true' : undefined}
                   aria-label={t('skills.selectAria', { name: skill.name })}
-                  onClick={() => selectSkill(skill)}
+                  onClick={() => { selectSkill(skill); }}
                 >
                   <span className="orch-skill-item-top">
                     <span className="orch-skill-name">{skill.name}</span>
@@ -631,7 +631,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
                   <input
                     className="orch-input"
                     value={draft.name}
-                    onChange={event => updateDraft({ name: event.target.value })}
+                    onChange={event => { updateDraft({ name: event.target.value }); }}
                     readOnly={readOnly}
                     aria-invalid={nameInvalid ? 'true' : undefined}
                     autoComplete="off"
@@ -642,7 +642,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
                   <input
                     className="orch-input"
                     value={draft.version}
-                    onChange={event => updateDraft({ version: event.target.value })}
+                    onChange={event => { updateDraft({ version: event.target.value }); }}
                     readOnly={readOnly}
                     placeholder="1.0.0"
                     autoComplete="off"
@@ -654,7 +654,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
                   <input
                     className="orch-input"
                     value={draft.description}
-                    onChange={event => updateDraft({ description: event.target.value })}
+                    onChange={event => { updateDraft({ description: event.target.value }); }}
                     readOnly={readOnly}
                     autoComplete="off"
                   />
@@ -672,7 +672,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
                       aria-pressed={draft.roles.includes(role.id)}
                       disabled={readOnly}
                       title={role.description}
-                      onClick={() => toggleRole(role.id)}
+                      onClick={() => { toggleRole(role.id); }}
                     >
                       {role.title}
                     </button>
@@ -686,7 +686,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
                   <input
                     className="orch-input"
                     value={draft.tags}
-                    onChange={event => updateDraft({ tags: event.target.value })}
+                    onChange={event => { updateDraft({ tags: event.target.value }); }}
                     placeholder={t('skills.tagsPlaceholder')}
                     readOnly={readOnly}
                     autoComplete="off"
@@ -701,7 +701,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
                   <input
                     className="orch-input"
                     value={draft.license}
-                    onChange={event => updateDraft({ license: event.target.value })}
+                    onChange={event => { updateDraft({ license: event.target.value }); }}
                     placeholder="MIT"
                     readOnly={readOnly}
                     autoComplete="off"
@@ -716,7 +716,7 @@ export function SkillsPanel({ state, client, t, onSnapshot, notify }: SkillsPane
                   className="orch-textarea orch-code-input"
                   rows={12}
                   value={draft.content}
-                  onChange={event => updateDraft({ content: event.target.value })}
+                  onChange={event => { updateDraft({ content: event.target.value }); }}
                   placeholder={t('skills.contentPlaceholder')}
                   readOnly={readOnly}
                   aria-invalid={contentInvalid ? 'true' : undefined}

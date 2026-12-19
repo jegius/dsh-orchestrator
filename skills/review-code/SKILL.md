@@ -37,6 +37,12 @@ Check trust boundaries and input validation; authentication and object-level aut
 
 Check consistency with existing patterns and naming, unnecessary complexity or duplication, dead code, misleading comments, error message quality, observability, configuration and environment handling, migration and rollback, and performance traps such as N+1 queries, unbounded work, or blocking calls. Style and naming preferences are nit or minor unless they materially hurt comprehension or correctness.
 
+
+
+## Project-rule findings (binding for this repository; AGENTS.md + docs/DEVELOPMENT_RULES.md)
+
+In addition to correctness, always report as findings: code file >300 lines (new or grown baseline), inline eslint-disable/@ts-ignore/@ts-nocheck/@ts-expect-error/`as any`, missing or failing tests for new behavior, missing TDD red->green evidence, bug fixes without a regression test, O(n^2)/unbounded work on hot paths, missing timeouts/cancellation, architecture/layer-boundary violations (core purity, client->host/node, host->client), missing validation/path confinement/owner-only checks, baseline growth without decomposition, missing RU/EN strings, focus-trap/44px/contrast failures, and docs/ADR not updated. Verify with pnpm typecheck, pnpm lint, pnpm arch, pnpm test, pnpm bench and the UI scenario; mark unverified checks explicitly.
+
 ## Severity
 
 - **blocker** — wrong result or data loss; exploitable security issue; build, required test, or typecheck failure; broken core requirement; missing or fabricated evidence for the change.

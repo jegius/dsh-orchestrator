@@ -157,7 +157,7 @@ function buildPatch(draft: SettingsDraft, t: Translate): { patch: SettingsPatch 
         model: draft.jev.model.trim(),
         apiKeyEnv,
         timeoutMs: timeoutMs ?? 20000,
-        confidenceThreshold: confidenceThreshold ?? 0.70,
+        confidenceThreshold: confidenceThreshold ?? 0.7,
       },
       execution: {
         defaultMode: draft.execution.defaultMode,
@@ -305,7 +305,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
   }
 
   const jevDisabled = !draft.jev.enabled || draft.jev.mode === 'heuristic'
-  const liveUnavailable = state.capabilities.liveExecution === false
+  const liveUnavailable = !state.capabilities.liveExecution
   const result = useMemo(() => testResult, [testResult])
 
   const fieldError = (key: FieldKey): string | undefined => errors[key]
@@ -343,7 +343,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
               <div className="orch-field">
                 <span className="orch-label">{t('settings.jev.enabled')}</span>
                 <label className="orch-switch">
-                  <input type="checkbox" checked={draft.jev.enabled} onChange={event => editJev({ enabled: event.target.checked })} />
+                  <input type="checkbox" checked={draft.jev.enabled} onChange={event => { editJev({ enabled: event.target.checked }); }} />
                   <span className="orch-switch-track"><span className="orch-switch-thumb" /></span>
                   {draft.jev.enabled ? t('team.enabled') : t('common.none')}
                 </label>
@@ -351,7 +351,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
               </div>
               <label className="orch-field">
                 <span className="orch-label">{t('settings.jev.mode')}</span>
-                <select className="orch-select" value={draft.jev.mode} onChange={event => editJev({ mode: event.target.value as JevMode })}>
+                <select className="orch-select" value={draft.jev.mode} onChange={event => { editJev({ mode: event.target.value as JevMode }); }}>
                   <option value="auto">{t('settings.jev.mode.auto')}</option>
                   <option value="systemone">{t('settings.jev.mode.systemone')}</option>
                   <option value="decide">{t('settings.jev.mode.decide')}</option>
@@ -364,7 +364,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                 <input
                   className="orch-input"
                   value={draft.jev.baseUrl}
-                  onChange={event => editJev({ baseUrl: event.target.value }, 'jev.baseUrl')}
+                  onChange={event => { editJev({ baseUrl: event.target.value }, 'jev.baseUrl'); }}
                   placeholder={t('settings.jev.baseUrlPlaceholder')}
                   aria-invalid={invalid('jev.baseUrl')}
                   autoComplete="off"
@@ -379,7 +379,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                   <input
                     className="orch-input"
                     value={draft.jev.systemOnePath}
-                    onChange={event => editJev({ systemOnePath: event.target.value })}
+                    onChange={event => { editJev({ systemOnePath: event.target.value }); }}
                     placeholder={t('settings.jev.systemOnePathPlaceholder')}
                     autoComplete="off"
                     spellCheck={false}
@@ -391,7 +391,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                 <input
                   className="orch-input"
                   value={draft.jev.model}
-                  onChange={event => editJev({ model: event.target.value })}
+                  onChange={event => { editJev({ model: event.target.value }); }}
                   placeholder={t('settings.jev.modelPlaceholder')}
                   autoComplete="off"
                   spellCheck={false}
@@ -402,7 +402,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                 <input
                   className="orch-input"
                   value={draft.jev.apiKeyEnv}
-                  onChange={event => editJev({ apiKeyEnv: event.target.value }, 'jev.apiKeyEnv')}
+                  onChange={event => { editJev({ apiKeyEnv: event.target.value }, 'jev.apiKeyEnv'); }}
                   placeholder="JEV_API_KEY"
                   aria-invalid={invalid('jev.apiKeyEnv')}
                   autoComplete="off"
@@ -420,7 +420,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                   max={120000}
                   step={100}
                   value={draft.jev.timeoutMs}
-                  onChange={event => editJev({ timeoutMs: event.target.value }, 'jev.timeoutMs')}
+                  onChange={event => { editJev({ timeoutMs: event.target.value }, 'jev.timeoutMs'); }}
                   aria-invalid={invalid('jev.timeoutMs')}
                 />
                 {errorLine('jev.timeoutMs')}
@@ -434,7 +434,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                   max={1}
                   step={0.01}
                   value={draft.jev.confidenceThreshold}
-                  onChange={event => editJev({ confidenceThreshold: event.target.value }, 'jev.confidenceThreshold')}
+                  onChange={event => { editJev({ confidenceThreshold: event.target.value }, 'jev.confidenceThreshold'); }}
                   aria-invalid={invalid('jev.confidenceThreshold')}
                 />
                 {errorLine('jev.confidenceThreshold')}
@@ -517,7 +517,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
             <div className="orch-form-grid orch-form-grid-tight">
               <label className="orch-field">
                 <span className="orch-label">{t('settings.execution.defaultMode')}</span>
-                <select className="orch-select" value={draft.execution.defaultMode} onChange={event => editExecution({ defaultMode: event.target.value as RunMode })}>
+                <select className="orch-select" value={draft.execution.defaultMode} onChange={event => { editExecution({ defaultMode: event.target.value as RunMode }); }}>
                   <option value="demo">{t('run.mode.demo')}</option>
                   <option value="live">{t('run.mode.live')}</option>
                 </select>
@@ -528,7 +528,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                 <input
                   className="orch-input"
                   value={draft.execution.memberProvider}
-                  onChange={event => editExecution({ memberProvider: event.target.value }, 'execution.memberProvider')}
+                  onChange={event => { editExecution({ memberProvider: event.target.value }, 'execution.memberProvider'); }}
                   placeholder={t('settings.execution.memberProviderPlaceholder')}
                   aria-invalid={invalid('execution.memberProvider')}
                   autoComplete="off"
@@ -546,7 +546,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                   max={16}
                   step={1}
                   value={draft.execution.maxConcurrentTasks}
-                  onChange={event => editExecution({ maxConcurrentTasks: event.target.value }, 'execution.maxConcurrentTasks')}
+                  onChange={event => { editExecution({ maxConcurrentTasks: event.target.value }, 'execution.maxConcurrentTasks'); }}
                   aria-invalid={invalid('execution.maxConcurrentTasks')}
                 />
                 {errorLine('execution.maxConcurrentTasks')}
@@ -560,7 +560,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                   max={10000}
                   step={50}
                   value={draft.execution.demoDelayMs}
-                  onChange={event => editExecution({ demoDelayMs: event.target.value }, 'execution.demoDelayMs')}
+                  onChange={event => { editExecution({ demoDelayMs: event.target.value }, 'execution.demoDelayMs'); }}
                   aria-invalid={invalid('execution.demoDelayMs')}
                 />
                 {errorLine('execution.demoDelayMs')}
@@ -568,7 +568,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
               </label>
               <label className="orch-field">
                 <span className="orch-label">{t('settings.editor.default')}</span>
-                <select className="orch-select" value={draft.editor.default} onChange={event => editEditor(event.target.value as EditorChoice)}>
+                <select className="orch-select" value={draft.editor.default} onChange={event => { editEditor(event.target.value as EditorChoice); }}>
                   <option value="vscode">{t('settings.editor.vscode')}</option>
                   <option value="idea">{t('settings.editor.idea')}</option>
                 </select>
@@ -595,7 +595,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
           <div className="orch-settings-body">
             <label className="orch-field">
               <span className="orch-label">{t('settings.planning.mode')}</span>
-              <select className="orch-select" value={draft.planning.mode} onChange={event => editPlanning({ mode: event.target.value as 'template' | 'llm' })}>
+              <select className="orch-select" value={draft.planning.mode} onChange={event => { editPlanning({ mode: event.target.value as 'template' | 'llm' }); }}>
                 <option value="template">{t('settings.planning.template')}</option>
                 <option value="llm">{t('settings.planning.llm')}</option>
               </select>
@@ -622,7 +622,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                   max={10}
                   step={1}
                   value={draft.review.maxRevisionsPerTask}
-                  onChange={event => editReview({ maxRevisionsPerTask: event.target.value }, 'review.maxRevisionsPerTask')}
+                  onChange={event => { editReview({ maxRevisionsPerTask: event.target.value }, 'review.maxRevisionsPerTask'); }}
                   aria-invalid={invalid('review.maxRevisionsPerTask')}
                 />
                 {errorLine('review.maxRevisionsPerTask')}
@@ -636,7 +636,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                   max={100}
                   step={1}
                   value={draft.review.maxRevisionsPerRun}
-                  onChange={event => editReview({ maxRevisionsPerRun: event.target.value }, 'review.maxRevisionsPerRun')}
+                  onChange={event => { editReview({ maxRevisionsPerRun: event.target.value }, 'review.maxRevisionsPerRun'); }}
                   aria-invalid={invalid('review.maxRevisionsPerRun')}
                 />
                 {errorLine('review.maxRevisionsPerRun')}
@@ -650,7 +650,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                   max={100}
                   step={1}
                   value={draft.review.maxTasksPerRun}
-                  onChange={event => editReview({ maxTasksPerRun: event.target.value }, 'review.maxTasksPerRun')}
+                  onChange={event => { editReview({ maxTasksPerRun: event.target.value }, 'review.maxTasksPerRun'); }}
                   aria-invalid={invalid('review.maxTasksPerRun')}
                 />
                 {errorLine('review.maxTasksPerRun')}
@@ -664,7 +664,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                   max={3600000}
                   step={1000}
                   value={draft.review.reviewerTimeoutMs}
-                  onChange={event => editReview({ reviewerTimeoutMs: event.target.value }, 'review.reviewerTimeoutMs')}
+                  onChange={event => { editReview({ reviewerTimeoutMs: event.target.value }, 'review.reviewerTimeoutMs'); }}
                   aria-invalid={invalid('review.reviewerTimeoutMs')}
                 />
                 {errorLine('review.reviewerTimeoutMs')}
@@ -678,7 +678,7 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                   max={7200000}
                   step={1000}
                   value={draft.review.taskTimeoutMs}
-                  onChange={event => editReview({ taskTimeoutMs: event.target.value }, 'review.taskTimeoutMs')}
+                  onChange={event => { editReview({ taskTimeoutMs: event.target.value }, 'review.taskTimeoutMs'); }}
                   aria-invalid={invalid('review.taskTimeoutMs')}
                 />
                 {errorLine('review.taskTimeoutMs')}

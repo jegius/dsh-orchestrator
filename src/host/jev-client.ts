@@ -623,7 +623,7 @@ function clamp01(value: number): number {
 
 /** Build the JEV-9B Core ML /decide payload: compact state + explicit option lists. */
 export function buildDecideRequest(payload: JevRequestPayload): DecideRequest {
-  const root = payload.state as Record<string, unknown>
+  const root = payload.state
   const catalog = root['catalog'] && typeof root['catalog'] === 'object' ? root['catalog'] as Record<string, unknown> : {}
   const playbooks = Array.isArray(catalog['playbooks']) ? catalog['playbooks'] as Record<string, unknown>[] : []
   const playbookById = new Map<string, { title: string; description: string }>()
@@ -686,8 +686,7 @@ export function normalizeDecideAnswers(raw: unknown, plan: readonly DecidePlanEn
   const decisions = record['decisions']
   if (!Array.isArray(decisions)) return undefined
   const result: JevAnswers = {}
-  for (let i = 0; i < plan.length; i += 1) {
-    const entry = plan[i]
+  for (const [i, entry] of plan.entries()) {
     const value = decisions[i]
     if (!entry || value === null || typeof value !== 'object') continue
     const decision = value as Record<string, unknown>
@@ -727,7 +726,7 @@ export function normalizeDecideAnswers(raw: unknown, plan: readonly DecidePlanEn
       if (typeof decision['yes'] === 'number' && Number.isFinite(decision['yes'])) pTrue = clamp01(decision['yes'])
       else {
         const iTrue = returnedOptions.findIndex(option => option.trim().toLowerCase() === 'true')
-        const trueProb = iTrue >= 0 ? probabilities[iTrue] : undefined
+        const trueProb = iTrue !== -1 ? probabilities[iTrue] : undefined
         if (trueProb !== undefined && Number.isFinite(trueProb)) pTrue = clamp01(trueProb)
         else if (typeof decision['choice'] === 'string') {
           const c = decision['choice'].trim().toLowerCase()

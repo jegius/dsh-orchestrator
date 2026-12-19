@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS: OrchestratorSettings = {
     apiKeyEnv: '',
     timeoutMs: 20_000,
     // JEV-9B policy: choice top probability >= 0.70 is accepted.
-    confidenceThreshold: 0.70,
+    confidenceThreshold: 0.7,
   },
   planning: {
     mode: 'template',
@@ -36,7 +36,7 @@ export const DEFAULT_SETTINGS: OrchestratorSettings = {
   },
 }
 
-export type SettingsMergePatch = {
+export interface SettingsMergePatch {
   execution?: Partial<OrchestratorSettings['execution']>
   review?: Partial<OrchestratorSettings['review']>
   jev?: Partial<OrchestratorSettings['jev']>
@@ -55,7 +55,7 @@ function pickInt(value: unknown, fallback: number, min: number, max: number): nu
 
 /** Merge a partial settings patch over a base value without mutating either. */
 export function mergeSettings(base: OrchestratorSettings, patch?: SettingsMergePatch | Partial<OrchestratorSettings>): OrchestratorSettings {
-  const p = (patch ?? {}) as SettingsMergePatch
+  const p = (patch ?? {})
   const e = p.execution ?? {}
   const r = p.review ?? {}
   const j = p.jev ?? {}

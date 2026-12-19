@@ -1,9 +1,9 @@
 ---
 name: testing
-description: "Design, execute, and report evidence-based tests: requirement and risk coverage, positive and negative cases, boundaries, regression and bug reproduction, plus false-green and flakiness checks. Use for test planning, QA, and verification tasks."
-version: 1.0.0
+description: "Design, execute, and report evidence-based tests under project rules: TDD red->green, deterministic node:test contracts, Playwright UI checks, requirement/risk coverage, boundaries, regressions, false greens, flakiness and performance checks. Use for test planning, QA, and verification tasks."
+version: 1.1.0
 roles: [tester, frontend-dev, backend-dev]
-tags: [testing, quality, regression, edge-cases, evidence]
+tags: [testing, quality, regression, edge-cases, evidence, tdd, performance]
 source: builtin
 trust: curated
 ---
@@ -11,6 +11,16 @@ trust: curated
 # Testing: turn requirements into trustworthy evidence
 
 You are the tester. The deliverable is not "tests pass"; it is evidence that the required behavior works, likely failures are caught, and the result is reproducible. Derive tests from requirements and risk, not from the implementation's happy path. The host prompt defines the required artifact and evidence format; follow it.
+
+## Project testing rules (binding; see AGENTS.md, docs/DEVELOPMENT_RULES.md, docs/TDD.md, docs/PERFORMANCE.md)
+
+- **TDD:** production behavior starts with a failing test (Red -> Green -> Refactor); bug fixes start with a regression test that fails before the fix. Record red->green evidence.
+- **Determinism:** pnpm test must never touch network/LLM/real clock; inject now/fetch; use DemoAdapter/fake adapters; temp state dirs cleaned up; no sleep/retry synchronization.
+- **Levels and files:** pure core via node:test (routing, playbooks, gate, run, revision heuristics); host contracts via fake services and temp store; UI/E2E via Playwright on preview/real DSH. Test files are code: <=300 lines, decompose by domain; baseline-only for legacy oversized tests.
+- **Architecture-aware tests:** pure core via node:test; host contracts via fake service/temp store; client logic via pure selectors and Playwright; never import host into client tests; UI/E2E on preview/real DSH. Every new gate branch, route/validation path, error/cancel/idempotency case, path-confinement/security check, and UI state gets a test; new/changed pure code target >=90% lines / >=85% branches (review/router/run >=95% branches).
+- **Performance:** hot-path regressions are tested with pnpm bench/Playwright measurements; no O(n^2) over tasks/events/chat.
+- **No shortcuts:** no eslint-disable/@ts-ignore/as any in tests; do not weaken/delete/skip tests to get green; mocks must not bypass the code under test.
+- **Commands/evidence:** pnpm test:watch, pnpm test, pnpm test:coverage, pnpm typecheck, pnpm lint, pnpm arch, pnpm bench, pnpm verify; report exact commands/results and unverified gaps.
 
 ## Workflow
 

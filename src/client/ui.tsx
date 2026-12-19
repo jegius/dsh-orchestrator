@@ -366,12 +366,12 @@ export function CancelRunButton({
           className="orch-btn orch-btn-danger orch-btn-sm"
           onClick={() => {
             setPending(true)
-            void onCancel().finally(() => setPending(false))
+            void onCancel().finally(() => { setPending(false); })
           }}
         >
           {t('run.cancelYes')}
         </button>
-        <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={() => setConfirming(false)}>
+        <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={() => { setConfirming(false); }}>
           {t('run.cancelNo')}
         </button>
       </span>
@@ -382,7 +382,7 @@ export function CancelRunButton({
       type="button"
       className={`orch-btn orch-btn-ghost ${variant === 'sm' ? 'orch-btn-sm' : ''}`}
       title={t('run.cancelConfirm')}
-      onClick={() => setConfirming(true)}
+      onClick={() => { setConfirming(true); }}
     >
       <Icon name="block" size={13} />
       {t('run.cancel')}

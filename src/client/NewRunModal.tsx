@@ -49,7 +49,7 @@ export function NewRunModal({ t, playbooks, defaultMode, liveUnavailable, onClos
       }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('keydown', onKeyDown); }
   }, [onClose])
 
   const selectedPlaybook = playbooks.find(playbook => playbook.id === playbookId)
@@ -160,7 +160,7 @@ export function NewRunModal({ t, playbooks, defaultMode, liveUnavailable, onClos
                 className="orch-mode-card"
                 aria-pressed={mode === 'demo'}
                 disabled={submitting}
-                onClick={() => setMode('demo')}
+                onClick={() => { setMode('demo'); }}
               >
                 <span className="orch-mode-card-icon"><Icon name="play" size={13} /></span>
                 <span className="orch-mode-card-text">
@@ -173,7 +173,7 @@ export function NewRunModal({ t, playbooks, defaultMode, liveUnavailable, onClos
                 className="orch-mode-card"
                 aria-pressed={mode === 'live'}
                 disabled={submitting}
-                onClick={() => setMode('live')}
+                onClick={() => { setMode('live'); }}
               >
                 <span className="orch-mode-card-icon"><Icon name="zap" size={13} /></span>
                 <span className="orch-mode-card-text">
@@ -197,7 +197,7 @@ export function NewRunModal({ t, playbooks, defaultMode, liveUnavailable, onClos
               <select
                 className="orch-select"
                 value={playbookId}
-                onChange={event => setPlaybookId(event.target.value)}
+                onChange={event => { setPlaybookId(event.target.value); }}
                 disabled={submitting}
               >
                 <option value="">{t('newRun.playbookAuto')}</option>
@@ -215,7 +215,7 @@ export function NewRunModal({ t, playbooks, defaultMode, liveUnavailable, onClos
               <input
                 className="orch-input"
                 value={cwd}
-                onChange={event => setCwd(event.target.value)}
+                onChange={event => { setCwd(event.target.value); }}
                 placeholder={t('newRun.cwdPlaceholder')}
                 disabled={submitting}
                 autoComplete="off"

@@ -51,9 +51,13 @@
 ```bash
 cd ~/IdeaProjects/dsh-orchestrator
 pnpm install
-pnpm build          # tsc host/core + esbuild browser bundle -> lib/index.js, lib/client.js
-pnpm typecheck
-pnpm test           # 38 тестов: core (27) + host (9) + scout (2)
+pnpm build          # tsc -p tsconfig.build.json (host/core) + esbuild browser bundle -> lib/index.js, lib/client.js
+pnpm typecheck      # root (IDE/all) + build (host) + client
+pnpm lint           # строгий ESLint + burn-down baseline (новые находки = fail)
+pnpm arch           # 300 строк/слои/запрет подавлений
+pnpm test           # 43 теста: core (27) + host (9) + scout (2) + rules (5)
+pnpm bench          # микробенч горячих путей core
+pnpm verify         # build + typecheck + lint + arch + test + verify.mjs
 node scripts/verify.mjs   # 10 проверок артефактов/манифеста/бандла
 ```
 
@@ -142,7 +146,7 @@ bash scripts/install-desktop.sh          # бэкап package.json + link + bund
 - **Под капотом:** каждое сообщение — обычный оркестрируемый run (run.origin = 'chat'): маршрут Jev/эвристика, playbook, роли/скилы, DAG задач, независимое ревью и финальный гейт. Режим по умолчанию — **живой**; переключатель «Живой/Демо» в композере (демо — быстрая симуляция без моделей).
 - **Что видно в чате:** маршрут/playbook, команда (роли), глубина ревью и число задач; во время работы — прогресс-бар, статусы задач и текущая задача; по завершении — итог и фрагмент артефакта; при needs_human — причина и ссылка на процесс. Кнопки **«Открыть процесс»** (доска с выбранным run) и **«Итоговый артефакт»** (просмотрщик с комментариями/доработкой).
 - **API/хранение:** POST /api/orchestrator/chat {message, mode?, playbookId?} → {turn, run, state}; ChatTurn {id, roleId: 'teamlead', text, runId, mode, createdAt}; транскрипт — $DSH_HOME/orchestrator/chat.json, в state.chat; новые сообщения доступны после завершения предыдущего чат-run (во время работы композер подсказывает открыть процесс).
-- **Проверено (реальный DSH Web GUI, temp-профиль, demo):** вкладка «Чат» по умолчанию; сообщение → run origin: chat, coding, 4 задачи, финальный гейт pass, completed; в чате — маршрут, команда, прогресс и итог; «Итоговый артефакт» открывает README (11 строк); «Открыть процесс» переключает на доску с выбранным run (4 карточки); после перезагрузки история чата и результат восстанавливаются из chat.json/state; 38/38 тестов.
+- **Проверено (реальный DSH Web GUI, temp-профиль, demo):** вкладка «Чат» по умолчанию; сообщение → run origin: chat, coding, 4 задачи, финальный гейт pass, completed; в чате — маршрут, команда, прогресс и итог; «Итоговый артефакт» открывает README (11 строк); «Открыть процесс» переключает на доску с выбранным run (4 карточки); после перезагрузки история чата и результат восстанавливаются из chat.json/state; 43/43 тестов.
 
 ---
 
@@ -231,10 +235,13 @@ dsh-orchestrator/
 │   ├── core/                 # pure domain: types, protocol, playbooks, router, review gate, run engine, board, prompts, demo
 │   ├── host/                 # service, store, jev-client, runner (demo), runner-dsh, routes, tools, skills loader
 │   └── client/               # React canvas (App, Board, TaskDetail, Team/Skills/Settings, api, model, styles, strings, icons)
-├── skills/                   # 15 встроенных SKILL.md + README
+├── AGENTS.md                 # обязательный контракт агентов/разработчиков
+├── CONTRIBUTING.md           # быстрый цикл, PR checklist, legacy-долг, IDE
+├── docs/architecture/        # file-size-baseline.json + lint-baseline.json (ratchet)
+├── skills/                   # 15 встроенных SKILL.md + README (frontend/backend = правила проекта)
 ├── preview/                  # standalone preview + mock client + screenshot script
-├── test/                     # core.test.ts, host.test.ts (node:test + tsx)
-├── scripts/                  # build-client, build-preview, serve-preview, verify, install-desktop
+├── test/                     # core.test.ts, host.test.ts, scout.test.ts, rules.test.ts (node:test + tsx)
+├── scripts/                  # build-client, build-preview, serve-preview, verify, install-desktop, check-architecture, lint, bench
 ├── docs/
 │   ├── DESIGN.md             # дизайн, корректировки, архитектура, roadmap, ADR
 │   ├── verification.md       # что и как проверено (M0)
@@ -246,6 +253,22 @@ dsh-orchestrator/
 ├── package.json              # dsh.bundle + dsh.client, exports, engines
 └── README.md
 ```
+
+---
+
+## Правила разработки и архитектура
+
+Правила обязательны для агентов и людей; входная точка — [AGENTS.md](AGENTS.md).
+
+- **Файлы ≤300 строк:** новые файлы >300 запрещены; legacy-файлы >300 — только в baseline и не могут расти; при изменении — декомпозиция по ответственности. Сейчас legacy: **28 файлов** (styles.ts, service.ts, mock-data.ts, strings.ts, model.ts, ...), baseline — `docs/architecture/file-size-baseline.json`.
+- **Строжайший TypeScript:** `tsconfig.base.json` (strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes, noPropertyAccessFromIndexSignature, noUnused*, noImplicitReturns, noFallthroughCasesInSwitch, allowUnreachableCode:false) + три конфига: корневой `tsconfig.json` для IDE/ всех файлов (DOM+JSX), `tsconfig.build.json` (host без DOM), `tsconfig.client.json` (client без Node). Ошибок TS — 0; **IDE-проблема исправлена**: раньше корневой tsconfig исключал client/preview/test и не давал DOM/JSX, из-за чего IntelliJ показывал десятки ошибок; теперь корень покрывает всё, а сборка/проверка изолируют слои. Если IDE показывает старые ошибки — перезапустите TypeScript service (IntelliJ: Restart TypeScript Service; VS Code: TypeScript: Restart TS Server).
+- **Строжайший ESLint:** `eslint.config.mjs` — strictTypeChecked + stylisticTypeChecked + unicorn + react/hooks/a11y + complexity ≤10, depth ≤4, max-lines ≤300, function ≤80/25 statements/4 params, no-await-in-loop, no-floating-promises, no-non-null-assertion, restrict-plus/template, архитектурные запреты импортов. **Инлайн-подавления запрещены** (`eslint-disable`, `@ts-ignore`, `@ts-nocheck`, `@ts-expect-error`, `as any`) и ловятся линтером + `pnpm arch`.
+- **Baseline (legacy-долг):** `docs/architecture/lint-baseline.json` — 727 legacy-находок в 243 file/rule-бакетах; `pnpm lint` падает на любом новом нарушении/росте, `pnpm lint:strict` показывает весь долг; baseline обновляется только в сторону уменьшения (`pnpm lint:baseline`, `pnpm arch:baseline`). Полная декомпозиция legacy — план M1 (см. ARCHITECTURE §9).
+- **Производительность — приоритет №1:** O(n) на горячих путях, без O(n²) по tasks/events/chat, ограниченные коллекции (runs 24, events 1000, chat 200, artifact 300KB), Map/Set, параллельный независимый I/O с таймаутами/AbortSignal, атомарные записи; бюджеты и замеры — [docs/PERFORMANCE.md](docs/PERFORMANCE.md), `pnpm bench` (heuristicRoute ~0.003 ms/op, expandPlaybook ~0.002, createRun ~0.006, selectSkills ~0.001, renderSkill ~0.001 на этой машине).
+- **TDD:** Red → Green → Refactor; тест первым; bugfix — regression-тест; без сети/LLM в `pnpm test`; покрытие нового чистого кода ≥90% строк/≥85% ветвей; подробности — [docs/TDD.md](docs/TDD.md).
+- **Архитектура:** слои `core` (чистый) ← `host` (DSH/Node) и `client` (React/DOM); `preview` — dev-only; запреты импортов проверяются ESLint + `pnpm arch`; рецепты расширения и ADR — [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Скилы разработчиков:** правила встроены в [skills/frontend/SKILL.md](skills/frontend/SKILL.md) (компоненты/состояния/доступность/рендер), [skills/backend/SKILL.md](skills/backend/SKILL.md) (контракты/идемпотентность/лимиты), а также [architecture](skills/architecture/SKILL.md), [review-code](skills/review-code/SKILL.md), [testing](skills/testing/SKILL.md), [delivery](skills/delivery/SKILL.md).
+- **Нормативные документы:** [AGENTS.md](AGENTS.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEVELOPMENT_RULES.md](docs/DEVELOPMENT_RULES.md), [docs/TDD.md](docs/TDD.md), [docs/PERFORMANCE.md](docs/PERFORMANCE.md), [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -265,6 +288,8 @@ dsh-orchestrator/
 - UI/UX второй раунд: P0 закрыты (focus-trap/restore, revision-loop, доска+инспектор); P1 частично — touch-targets не везде 44 px, light-контраст в реальном DSH (fallback исправлен), мобильный topbar 3 ряда, Team-карточки не свёрнуты, радиусы не унифицированы полностью; независимый `ui-reviewer` передал находки сообщением (без отдельного файла), они интегрированы в `docs/UI-UX-REVIEW.md` §8;
 - чат с тимлидом: demo-прогон в реальном DSH проверен end-to-end (создание run, прогресс, итог, доска, артефакт, перезагрузка); live-чат отдельно не E2E-проверялся в temp-профиле из-за network-ошибок deepseek-account в temp (в Desktop аккаунт доступен; live quick_answer проверен ранее); live coding/fullstack по-прежнему не проверены;
 - UI/UX: ревью и замеры — на preview и реальном DSH (1600×1000, 420×900, RU/EN, dark/light); полный визуальный аудит на реальном Electron-окне с системными шрифтами и масштабированием ОС не проводился;
+- **Инженерные правила:** legacy-долг зафиксирован baseline'ами (28 файлов >300 строк; 727 lint-находок) и может только уменьшаться; новый код — чистый (0 новых lint/arch-нарушений, 43/43 тестов). Полная декомпозиция legacy-файлов (styles.ts, service.ts, strings.ts, model.ts, UI-панели, тесты/preview) и обнуление lint-baseline — план M1; до этого `pnpm lint`/`pnpm arch` — ratchet (новые нарушения запрещены), а не полный ноль по legacy.
+- **IDE:** корневой `tsconfig.json` теперь покрывает `src`+`preview`+`test` с DOM/JSX/strictest; ошибки TS = 0 (`pnpm typecheck`). IntelliJ/VS Code могут кэшировать старый TS-сервис — перезапустите TypeScript service/переоткройте проект; не добавляйте `@ts-ignore`/исключения.
 - просмотр артефакта/доработка: реальный запуск VS Code/IDEA не выполнялся (проверены `dryRun` и наличие приложений); live-revision с LLM-планировщиком тимлида в temp-профиле не завершён из-за network-ошибок `deepseek-account` и параллельных прогонов (fallback на qwen реализован); demo-доработка с эвристическим планировщиком проверена в UI; запись изменений в реальные файлы репозитория (diff/commit) при доработке не реализована — revision-run создаёт новый текстовый артефакт.
 
 **Ближайшие шаги (M1):** подключить корпоративный VPN и проверить primary DeepSeek 4.1 Flash (Alfagen) в live; живой golden-набор на 5–8 задачах для coding/fullstack/bugfix/design/research (Jev quick_answer и review_only уже прошли live), замер first-pass rate / caught defects / escaped defects / cost; добавить verification-команды и auto-detection; LLM-план тимлида; отчёт по метрикам. Затем M2 (SSE, worktree, расширение Skill Scout на другие источники, метрики) и M3 (multi-machine).
@@ -275,6 +300,12 @@ dsh-orchestrator/
 
 - [docs/DESIGN.md](docs/DESIGN.md) — требования, 11 корректировок, архитектура, гейт, Jev, UI, API, multi-machine, roadmap, риски, ADR.
 - [docs/verification.md](docs/verification.md) — артефакты, команды, реальные результаты M0 и что не проверено.
+- [AGENTS.md](AGENTS.md) — обязательный контракт для агентов/разработчиков (входная точка).
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — базовая архитектура: слои, границы, поток данных, рецепты, ADR, долг и план декомпозиции.
+- [docs/DEVELOPMENT_RULES.md](docs/DEVELOPMENT_RULES.md) — нормативные правила: 300 строк, strict TS/ESLint, сложность/производительность, TDD, безопасность, DoD, baseline.
+- [docs/TDD.md](docs/TDD.md) — TDD-цикл, пирамида, фикстуры, red→green evidence, покрытие, анти-паттерны.
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — бюджеты горячих путей, алгоритмы/IO/фронт/бэк, замеры, риски.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — быстрый цикл, PR checklist, legacy-долг, IDE.
 - [docs/UI-UX-REVIEW.md](docs/UI-UX-REVIEW.md) — дизайн-ревью, замеры отступов, приоритетные находки и что исправлено.
 - [docs/research/dsh-plugin-contract.md](docs/research/dsh-plugin-contract.md) — точный контракт DSH 0.2.2-rc.3, проверенный spike.
 - [docs/research/jev-integration.md](docs/research/jev-integration.md) — System One API, локальные Jev-варианты, пороги, безопасность, открытые вопросы; фактический JEV-9B Core ML (`:8011/decide`) описан в README и [DESIGN §8](docs/DESIGN.md).

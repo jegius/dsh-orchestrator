@@ -412,7 +412,7 @@ export class MockOrchestratorClient implements OrchestratorClient {
     let baseName = 'imported-skill'
     try {
       const parsed = new URL(url)
-      const last = parsed.pathname.split('/').filter(Boolean).pop() ?? ''
+      const last = parsed.pathname.split('/').findLast(Boolean) ?? ''
       const cleaned = decodeURIComponent(last).replace(/\.(md|markdown|txt)$/i, '').replace(/[-_]+/g, ' ').trim()
       if (cleaned !== '') baseName = cleaned
     } catch {
@@ -463,11 +463,11 @@ export class MockOrchestratorClient implements OrchestratorClient {
     await this.wait(signal, 170)
     const current = this.state.settings
     this.state.settings = {
-      execution: { ...current.execution, ...(patch.execution ?? {}) },
-      review: { ...current.review, ...(patch.review ?? {}) },
-      jev: { ...current.jev, ...(patch.jev ?? {}) },
-      planning: { ...current.planning, ...(patch.planning ?? {}) },
-      editor: { ...current.editor, ...(patch.editor ?? {}) },
+      execution: { ...current.execution, ...patch.execution },
+      review: { ...current.review, ...patch.review },
+      jev: { ...current.jev, ...patch.jev },
+      planning: { ...current.planning, ...patch.planning },
+      editor: { ...current.editor, ...patch.editor },
     }
     this.state.jev = simulateJevTest(
       {

@@ -78,7 +78,7 @@ const ROLE_KEYWORDS: Record<RoleId, string[]> = {
   'reviewer': ['review', 'audit', 'code-review', 'security', 'ревью', 'аудит'],
 }
 
-const RISK_PATTERNS: Array<{ label: string; re: RegExp }> = [
+const RISK_PATTERNS: { label: string; re: RegExp }[] = [
   { label: 'prompt-injection', re: /ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions/i },
   { label: 'credential-exfiltration', re: /(?:exfiltrat|harvest|steal)\w*|send\s+(?:the\s+)?(?:api[_-]?key|token|secret|credential)/i },
   { label: 'pipe-to-shell', re: /(?:curl|wget)\s+[^\n|]+\|\s*(?:sudo\s+)?(?:ba)?sh\b/i },
@@ -110,8 +110,8 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 async function fetchWithTimeout(fetchImpl: typeof fetch, url: string, init: RequestInit, signal?: AbortSignal): Promise<Response> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(new Error('timeout')), FETCH_TIMEOUT_MS)
-  const onAbort = () => controller.abort(signal?.reason)
+  const timer = setTimeout(() => { controller.abort(new Error('timeout')); }, FETCH_TIMEOUT_MS)
+  const onAbort = () => { controller.abort(signal?.reason); }
   if (signal) {
     if (signal.aborted) controller.abort(signal.reason)
     else signal.addEventListener('abort', onAbort, { once: true })
@@ -218,7 +218,7 @@ function inferRoles(text: string, queryTokens: readonly string[], requested: rea
   if (requested.length > 0) return [...requested]
   const lower = text.toLowerCase()
   const roles: RoleId[] = []
-  for (const [role, keywords] of Object.entries(ROLE_KEYWORDS) as Array<[RoleId, string[]]>) {
+  for (const [role, keywords] of Object.entries(ROLE_KEYWORDS) as [RoleId, string[]][]) {
     if (role === 'teamlead') continue
     const matches = keywords.filter(keyword => lower.includes(keyword) || queryTokens.some(token => keyword.includes(token) || token.includes(keyword))).length
     if (matches > 0) roles.push(role)
@@ -234,7 +234,7 @@ function qualityScore(raw: string, parsedName: string, parsedDescription: string
   if (headings >= 3) score += 0.06
   else if (headings >= 1) score += 0.03
   if (raw.length >= 1200 && raw.length <= 40_000) score += 0.05
-  if (/\x60{3}|\b(?:example|example usage|usage|пример)\b/i.test(raw)) score += 0.03
+  if (/\u0060{3}|\b(?:example|example usage|usage|пример)\b/i.test(raw)) score += 0.03
   if (/\b(?:when to use|steps?|workflow|checklist|process|instructions|порядок|шаги)\b/i.test(raw)) score += 0.02
   return Math.min(0.25, score)
 }
@@ -263,7 +263,7 @@ function buildWhy(candidate: { name: string; repo: string; stars: number; releva
 
 function parseLlmRanking(text: string): Map<string, { score?: number; why?: string; tags?: string[]; roles?: RoleId[]; reject?: boolean }> {
   const map = new Map<string, { score?: number; why?: string; tags?: string[]; roles?: RoleId[]; reject?: boolean }>()
-  const cleaned = text.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '').trim()
+  const cleaned = text.trim().replace(/^\u0060{3}(?:json)?\s*/i, '').replace(/\s*\u0060{3}$/, '').trim()
   const start = cleaned.indexOf('{')
   const end = cleaned.lastIndexOf('}')
   if (start === -1 || end <= start) return map
@@ -285,7 +285,7 @@ function parseLlmRanking(text: string): Map<string, { score?: number; why?: stri
   else {
     const rawRanked = root?.['ranked'] ?? root?.['candidates'] ?? root?.['results']
     if (Array.isArray(rawRanked)) items = rawRanked
-    else if (asRecord(rawRanked)) items = Object.entries(asRecord(rawRanked) as Record<string, unknown>).map(([url, value]) => ({ url, ...(asRecord(value) ?? {}) }))
+    else if (asRecord(rawRanked)) items = Object.entries(asRecord(rawRanked)!).map(([url, value]) => ({ url, ...asRecord(value) }))
   }
   for (const item of items) {
     const record = asRecord(item)
@@ -311,8 +311,8 @@ function buildAnalysisPrompt(query: string, candidates: readonly ScoutCandidate[
   lines.push('Allowed roles: ' + Object.keys(ROLE_KEYWORDS).join(', '))
   lines.push('Return ONLY one valid JSON object with no prose/fences: {"ranked":[{"url":"...","score":0.0,"why":"short reason in the query language, max 140 chars","tags":["..."],"roles":["..."],"reject":false}]}. Keep it compact; escape quotes inside strings.')
   lines.push('')
-  for (let index = 0; index < candidates.length; index += 1) {
-    const candidate = candidates[index]!
+  for (const [index, candidate_] of candidates.entries()) {
+    const candidate = candidate_
     lines.push('--- CANDIDATE ' + (index + 1) + ' ---')
     lines.push('url: ' + candidate.url)
     lines.push('repo: ' + candidate.repo + ' (' + candidate.stars + ' stars)')

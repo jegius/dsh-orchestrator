@@ -28,6 +28,16 @@ Requirements and acceptance criteria; constraints (stack, runtime, data, securit
 8. **Make it testable and deliverable.** Map each must requirement to a design element and a verification method (unit, integration, contract, E2E, manual). Define rollout, migration and backfill, feature flags if needed, rollback, observability, and documentation.
 9. **Record the ADR and risks.** Write an ADR with context, decision, alternatives considered, consequences including accepted downsides, status, and open questions. List risks with likelihood, impact, mitigation, and a trigger for revisiting. State non-goals and unresolved questions.
 
+
+
+## Project engineering rules (binding; see AGENTS.md, docs/ARCHITECTURE.md, docs/DEVELOPMENT_RULES.md, docs/TDD.md, docs/PERFORMANCE.md)
+
+- Designs must fit the baseline layers: pure core <- host (DSH/Node) and pure core <- client (React); client never imports host/node/DSH runtime; preview never imports host. Changing boundaries requires ADR + updating scripts/check-architecture.mjs and eslint.config.mjs.
+- Every design names the file decomposition (<=300 lines per code file), test plan (TDD: pure core unit, host contracts, UI E2E), complexity/performance budget (complexity <=10, no O(n^2) hot paths, bounded collections, parallel independent I/O with timeouts) and the acceptance evidence; no design may rely on inline lint/TS suppressions or baseline growth.
+- Prefer the smallest design that meets requirements; new dependencies need an ADR (size/security/performance); state ownership, idempotency, path confinement and owner-only routes must be explicit.
+- Legacy oversized files and lint debt are baseline-only and may not grow; propose decomposition slices instead of adding to them.
+- Verification plan must list exact pnpm commands (typecheck, pnpm lint strict, pnpm arch, pnpm test, pnpm bench, pnpm verify) and UI/Playwright evidence where relevant.
+
 ## Checklist and quality bar
 
 Every must requirement traces to a design element and a verification method; contracts are concrete enough for an independent implementer and tester; data ownership, consistency, migration, failure, security, and rollback paths are defined; a real alternative is compared; the ADR records consequences; write scopes do not overlap; scale claims have a mechanism or stated assumption; non-goals and open questions are explicit. The bar: implementable and testable without asking the architect to fill gaps.

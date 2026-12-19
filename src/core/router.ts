@@ -13,7 +13,7 @@ import type {
   RoutingSource,
   SkillRecord,
 } from './types.ts'
-import { BUILTIN_PLAYBOOKS, PLAYBOOK_IDS, getPlaybook } from './playbooks.ts'
+import { BUILTIN_PLAYBOOKS,  getPlaybook } from './playbooks.ts'
 
 export interface RouterCatalog {
   playbooks: readonly Playbook[]
@@ -113,9 +113,7 @@ function classifyPlaybook(request: string, catalog: RouterCatalog): PlaybookId {
 
   const fullstackReady = hasRole(catalog, 'frontend-dev') && hasRole(catalog, 'backend-dev') && hasRole(catalog, 'teamlead')
 
-  if (fullstack && (implement || fix || fullstackReady) && !informational) {
-    if (fullstackReady) return 'fullstack'
-  }
+  if (fullstack && (implement || fix || fullstackReady) && !informational && fullstackReady) return 'fullstack'
   if (review && !implement && !fixAction) return 'review_only'
   if (fix || fixAction) return 'bugfix'
   if (design && !implement) return 'design'
@@ -151,7 +149,7 @@ function selectedDevRoles(request: string, catalog: RouterCatalog, mode: 'single
 function rolesForPlaybook(playbookId: PlaybookId, request: string, catalog: RouterCatalog): { roleIds: string[]; expertRoleId?: string } {
   const lead = leadFallback(catalog)
   const reviewer = reviewerFallback(catalog)
-  const add = (list: string[], id: string | undefined): void => addRole(list, catalog, id)
+  const add = (list: string[], id: string | undefined): void => { addRole(list, catalog, id); }
   const finish = (list: string[], expertRoleId?: string): { roleIds: string[]; expertRoleId?: string } => {
     // Order: lead, experts, reviewer. Deduplicate while preserving order.
     const ordered: string[] = []
@@ -263,7 +261,7 @@ export function heuristicRoute(request: string, catalog: RouterCatalog, override
   }
   const playbook = catalog.playbooks.find(item => item.id === playbookId) ?? getPlaybook(playbookId) ?? BUILTIN_PLAYBOOKS[0]!
   const roles = rolesForPlaybook(playbook.id, request, catalog)
-  let roleIds = [...roles.roleIds]
+  const roleIds = [...roles.roleIds]
   for (const extra of overrides.roleIds ?? []) {
     if (!roleIds.includes(extra)) roleIds.push(extra)
   }
@@ -280,7 +278,7 @@ export function heuristicRoute(request: string, catalog: RouterCatalog, override
   const expertRoleId = requestedExpert
     ?? roles.expertRoleId
     ?? (playbook.id === 'quick_answer' ? chooseExpertRole(catalog, request, roleIds) : undefined)
-  let skillIds = skillsForRoles(roleIds, catalog, playbook.id)
+  const skillIds = skillsForRoles(roleIds, catalog, playbook.id)
   for (const extra of overrides.extraSkillIds ?? []) {
     if (!skillIds.includes(extra)) skillIds.push(extra)
   }
@@ -382,7 +380,7 @@ export function buildJevRequest(request: string, catalog: RouterCatalog): JevReq
   return { state, questions }
 }
 
-function isConfidentNoul(answer: JevAnswer | undefined, minConfidence = 0.70): answer is JevAnswer {
+function isConfidentNoul(answer: JevAnswer | undefined, minConfidence = 0.7): answer is JevAnswer {
   if (!answer || typeof answer.noul !== 'boolean') return false
   const confidence = answer.confidence ?? 1
   return confidence >= minConfidence
@@ -401,7 +399,7 @@ function choiceAnswer(answers: JevAnswers, id: string): JevAnswer | undefined {
  */
 export function routeFromJev(answers: JevAnswers, request: string, catalog: RouterCatalog, meta: JevRouteMeta = {}): RoutingDecision | undefined {
   if (!answers || typeof answers !== 'object') return undefined
-  const threshold = Math.max(0.60, meta.confidenceThreshold ?? 0.60)
+  const threshold = Math.max(0.6, meta.confidenceThreshold ?? 0.6)
   const playbookAnswer = choiceAnswer(answers, 'playbook')
   if (!playbookAnswer) return undefined
   if ((playbookAnswer.confidence ?? 0) < threshold) return undefined
@@ -418,18 +416,18 @@ export function routeFromJev(answers: JevAnswers, request: string, catalog: Rout
   const playbook = catalog.playbooks.find(item => item.id === playbookId) ?? getPlaybook(playbookId)
   if (!playbook) return undefined
   const base = heuristicRoute(request, catalog, { playbookId })
-  let roleIds = [...base.roleIds]
+  const roleIds = [...base.roleIds]
   // Optional expert roles: insert before reviewer; never remove mandatory roles.
   for (const roleId of JEV_ROLE_CANDIDATES) {
     const answer = answers[ROLE_QUESTION_PREFIX + roleId]
     if (!isConfidentNoul(answer)) continue
     if (!answer.noul) continue
     if (!hasRole(catalog, roleId) || roleIds.includes(roleId)) continue
-    const reviewerIndex = roleIds.findIndex(id => id === 'reviewer')
+    const reviewerIndex = roleIds.indexOf('reviewer')
     if (reviewerIndex === -1) roleIds.push(roleId)
     else roleIds.splice(reviewerIndex, 0, roleId)
   }
-  let skillIds = [...base.skillIds]
+  const skillIds = [...base.skillIds]
   for (const [id, answer] of Object.entries(answers)) {
     if (!id.startsWith(SKILL_QUESTION_PREFIX)) continue
     const skillId = id.slice(SKILL_QUESTION_PREFIX.length)
@@ -494,7 +492,7 @@ export function applyRoutingOverrides(route: RoutingDecision, overrides: Routing
     reviewDepth: overrides.reviewDepth ?? route.reviewDepth,
     ...(overrides.playbookId !== undefined && overrides.playbookId !== route.playbookId ? { playbookId: overrides.playbookId } : {}),
     source: route.source === 'jev' || route.source === 'llm-router' ? route.source : 'user',
-    overrides: { ...(route.overrides ?? {}), ...overrides },
+    overrides: { ...route.overrides, ...overrides },
   }
 }
 
@@ -505,7 +503,7 @@ export function catalogRevision(catalog: RouterCatalog): string {
     roles: catalog.roles.map(role => [role.id, role.enabled, role.skillIds]),
     skills: catalog.skills.map(skill => [skill.id, skill.version, skill.trust]),
   })
-  let hash = 0x811c9dc5
+  let hash = 0x811C9DC5
   for (let index = 0; index < payload.length; index += 1) {
     hash ^= payload.charCodeAt(index)
     hash = Math.imul(hash, 0x01000193) >>> 0
@@ -513,4 +511,5 @@ export function catalogRevision(catalog: RouterCatalog): string {
   return hash.toString(16).padStart(8, '0')
 }
 
-export { PLAYBOOK_IDS }
+
+export {PLAYBOOK_IDS} from './playbooks.ts'

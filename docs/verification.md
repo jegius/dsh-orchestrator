@@ -13,15 +13,21 @@ cd ~/IdeaProjects/dsh-orchestrator
 pnpm install
 pnpm build
 pnpm typecheck
+pnpm lint
+pnpm arch
 pnpm test
+pnpm bench
 node scripts/verify.mjs
 ```
 
 Результат:
 
-- `pnpm build` — PASS: `tsc -p tsconfig.json` (host+core → `lib/index.js`, `lib/host`, `lib/core`) + `esbuild` → `lib/client.js` (~584 KB, CJS closure-factory).
-- `pnpm typecheck` — PASS: host/core (`tsconfig.json`) и client (`tsconfig.client.json`).
-- `pnpm test` — **38/38 PASS**: `test/core.test.ts` (27) + `test/host.test.ts` (9) + `test/scout.test.ts` (2), `node:test` + `tsx`, ~0.3 s.
+- `pnpm build` — PASS: `tsc -p tsconfig.build.json` (host+core → `lib/index.js`, `lib/host`, `lib/core`) + `esbuild` → `lib/client.js` (~595 KB, CJS closure-factory).
+- `pnpm typecheck` — PASS: root/IDE (`tsconfig.json` — все `src`+`preview`+`test`, DOM+JSX+strictest, 0 ошибок), host (`tsconfig.build.json`, без DOM), client (`tsconfig.client.json`, без Node).
+- `pnpm test` — **43/43 PASS**: `test/core.test.ts` (27) + `test/host.test.ts` (9) + `test/scout.test.ts` (2) + `test/rules.test.ts` (5), `node:test` + `tsx`.
+- `pnpm lint` — **PASS**: strict ESLint; 727 legacy findings in baseline, **0 new**; `lint:strict` показывает весь долг.
+- `pnpm arch` — **PASS**: 57 code files; 28 legacy >300 в baseline; 0 новых oversize/роста/нарушений слоёв/подавлений.
+- `pnpm bench` — все hot-path в бюджете (heuristicRoute 0.0029 ms/op, expandPlaybook 0.0016, createRun 0.0061, selectSkillsForTask 0.0010, renderSkillBlock 0.0010).
 - `node scripts/verify.mjs` — **10/10 PASS**: манифест, `dsh.bundle.patch`, `dsh.client`, `engines.dsh`, `exports`, 15 встроенных скилов, loader-envelope, exports `apply/inject`, только React externals, отсутствие node/host импортов в client, host default export + версия.
 
 Что покрывают тесты:
@@ -115,7 +121,7 @@ Demo-run (fullstack): `POST /api/orchestrator/demo` с запросом про C
 - **Quarantine:** `POST /skills/import` с `activate:true` → **201**, `skill.trust='quarantined'`, `quarantine=true`, скил **не** попадает в selectable-каталог; явное сохранение (`POST /skills` с id) → `trust='community'`.
 - **Manual override + final gate:** при `maxRevisionsPerTask:0` fullstack demo → `impl-frontend` blocked, run `needs_human`; `manual_accept` → **200**, задача `done` (`[demo:revise, manual:pass]`), run продолжает, `tests` блокируется; после восстановления лимитов и `retry_task` → `tests` проходит, финальный ревьюер возвращает `verdict=pass`, но движок выносит `decision=escalate` и run → `needs_human` с причиной «tasks without an independent reviewer pass (manual acceptance is not a reviewer pass)». То есть manual-accept не считается независимым ревью и не завершает run.
 - **Cancel:** `cancel` на `needs_human` → **200**, run `cancelled`; повторный `cancel` → 200 no-op; `cancelled` не показывается на доске (архивируется), `progress.cancelled` учитывается.
-- **Финальный смоук после всех правок:** scratch-хост перезапущен с финальной сборкой; `run-3f111a87` (coding, 4 задачи) прошёл `plan → architecture → impl-frontend → tests`, 2 доработки, финальный гейт `pass`, `completed`; health/state 200. Финальные счётчики: 38/38 тестов, build/typecheck/verify PASS.
+- **Финальный смоук после всех правок:** scratch-хост перезапущен с финальной сборкой; `run-3f111a87` (coding, 4 задачи) прошёл `plan → architecture → impl-frontend → tests`, 2 доработки, финальный гейт `pass`, `completed`; health/state 200. Финальные счётчики: 43/43 тестов, build/typecheck/verify PASS.
 - **R1/R2/R3/R6:** финальный гейт теперь явно отклоняет неизвестный вердикт (тест); retry/replan не сбрасывают бюджет ревизий — семантика задокументирована, `finishedAt` очищается; docs-остатки (write-scope overlap, `./client` types, `engines.dsh`, ссылка на отчёт) исправлены; Jev confidence — вероятность выбранного варианта (тест).
 - **Reviewer timeout/exception:** в task-review цикл добавлен один повтор (`continue`), затем block/needs_human; в финальном гейте — аналогично; safety (нет auto-pass) сохранён.
 - **Jev:** choice confidence берётся из вероятности выбранного варианта (fallback top probability/`confidence`); `apiKeyEnv` ограничен Jev-выделенными именами (`JEV_*`, `JEVSTYLE_*`, `TYPESAFE_*`, `AUTOJEV_*`, `KEV_*`).
@@ -158,7 +164,7 @@ Live-прогоны (реальные DSH-субагенты, `ctx.subagents.sta
 - `run-6bbad6da` (Jev → quick_answer, live): эксперт `system-analyst` — `qwen-tailscale` (artifact evidence: `Produced by system-analyst via DSH subagent qwen-tailscale/...`); ревьюер — primary `alfagen` недоступен → fallback `deepseek-account/deepseek-flash` (2 события `task.model_fallback`; `reviewerModel` в обоих раундах = `deepseek-account/deepseek-flash`). Раунд 1: reviewer нашёл **blocker** (ответ оборван, не две фразы) → `revise`; раунд 2: `pass`; run `completed`. Это демонстрирует реальный self-validation цикл и fallback.
 - `run-c12fbc80` (review_only, live, `playbookId` задан явно): задача-ревьюер `reviewer` — primary `alfagen` → fallback `deepseek-account` (в artifact evidence: `subagent` + `model fallback`, событие `task.model_fallback`); teamlead-ревьюер — тоже fallback (`Reviewer model alfagen... unavailable; used fallback deepseek-account...`); `pass`, `completed`.
 - Primary **Alfagen не проверен live**: `alfagen.moscow.alfaintra.net` не резолвится (`10.171.84.19` не отвечает; `trac info` → `Idle`), поэтому все smart-роли в этих прогонах использовали fallback. После подключения корпоративного VPN нужно повторить live-прогон и убедиться, что primary Alfagen отвечает (fallback при этом не используется).
-- Тесты: `modelCandidates` (primary+fallback, дубликат пропускается), JEV-9B `/decide` mock + auto-detect, confident-false noul, Jev confidence; 38/38 PASS.
+- Тесты: `modelCandidates` (primary+fallback, дубликат пропускается), JEV-9B `/decide` mock + auto-detect, confident-false noul, Jev confidence; 43/43 PASS.
 
 ## 3.5. UI-фиксы и новые возможности (реальный DSH Web GUI, temp-профиль = desktop-конфиг + credentials)
 
@@ -212,6 +218,16 @@ Live-прогоны (реальные DSH-субагенты, `ctx.subagents.sta
 - **Геометрия чата:** `.orch-chat-head` и `.orch-chat-composer` — 980 px по центру; замер headerX=450, composerX=450, w=980; свежий E2E: «Чат 1», результат, «Открыть процесс»/«Итоговый артефакт». Existing-run card в пустом чате при наличии run (preview: 1).
 - **Прочее:** busy Enter — no-op + очистка error при завершении; autoscroll только pinned/новый turn; thread `role=log aria-live`; EN-копирайт без «(s)», «Team Lead»/«тимлид», RU «Запуск не найден»; полные примеры-подсказки; light fallback `ink-3 #5b667a`; chat user-meta 10.5/0.9; request-line скрыт на Board/Chat; touch-targets 36/40–44 (частично); `prefers-reduced-motion`.
 - **Осталось (P1/P2, M1):** touch-targets не везде 44; light-контраст в реальном DSH (fallback исправлен, DSH-токен может перекрыть); mobile topbar 3 ряда; collapsed-роли Team; полная шкала радиусов; «Jev fallback»/«Живой»; scroll-affordance доски на 420; live-чат отдельно не E2E; роль-титулы из данных на англ.
+
+## 3.10. Инженерные правила, IDE/TS, lint/arch ratchet, TDD и bench
+
+- **IDE-ошибки:** причина — корневой `tsconfig.json` был host-конфигом (исключал `src/client`, `preview`, `test`, без DOM/JSX): IntelliJ показывал десятки ошибок в client/preview. Исправлено: `tsconfig.base.json` (strictest) + корневой solution `tsconfig.json` (все `src`+`preview`+`test`, DOM+JSX) + `tsconfig.build.json` (host, без DOM) + `tsconfig.client.json` (client, без Node). `tsc -p tsconfig.json --noEmit` — **0 ошибок**; `pnpm typecheck` (root+build+client) — 0. Инлайн-подавлений нет; `@ts-*`/`eslint-disable` запрещены и проверяются.
+- **Строгий TS:** 71 ошибка strictest-флагов (exactOptionalPropertyTypes, noPropertyAccessFromIndexSignature, noUnused*, noImplicitReturns и др.) исправлена в коде/типах; 0 осталось. `noUncheckedIndexedAccess`, `noNonNul` (ESLint), `as any` — под запретом; `exactOptionalPropertyTypes` отражён в типах (`| undefined` там, где поле очищается).
+- **ESLint strict:** `eslint.config.mjs` — strictTypeChecked + stylisticTypeChecked + unicorn + react/hooks/a11y + complexity/perf/import boundaries + запрет подавлений. Auto-fix применён к legacy (31 файл, стилевые правки; 2 регрессии типов исправлены — аугментации `dsh-client-connection`/`sidebar.client`, `findLast`/lib ES2023). Единственный `eslint-disable` (`TeamPanel` exhaustive-deps) удалён: deps исправлены (`[client, t]`).
+- **Ratchet:** `pnpm lint` — 727 legacy-находок (243 бакета) в baseline, **0 новых**; `pnpm lint:strict` — весь долг; `pnpm arch` — 57 code files, 28 legacy >300 в baseline, 0 новых/роста/нарушений слоёв/подавлений/отсутствующих обязательных файлов; `scripts/check-architecture.mjs`, `scripts/lint.mjs` (baseline сравнение), `scripts/bench.mjs`; новые файлы и rules-тесты — 0 lint-находок. `lint:strict` и `arch` входят в `pnpm verify`.
+- **TDD/тесты:** `test/rules.test.ts` (5): arch ratchet PASS + размеры; запрет подавлений/as any; чистота core; новые файлы вне lint-baseline; правила в скилах. Итого **43/43**; `test:watch`, `test:coverage`, `bench` добавлены. `test:coverage` — инструмент, порог-гейт после декомпозиции тестов (M1).
+- **Правила/архитектура/скилы:** `AGENTS.md`, `docs/ARCHITECTURE.md` (слои, поток, рецепты, ADR, долг), `docs/DEVELOPMENT_RULES.md`, `docs/TDD.md`, `docs/PERFORMANCE.md`, `CONTRIBUTING.md`, `.editorconfig`; правила в `skills/frontend`, `skills/backend`, `skills/architecture`, `skills/review-code`, `skills/testing`, `skills/delivery`; `skills/README.md`. `pnpm bench` — все hot-path в бюджете (см. §1).
+- **Ограничения:** legacy-долг (28 файлов >300, 727 lint) не обнулён — baseline; полная декомпозиция и burn-down — M1 (ARCHITECTURE §9). ESLint-правила `explicit-function-return-type`/unicorn-стилистика отключены точечно в конфиге (не инлайн) как шумные для legacy; strictTypeChecked/сложность/архитектура/подавления — включены. Coverage-порог не гейтится. Реальный IntelliJ после изменения tsconfig не перезапускался (проверено `tsc` и симуляция root-конфига; пользователю — Restart TypeScript Service).
 
 ## 4. Canvas в реальном Web GUI (Playwright)
 

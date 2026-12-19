@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { RoleId, SkillRecord, SkillTrust } from '../core/types.ts'
+import type { SkillRecord, SkillTrust } from '../core/types.ts'
 
 export interface ParsedSkillMarkdown {
   meta: Record<string, string | string[]>
@@ -34,7 +34,7 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMarkdown {
     if (!match) continue
     const key = match[1]!
     if (!FRONTMATTER_KEYS.has(key)) continue
-    let value = match[2]!.trim()
+    const value = match[2]!.trim()
     if (value.startsWith('[') && value.endsWith(']')) {
       meta[key] = value.slice(1, -1).split(',').map(part => unquote(part.trim())).filter(Boolean)
     } else {
@@ -78,7 +78,7 @@ export function skillFromMarkdown(id: string, raw: string, fallback: Partial<Ski
   const name = asString(meta['name'], fallback.name ?? id)
   const description = asString(meta['description'], fallback.description ?? '')
   const version = asString(meta['version'], fallback.version ?? '0.1.0')
-  const roles = (asList(meta['roles']).length > 0 ? asList(meta['roles']) : (fallback.roles ?? [])) as RoleId[]
+  const roles = (asList(meta['roles']).length > 0 ? asList(meta['roles']) : (fallback.roles ?? []))
   const tags = asList(meta['tags']).length > 0 ? asList(meta['tags']) : (fallback.tags ?? [])
   const source = asString(meta['source']) === 'builtin' ? 'builtin' : (fallback.source ?? 'user')
   const trust = normalizeTrust(asString(meta['trust']) || fallback.trust || (source === 'builtin' ? 'curated' : 'community'))

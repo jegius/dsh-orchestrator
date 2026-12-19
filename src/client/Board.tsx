@@ -382,7 +382,7 @@ function TaskCard({ task, run, state, t, selected, onSelect }: TaskCardProps) {
       data-selected={selected ? 'true' : undefined}
       aria-current={selected ? 'true' : undefined}
       title={t('card.open')}
-      onClick={() => onSelect(task.id)}
+      onClick={() => { onSelect(task.id); }}
     >
       <span className="orch-card-top">
         <span className="orch-card-key" title={task.key}>{clip(task.key, 18)}</span>
@@ -514,7 +514,7 @@ export function BoardView({
       const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
       card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
     })
-    return () => window.cancelAnimationFrame(frame)
+    return () => { window.cancelAnimationFrame(frame); }
   }, [detailOpen, selectedTaskId])
 
   return (

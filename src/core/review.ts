@@ -4,7 +4,7 @@ import type {
   FindingCategory,
   FindingSeverity,
   GateDecision,
-  GateOutcome,
+  
   Review,
   ReviewCheck,
   ReviewCriterion,
@@ -12,7 +12,7 @@ import type {
   ReviewVerdict,
   Run,
   Task,
-  TaskStatus,
+  
 } from './types.ts'
 
 const SEVERITIES: FindingSeverity[] = ['blocker', 'major', 'minor', 'nit']
@@ -141,7 +141,7 @@ export function parseReviewText(rawText: string): unknown {
   }
   // Some models fence the JSON in the middle of a prose answer.
   const fence = /\u0060{3}(?:json)?\s*([\s\S]*?)\u0060{3}/i.exec(text)
-  if (fence && fence[1]) return tryParse(fence[1].trim())
+  if (fence?.[1]) return tryParse(fence[1].trim())
   return undefined
 }
 
@@ -381,7 +381,7 @@ export function evaluateGate(review: Review, task: Task, limits: ReviewLimits, o
   const missingCommands: string[] = []
   for (const command of requiredCommands) {
     if (!command.required) continue
-    const matched = review.checks.some(check => check.required === true && checkMatchesCommand(check, command.command, command.name))
+    const matched = review.checks.some(check => check.required && checkMatchesCommand(check, command.command, command.name))
     if (!matched) missingCommands.push(command.name)
   }
   const requireCodeCheck = task.producesCode === true || task.verification?.requireDiff === true || (task.stage === 'implementation') || (task.stage === 'integration') || (task.stage === 'fix')
@@ -559,4 +559,5 @@ export function buildRevisionFeedback(review: Review, task?: Pick<Task, 'accepta
   return text.length > 6000 ? text.slice(0, 5999) + '…' : text
 }
 
-export type { GateOutcome, TaskStatus }
+
+export {type GateOutcome, type TaskStatus} from './types.ts'

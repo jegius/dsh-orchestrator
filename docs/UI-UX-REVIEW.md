@@ -100,7 +100,7 @@
 - **Chat revision loop (реальный DSH, demo):** source run-cf9bebec → artifact → line 2 + comment → send → вкладка «Чат» осталась, «Тимлид ведёт доработку…», plan «Доработка #1: Backend developer · backend, testing, planning, architecture»; revision run-1e274b3b completed (backend-dev, final pass), source revision completed; в чате «Готово — доработка прошла финальный гейт», «Итоговый артефакт (доработка 1)», «Открыть процесс» → доска, run-1e274b3b, карточка revision; скриншоты dsh-chat-revision.png, dsh-chat-revision-running.png, dsh-chat-process.png.
 - **Chat одноосевая геометрия:** headerX=450, composerX=450, w=980; свежий E2E: вкладка «Чат 1», результат, кнопки «Открыть процесс»/«Итоговый артефакт»; dsh-chat-empty.png, dsh-chat-done.png.
 - **Существующий run в пустом чате:** preview — existing card=1, кнопки «Открыть процесс»/«Итоговый артефакт».
-- **38/38 тестов**, build/typecheck/verify — PASS.
+- **38/38 тестов** на момент ревью (после добавления `test/rules.test.ts` — **43/43**), build/typecheck/verify — PASS.
 
 ## 10. Итог и что осталось
 

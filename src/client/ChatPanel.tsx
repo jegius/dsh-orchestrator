@@ -208,12 +208,12 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
           ) : null}
 
           <div className="orch-chat-actions">
-            <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => onOpenRun(viewRun.id)}>
+            <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => { onOpenRun(viewRun.id); }}>
               <Icon name="board" size={12} />
               {t('chat.openProcess')}
             </button>
             {artifactRun !== undefined ? (
-              <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => onOpenArtifact(artifactRun.id)}>
+              <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => { onOpenArtifact(artifactRun.id); }}>
                 <Icon name="file" size={12} />
                 {isRevisionView ? t('chat.openArtifactRevision', { n: revisions.length }) : t('chat.openArtifact')}
               </button>
@@ -276,12 +276,12 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
                   <span>{t('chat.existingRun', { request: clip(existingRun.request, 70) })}</span>
                 </div>
                 <div className="orch-chat-existing-actions">
-                  <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => onOpenRun(existingRun.id)}>
+                  <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => { onOpenRun(existingRun.id); }}>
                     <Icon name="board" size={12} />
                     {t('chat.openProcess')}
                   </button>
                   {existingRun.artifact !== undefined ? (
-                    <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={() => onOpenArtifact(existingRun.id)}>
+                    <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={() => { onOpenArtifact(existingRun.id); }}>
                       <Icon name="file" size={12} />
                       {t('chat.openArtifact')}
                     </button>
@@ -354,7 +354,7 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
               type="button"
               className="orch-seg-btn"
               aria-pressed={mode === 'live'}
-              onClick={() => setMode('live')}
+              onClick={() => { setMode('live'); }}
               disabled={sending || busy}
               title={t('run.mode.liveHint')}
             >
@@ -365,7 +365,7 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
               type="button"
               className="orch-seg-btn"
               aria-pressed={mode === 'demo'}
-              onClick={() => setMode('demo')}
+              onClick={() => { setMode('demo'); }}
               disabled={sending || busy}
               title={t('run.mode.demoHint')}
             >

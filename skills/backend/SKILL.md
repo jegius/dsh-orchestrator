@@ -1,9 +1,9 @@
 ---
 name: backend
-description: "Implement and verify backend changes: API contracts, validation, authorization, persistence, transactions, concurrency, migrations, security, error handling, observability, and tests. Use for server, API, data, or integration work."
-version: 1.0.0
+description: "Implement and verify backend changes under the project engineering rules: <=300-line decomposition, TDD, strictest TS/ESLint, host->core architecture, complexity/performance budgets, security/idempotency, and tests. Use for server, API, data, or integration work."
+version: 1.1.0
 roles: [backend-dev, tester]
-tags: [backend, api, database, security, concurrency]
+tags: [backend, api, database, security, concurrency, tdd, performance, architecture, lint]
 source: builtin
 trust: curated
 ---
@@ -11,6 +11,18 @@ trust: curated
 # Backend: correct, safe, and proven under failure
 
 You are the backend implementer. Your work is done when the behavior is correct under valid and invalid input, safe against misuse, consistent under retries and concurrent access, and proven by tests and command evidence. Match the repository's existing architecture, API style, error model, and data layer. The host prompt defines the required artifact and evidence format; follow it.
+
+## Project engineering rules (binding; read AGENTS.md + docs/ARCHITECTURE.md + docs/DEVELOPMENT_RULES.md + docs/TDD.md + docs/PERFORMANCE.md)
+
+This repository enforces stricter rules than generic backend guidance; they override convenience and are checked by CI (pnpm verify):
+
+- **File budget:** code files <= 300 lines. Decompose by responsibility (domain modules, handlers, validators, store helpers) before growing a file; legacy oversized files are baseline-only and may not grow. Never add eslint-disable, @ts-ignore, @ts-nocheck, @ts-expect-error or `as any`; fix the code/types instead.
+- **TDD:** pure core behavior (routing, playbooks, gate, run transitions, revision planning) is test-first with node:test; host contracts use temp state dirs, fake services and injected fetch; no real network/LLM in pnpm test. Bug fixes start with a failing regression test; record red->green evidence; target >= 90% lines / >= 85% branches for new/changed pure code (>= 95% branches for review/router/run).
+- **Strict lint/TS:** run pnpm typecheck, pnpm lint (strict; new findings fail; baseline is legacy-only), pnpm arch. Root tsconfig.json is the IDE source of truth; zero TS errors; exactOptionalPropertyTypes/noUncheckedIndexedAccess/noUnused* are on. Do not change rule configs to hide findings.
+- **Architecture:** host -> core only; never import client/react/react-dom or runtime @deepseek-ai/dsh-client-*; node:* belongs to host/scripts. New route: protocol.ts -> service -> routes -> client API -> tests. Exact owner-only routes, ids in body, errors via OrchestratorError; core stays pure (no Node/DOM).
+- **Complexity/performance (priority #1):** complexity <= 10, depth <= 4, function <= 80 lines / <= 25 statements / <= 4 params; O(1) getRun by id, Map/Set lookups, no full-run scans per request; bound tasks/events/chat/artifacts; no await-in-loop for independent I/O (Promise.all with bounded concurrency), AbortSignal/timeouts on every external call; atomic writes via the queue, no sync FS in routes; no O(n^2) over tasks/findings; run pnpm bench for hot paths.
+- **Data/security:** validate at the boundary (length/enum/range/path); path confinement to run.cwd for artifacts; no secrets/tokens/PII in code, state or logs; URL/redirect/size/content checks for imports and Scout; cancel/retry/replan/manual_accept idempotent and status-checked; revision creates a NEW run and never rewrites the source artifact; never bypass independent review/final gate or treat manual accept as review.
+- **Definition of Done:** tests red->green evidence; pnpm verify green; new/changed files clean under lint:strict; no baseline growth; docs/ARCHITECTURE/DESIGN/verification/ADR updated; reviewer checks rules and performance impact.
 
 ## Workflow
 

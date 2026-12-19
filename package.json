@@ -24,7 +24,9 @@
     "skills",
     "README.md",
     "docs",
-    "LICENSE"
+    "LICENSE",
+    "AGENTS.md",
+    "CONTRIBUTING.md"
   ],
   "private": true,
   "license": "UNLICENSED",
@@ -50,10 +52,18 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.build.json --noEmit && tsc -p tsconfig.client.json --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "verify:smoke": "node scripts/verify.mjs",
-    "verify": "pnpm build && pnpm typecheck && pnpm test && node scripts/verify.mjs",
+    "verify": "pnpm build && pnpm typecheck && pnpm lint && pnpm arch && pnpm test && node scripts/verify.mjs",
     "preview:build": "node scripts/build-preview.mjs",
     "preview:serve": "node scripts/serve-preview.mjs",
-    "clean": "node scripts/clean.mjs"
+    "clean": "node scripts/clean.mjs",
+    "test:watch": "node --import tsx --test --watch test/*.test.ts",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage test/*.test.ts",
+    "lint": "node scripts/lint.mjs",
+    "lint:strict": "eslint src preview test scripts eslint.config.mjs",
+    "lint:baseline": "node scripts/lint.mjs --update",
+    "arch": "node scripts/check-architecture.mjs",
+    "arch:baseline": "node scripts/check-architecture.mjs --update",
+    "bench": "node --import tsx scripts/bench.mjs"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "3.19.0"

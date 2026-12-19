@@ -146,9 +146,8 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
       .catch((err: unknown) => { if (alive) setCatalogError(describeError(t, err)) })
       .finally(() => { if (alive) setCatalogLoading(false) })
     return () => { alive = false }
-    // Load once per mount; the refresh button re-reads the DSH catalog.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client])
+    // Reload only when the client or the translator changes; refresh re-reads the catalog.
+  }, [client, t])
 
   // Keep non-dirty drafts in sync with server snapshots (other tab, poll, save).
   useEffect(() => {
@@ -355,7 +354,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                       type="checkbox"
                       checked={protectedReviewer ? true : draft.enabled}
                       disabled={protectedReviewer}
-                      onChange={event => editDraft(role.id, { enabled: event.target.checked })}
+                      onChange={event => { editDraft(role.id, { enabled: event.target.checked }); }}
                     />
                     <span className="orch-switch-track"><span className="orch-switch-thumb" /></span>
                     {t('team.enabled')}
@@ -365,7 +364,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                       type="checkbox"
                       checked={protectedReviewer ? true : draft.canReview}
                       disabled={protectedReviewer}
-                      onChange={event => editDraft(role.id, { canReview: event.target.checked })}
+                      onChange={event => { editDraft(role.id, { canReview: event.target.checked }); }}
                     />
                     <span className="orch-switch-track"><span className="orch-switch-thumb" /></span>
                     {t('team.canReview')}
@@ -391,7 +390,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                   <input
                     className="orch-input"
                     value={draft.title}
-                    onChange={event => editDraft(role.id, { title: event.target.value })}
+                    onChange={event => { editDraft(role.id, { title: event.target.value }); }}
                     aria-invalid={titleInvalid ? 'true' : undefined}
                     autoComplete="off"
                   />
@@ -401,7 +400,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                   <input
                     className="orch-input"
                     value={draft.description}
-                    onChange={event => editDraft(role.id, { description: event.target.value })}
+                    onChange={event => { editDraft(role.id, { description: event.target.value }); }}
                     autoComplete="off"
                   />
                 </label>
@@ -414,7 +413,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                     type="button"
                     className="orch-seg-btn"
                     aria-pressed={draft.modelKind === 'dsh'}
-                    onClick={() => editDraft(role.id, { modelKind: 'dsh' })}
+                    onClick={() => { editDraft(role.id, { modelKind: 'dsh' }); }}
                   >
                     <Icon name="cpu" size={12} />
                     {t('team.modelKind.dsh')}
@@ -423,7 +422,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                     type="button"
                     className="orch-seg-btn"
                     aria-pressed={draft.modelKind === 'openai'}
-                    onClick={() => editDraft(role.id, { modelKind: 'openai' })}
+                    onClick={() => { editDraft(role.id, { modelKind: 'openai' }); }}
                   >
                     <Icon name="zap" size={12} />
                     {t('team.modelKind.openai')}
@@ -455,7 +454,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                         <select
                           className="orch-select"
                           value={draft.model}
-                          onChange={event => editDraft(role.id, { model: event.target.value })}
+                          onChange={event => { editDraft(role.id, { model: event.target.value }); }}
                           aria-invalid={modelInvalid ? 'true' : undefined}
                         >
                           {!modelInCatalog && draft.model !== '' ? <option value={draft.model}>{draft.model} — {t('team.modelsCurrent')}</option> : null}
@@ -478,7 +477,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                           className="orch-input"
                           value={draft.provider}
                           placeholder={t('team.providerPlaceholder')}
-                          onChange={event => editDraft(role.id, { provider: event.target.value })}
+                          onChange={event => { editDraft(role.id, { provider: event.target.value }); }}
                           aria-invalid={modelInvalid ? 'true' : undefined}
                           autoComplete="off"
                           spellCheck={false}
@@ -490,7 +489,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                           className="orch-input"
                           value={draft.model}
                           placeholder={t('team.modelPlaceholder')}
-                          onChange={event => editDraft(role.id, { model: event.target.value })}
+                          onChange={event => { editDraft(role.id, { model: event.target.value }); }}
                           aria-invalid={modelInvalid ? 'true' : undefined}
                           autoComplete="off"
                           spellCheck={false}
@@ -507,7 +506,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                         className="orch-input"
                         value={draft.baseUrl}
                         placeholder={t('team.baseUrlPlaceholder')}
-                        onChange={event => editDraft(role.id, { baseUrl: event.target.value })}
+                        onChange={event => { editDraft(role.id, { baseUrl: event.target.value }); }}
                         aria-invalid={modelInvalid ? 'true' : undefined}
                         autoComplete="off"
                         spellCheck={false}
@@ -519,7 +518,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                         className="orch-input"
                         value={draft.model}
                         placeholder={t('team.modelPlaceholder')}
-                        onChange={event => editDraft(role.id, { model: event.target.value })}
+                        onChange={event => { editDraft(role.id, { model: event.target.value }); }}
                         aria-invalid={modelInvalid ? 'true' : undefined}
                         autoComplete="off"
                         spellCheck={false}
@@ -531,7 +530,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                         className="orch-input"
                         value={draft.apiKeyEnv}
                         placeholder="JEV_API_KEY"
-                        onChange={event => editDraft(role.id, { apiKeyEnv: event.target.value })}
+                        onChange={event => { editDraft(role.id, { apiKeyEnv: event.target.value }); }}
                         autoComplete="off"
                         spellCheck={false}
                       />
@@ -562,7 +561,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                           aria-pressed={selected}
                           disabled={!selectable && !selected}
                           title={!selectable ? `${skill.description} — ${t('skills.quarantinedCannotSelect')}` : skill.description}
-                          onClick={() => toggleSkill(role.id, skill.id, 'skillIds')}
+                          onClick={() => { toggleSkill(role.id, skill.id, 'skillIds'); }}
                         >
                           <span className="orch-pick-dot" aria-hidden="true" />
                           {skill.name}
@@ -594,7 +593,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                           aria-pressed={selected}
                           disabled={!selectable && !selected}
                           title={!selectable ? `${skill.description} — ${t('skills.quarantinedCannotSelect')}` : skill.description}
-                          onClick={() => toggleSkill(role.id, skill.id, 'reviewSkillIds')}
+                          onClick={() => { toggleSkill(role.id, skill.id, 'reviewSkillIds'); }}
                         >
                           <span className="orch-pick-dot" aria-hidden="true" />
                           {skill.name}
@@ -612,7 +611,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                   className="orch-textarea"
                   rows={5}
                   value={draft.systemPrompt}
-                  onChange={event => editDraft(role.id, { systemPrompt: event.target.value })}
+                  onChange={event => { editDraft(role.id, { systemPrompt: event.target.value }); }}
                   spellCheck={false}
                 />
                 <span className="orch-hint">{t('team.systemPromptHint')}</span>
@@ -632,7 +631,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                         aria-pressed={draft.accent === entry.id}
                         aria-label={t('team.accentAria', { name })}
                         title={name}
-                        onClick={() => editDraft(role.id, { accent: entry.id })}
+                        onClick={() => { editDraft(role.id, { accent: entry.id }); }}
                       />
                     )
                   })}
@@ -658,7 +657,7 @@ export function TeamPanel({ state, client, t, onSnapshot, notify }: TeamPanelPro
                 <button
                   type="button"
                   className="orch-btn orch-btn-ghost orch-btn-sm"
-                  onClick={() => resetRole(role)}
+                  onClick={() => { resetRole(role); }}
                   disabled={!dirty || saving}
                 >
                   <Icon name="rotate" size={12} />

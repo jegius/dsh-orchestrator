@@ -268,7 +268,7 @@ export function latestReview(task: Task): Review | undefined {
 
 export function earlierReviews(task: Task): Review[] {
   const latest = latestReview(task)
-  return task.reviews.filter(review => review !== latest).slice().reverse()
+  return task.reviews.filter(review => review !== latest).reverse()
 }
 
 export interface FindingCounts {
@@ -301,7 +301,7 @@ export function severityOrder(severity: FindingSeverity): number {
 }
 
 export function sortFindings(findings: readonly Finding[]): Finding[] {
-  return findings.slice().sort((a, b) => severityOrder(a.severity) - severityOrder(b.severity))
+  return [...findings].sort((a, b) => severityOrder(a.severity) - severityOrder(b.severity))
 }
 
 export function severityKey(severity: FindingSeverity): StringKey {
@@ -765,7 +765,7 @@ export function dependencyKeys(run: Run, task: Task): string[] {
 }
 
 export function taskEvents(run: Run, taskId: TaskId) {
-  return run.events.filter(event => event.taskId === taskId).slice().sort((a, b) => a.seq - b.seq)
+  return run.events.filter(event => event.taskId === taskId).sort((a, b) => a.seq - b.seq)
 }
 
 // ---------------------------------------------------------------------------

@@ -48,14 +48,14 @@ export function clone<T>(value: T): T {
 
 export function hashOf(text: string): string {
   let h1 = 2166136261
-  let h2 = 0x9e3779b9
+  let h2 = 0x9E3779B9
   for (let i = 0; i < text.length; i += 1) {
     const code = text.charCodeAt(i)
     h1 = Math.imul(h1 ^ code, 16777619) >>> 0
     h2 = Math.imul(h2 ^ (code + i), 2246822519) >>> 0
   }
   const chunk = (seed: number): string => seed.toString(16).padStart(8, '0')
-  return (chunk(h1) + chunk(h2) + chunk(h1 ^ 0x5bd1e995) + chunk(h2 ^ 0x1b873593) + chunk(h1 + 0x27d4eb2f) + chunk(h2 + 0x165667b1) + chunk(h1 ^ h2) + chunk((h1 + h2) >>> 0)).slice(0, 64)
+  return (chunk(h1) + chunk(h2) + chunk(h1 ^ 0x5BD1E995) + chunk(h2 ^ 0x1B873593) + chunk(h1 + 0x27D4EB2F) + chunk(h2 + 0x165667B1) + chunk(h1 ^ h2) + chunk((h1 + h2) >>> 0)).slice(0, 64)
 }
 
 export function slugify(text: string): string {
@@ -208,7 +208,7 @@ function buildEvents(
   taskKeyToId: Map<string, string>,
   baseSeq = 0,
 ): { events: RunEvent[]; eventSeq: number } {
-  const sorted = seeds.slice().sort((a, b) => b.minutesAgo - a.minutesAgo)
+  const sorted = [...seeds].sort((a, b) => b.minutesAgo - a.minutesAgo)
   let seq = baseSeq
   const events: RunEvent[] = sorted.map(seed => {
     seq += 1
@@ -690,7 +690,7 @@ export function buildMainRun(now: number, limits: OrchestratorSettings['review']
     ],
     confidence: 0.93,
     source: 'demo',
-    createdAt: minutes(5.0),
+    createdAt: minutes(5),
   })
 
   const beReview1 = (): Review => ({
@@ -929,8 +929,8 @@ export function buildMainRun(now: number, limits: OrchestratorSettings['review']
       latestReviewId: 'rev-fixtures-1',
       createdAt: minutes(6.68),
       startedAt: minutes(6.68),
-      finishedAt: minutes(5.0),
-      updatedAt: minutes(5.0),
+      finishedAt: minutes(5),
+      updatedAt: minutes(5),
     },
     {
       key: 'be-export',
@@ -1102,13 +1102,13 @@ export function buildMainRun(now: number, limits: OrchestratorSettings['review']
     { minutesAgo: 8.6, type: 'task.reviewed', message: 'architecture passed review (round 2)', taskKey: 'architecture' },
     { minutesAgo: 8.6, type: 'task.done', message: 'architecture moved to done; plan and implementation unlocked', taskKey: 'architecture' },
     { minutesAgo: 8.55, type: 'task.started', message: 'teamlead started plan (attempt 1)', taskKey: 'plan' },
-    { minutesAgo: 7.0, type: 'task.artifact', message: 'plan submitted an artifact', taskKey: 'plan' },
+    { minutesAgo: 7, type: 'task.artifact', message: 'plan submitted an artifact', taskKey: 'plan' },
     { minutesAgo: 6.7, type: 'task.reviewed', message: 'plan passed review (round 1)', taskKey: 'plan' },
     { minutesAgo: 6.7, type: 'task.done', message: 'plan moved to done', taskKey: 'plan' },
     { minutesAgo: 6.68, type: 'task.started', message: 'tester started contract-fixtures (attempt 1)', taskKey: 'contract-fixtures' },
     { minutesAgo: 5.25, type: 'task.artifact', message: 'contract-fixtures submitted an artifact', taskKey: 'contract-fixtures' },
-    { minutesAgo: 5.0, type: 'task.reviewed', message: 'contract-fixtures passed review (round 1)', taskKey: 'contract-fixtures' },
-    { minutesAgo: 5.0, type: 'task.done', message: 'contract-fixtures moved to done', taskKey: 'contract-fixtures' },
+    { minutesAgo: 5, type: 'task.reviewed', message: 'contract-fixtures passed review (round 1)', taskKey: 'contract-fixtures' },
+    { minutesAgo: 5, type: 'task.done', message: 'contract-fixtures moved to done', taskKey: 'contract-fixtures' },
     { minutesAgo: 4.98, type: 'task.started', message: 'backend-dev started be-export (attempt 1)', taskKey: 'be-export' },
     { minutesAgo: 4.96, type: 'task.started', message: 'frontend-dev started fe-export-dialog (attempt 1)', taskKey: 'fe-export-dialog' },
     { minutesAgo: 4.9, type: 'task.started', message: 'tester started be-export-tests (attempt 1)', taskKey: 'be-export-tests' },
@@ -1309,29 +1309,29 @@ export function buildBugfixRun(now: number, limits: OrchestratorSettings['review
     { minutesAgo: 171.5, type: 'run.created', message: 'Run created for: Fix timezone drift in the monthly billing report' },
     { minutesAgo: 171.4, type: 'route.decided', message: 'Jev selected bugfix with strict review (confidence 0.87, 64 ms)' },
     { minutesAgo: 171.3, type: 'run.started', message: 'Run started in demo mode' },
-    { minutesAgo: 171.0, type: 'task.started', message: 'system-analyst started reproduce', taskKey: 'reproduce' },
-    { minutesAgo: 169.0, type: 'task.artifact', message: 'reproduce submitted an artifact', taskKey: 'reproduce' },
-    { minutesAgo: 168.0, type: 'task.reviewed', message: 'reproduce passed review (round 1)', taskKey: 'reproduce' },
-    { minutesAgo: 168.0, type: 'task.done', message: 'reproduce moved to done', taskKey: 'reproduce' },
+    { minutesAgo: 171, type: 'task.started', message: 'system-analyst started reproduce', taskKey: 'reproduce' },
+    { minutesAgo: 169, type: 'task.artifact', message: 'reproduce submitted an artifact', taskKey: 'reproduce' },
+    { minutesAgo: 168, type: 'task.reviewed', message: 'reproduce passed review (round 1)', taskKey: 'reproduce' },
+    { minutesAgo: 168, type: 'task.done', message: 'reproduce moved to done', taskKey: 'reproduce' },
     { minutesAgo: 167.5, type: 'task.started', message: 'backend-dev started root-cause', taskKey: 'root-cause' },
-    { minutesAgo: 163.0, type: 'task.artifact', message: 'root-cause submitted an artifact', taskKey: 'root-cause' },
-    { minutesAgo: 162.0, type: 'task.reviewed', message: 'root-cause passed review (round 1)', taskKey: 'root-cause' },
-    { minutesAgo: 162.0, type: 'task.done', message: 'root-cause moved to done', taskKey: 'root-cause' },
+    { minutesAgo: 163, type: 'task.artifact', message: 'root-cause submitted an artifact', taskKey: 'root-cause' },
+    { minutesAgo: 162, type: 'task.reviewed', message: 'root-cause passed review (round 1)', taskKey: 'root-cause' },
+    { minutesAgo: 162, type: 'task.done', message: 'root-cause moved to done', taskKey: 'root-cause' },
     { minutesAgo: 161.5, type: 'task.started', message: 'backend-dev started fix', taskKey: 'fix' },
-    { minutesAgo: 151.0, type: 'task.artifact', message: 'fix submitted an artifact', taskKey: 'fix' },
-    { minutesAgo: 148.0, type: 'task.reviewed', message: 'fix returned for revision (round 1): 1 major finding (DST boundary)', taskKey: 'fix' },
-    { minutesAgo: 148.0, type: 'task.revised', message: 'fix returned to backend-dev with required fixes', taskKey: 'fix' },
+    { minutesAgo: 151, type: 'task.artifact', message: 'fix submitted an artifact', taskKey: 'fix' },
+    { minutesAgo: 148, type: 'task.reviewed', message: 'fix returned for revision (round 1): 1 major finding (DST boundary)', taskKey: 'fix' },
+    { minutesAgo: 148, type: 'task.revised', message: 'fix returned to backend-dev with required fixes', taskKey: 'fix' },
     { minutesAgo: 147.5, type: 'task.started', message: 'backend-dev started fix (attempt 2)', taskKey: 'fix' },
     { minutesAgo: 143.5, type: 'task.artifact', message: 'fix submitted a revised artifact', taskKey: 'fix' },
-    { minutesAgo: 142.0, type: 'task.reviewed', message: 'fix passed review (round 2)', taskKey: 'fix' },
-    { minutesAgo: 142.0, type: 'task.done', message: 'fix moved to done', taskKey: 'fix' },
+    { minutesAgo: 142, type: 'task.reviewed', message: 'fix passed review (round 2)', taskKey: 'fix' },
+    { minutesAgo: 142, type: 'task.done', message: 'fix moved to done', taskKey: 'fix' },
     { minutesAgo: 141.5, type: 'task.started', message: 'tester started regression', taskKey: 'regression' },
-    { minutesAgo: 138.0, type: 'task.artifact', message: 'regression submitted an artifact', taskKey: 'regression' },
-    { minutesAgo: 137.0, type: 'task.reviewed', message: 'regression passed review (round 1)', taskKey: 'regression' },
-    { minutesAgo: 137.0, type: 'task.done', message: 'regression moved to done', taskKey: 'regression' },
+    { minutesAgo: 138, type: 'task.artifact', message: 'regression submitted an artifact', taskKey: 'regression' },
+    { minutesAgo: 137, type: 'task.reviewed', message: 'regression passed review (round 1)', taskKey: 'regression' },
+    { minutesAgo: 137, type: 'task.done', message: 'regression moved to done', taskKey: 'regression' },
     { minutesAgo: 136.8, type: 'run.final_review_started', message: 'Final gate started' },
     { minutesAgo: 136.2, type: 'run.final_reviewed', message: 'Final gate passed (round 1)' },
-    { minutesAgo: 136.0, type: 'run.completed', message: 'Run completed: all criteria traced, no blocking findings' },
+    { minutesAgo: 136, type: 'run.completed', message: 'Run completed: all criteria traced, no blocking findings' },
   ]
   const { events, eventSeq } = buildEvents(runId, eventSeeds, now, taskKeyToId)
 
@@ -1399,8 +1399,8 @@ export function buildBugfixRun(now: number, limits: OrchestratorSettings['review
     limits: { ...limits },
     createdAt: minutes(171.5),
     startedAt: minutes(171.3),
-    finishedAt: minutes(136.0),
-    updatedAt: minutes(136.0),
+    finishedAt: minutes(136),
+    updatedAt: minutes(136),
     revision: 31,
     eventSeq,
     events,
@@ -1526,7 +1526,7 @@ export function createSimulatedRun(input: SimulatedRunInput, limits: Orchestrato
   roles.add(REVIEWER_ID)
   roles.add('teamlead')
   const skillIds = new Set<string>()
-  tasks.forEach(task => task.skillIds.forEach(id => skillIds.add(id)))
+  tasks.forEach(task => { task.skillIds.forEach(id => skillIds.add(id)); })
   skillIds.add('review-core')
   skillIds.add('review-final')
   const events: RunEvent[] = [

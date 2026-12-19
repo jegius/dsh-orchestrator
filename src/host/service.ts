@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type {} from '@deepseek-ai/dsh-subagent'
+
 import type {
   Artifact,
   ArtifactComment,
@@ -148,7 +148,7 @@ function clipText(text: string, max: number): string {
 }
 
 function extractJsonObject(text: string): Record<string, unknown> | undefined {
-  const cleaned = text.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '').trim()
+  const cleaned = text.trim().replace(/^\u0060{3}(?:json)?\s*/i, '').replace(/\s*\u0060{3}$/, '').trim()
   const start = cleaned.indexOf('{')
   const end = cleaned.lastIndexOf('}')
   if (start === -1 || end <= start) return undefined
@@ -265,9 +265,7 @@ function validateSettingsPatch(patch: SettingsPatch): void {
     if (e.demoDelayMs !== undefined) assertFiniteInt('execution.demoDelayMs', e.demoDelayMs, 0, 10_000)
     if (e.memberProvider !== undefined && (typeof e.memberProvider !== 'string' || e.memberProvider.trim().length === 0)) throw badRequest('execution.memberProvider must be a non-empty string.')
   }
-  if (patch.editor) {
-    if (patch.editor.default !== undefined && patch.editor.default !== 'vscode' && patch.editor.default !== 'idea') throw badRequest('editor.default must be vscode or idea.')
-  }
+  if (patch.editor?.default !== undefined && patch.editor.default !== 'vscode' && patch.editor.default !== 'idea') throw badRequest('editor.default must be vscode or idea.')
   if (patch.review) {
     const r = patch.review
     if (r.maxRevisionsPerTask !== undefined) assertFiniteInt('review.maxRevisionsPerTask', r.maxRevisionsPerTask, 0, 10)
@@ -283,11 +281,9 @@ function validateSettingsPatch(patch: SettingsPatch): void {
     if (j.apiKeyEnv !== undefined && j.apiKeyEnv.trim() !== '' && !/^(JEV|JEVSTYLE|TYPESAFE|AUTOJEV|KEV)_[A-Z0-9_]*$/i.test(j.apiKeyEnv.trim())) {
       throw badRequest('jev.apiKeyEnv must name a Jev-dedicated environment variable (JEV_*, JEVSTYLE_*, TYPESAFE_*, AUTOJEV_*, KEV_*). Do not reuse model-provider keys.')
     }
-    if (j.confidenceThreshold !== undefined) {
-      if (typeof j.confidenceThreshold !== 'number' || !Number.isFinite(j.confidenceThreshold) || j.confidenceThreshold < 0 || j.confidenceThreshold > 1) {
+    if (j.confidenceThreshold !== undefined && (typeof j.confidenceThreshold !== 'number' || !Number.isFinite(j.confidenceThreshold) || j.confidenceThreshold < 0 || j.confidenceThreshold > 1)) {
         throw badRequest('jev.confidenceThreshold must be between 0 and 1.')
       }
-    }
     if (j.baseUrl !== undefined && j.baseUrl.trim() !== '') {
       let parsed: URL
       try { parsed = new URL(j.baseUrl.trim()) } catch { throw badRequest('jev.baseUrl must be a valid http(s) URL.') }
@@ -326,7 +322,7 @@ interface LlmDirectory {
   stream?(options: {
     provider: string
     model: string
-    messages: Array<{ role: 'user'; content: Array<{ type: 'text'; text: string }> }>
+    messages: { role: 'user'; content: { type: 'text'; text: string }[] }[]
     maxTokens?: number
     temperature?: number
     signal?: AbortSignal
@@ -504,7 +500,7 @@ export class OrchestratorService extends Service {
       try {
         const models = await Promise.race([
           llm.listModels(route.id),
-          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000)),
+          new Promise<never>((_, reject) => setTimeout(() => { reject(new Error('timeout')); }, 5000)),
         ])
         return {
           id: route.id,
@@ -722,7 +718,7 @@ export class OrchestratorService extends Service {
     if (explicitPlaybook && !getPlaybook(explicitPlaybook)) throw badRequest('Unknown playbook: ' + explicitPlaybook)
     const cwd = this.resolveCwd(input.cwd, options.parent, mode)
     const overrides: RoutingOverrides = {
-      ...(input.overrides ?? {}),
+      ...input.overrides,
       ...(explicitPlaybook ? { playbookId: explicitPlaybook } : {}),
     }
     if (overrides.reviewDepth !== undefined && !['light', 'standard', 'strict'].includes(overrides.reviewDepth)) throw badRequest('reviewDepth must be light, standard or strict.')
@@ -997,7 +993,7 @@ export class OrchestratorService extends Service {
         await this.persist(run)
       }
       if (signal.aborted || isCancelledRun(run)) return
-      if (!resolved || !resolved.ok) {
+      if (!resolved?.ok) {
         await this.blockTask(run, taskId, 'Reviewer failed to produce a valid verdict after retries: ' + (resolved?.errors.join('; ') ?? 'no result'))
         return
       }
@@ -1033,7 +1029,7 @@ export class OrchestratorService extends Service {
   private async withDeadline<T>(parent: AbortSignal, ms: number, label: string, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     if (parent.aborted) throw new Error(parent.reason instanceof Error ? parent.reason.message : 'aborted')
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(new Error('timeout after ' + ms + 'ms during ' + label)), Math.max(1, ms))
+    const timer = setTimeout(() => { controller.abort(new Error('timeout after ' + ms + 'ms during ' + label)); }, Math.max(1, ms))
     const signal = AbortSignal.any([parent, controller.signal])
     try {
       return await operation(signal)
@@ -1135,7 +1131,7 @@ export class OrchestratorService extends Service {
         }
       }
       if (signal.aborted || isCancelledRun(run)) return
-      if (!resolved || !resolved.ok) {
+      if (!resolved?.ok) {
         run.status = 'needs_human'
         run.statusReason = 'Final reviewer failed to produce a valid verdict: ' + (resolved?.errors.join('; ') ?? 'no result')
         run.finishedAt = nowIso()
@@ -1340,7 +1336,7 @@ export class OrchestratorService extends Service {
   private notifyWaiters(runId: RunId): void {
     const set = this.waiters.get(runId)
     if (!set) return
-    for (const listener of [...set]) listener()
+    for (const listener of set) listener()
   }
 
   async runAction(runId: RunId, input: RunActionRequest): Promise<RunActionResponse> {
@@ -1492,19 +1488,32 @@ export class OrchestratorService extends Service {
       if (patch.canReview === false) throw badRequest('The independent reviewer role must keep canReview=true: every task requires an independent review gate.')
       if (patch.reviewSkillIds !== undefined && patch.reviewSkillIds.length === 0) throw badRequest('The independent reviewer role must keep at least one review skill.')
     }
-    const allowed: Array<keyof Omit<UpdateRoleRequest, 'roleId'>> = ['title', 'description', 'systemPrompt', 'model', 'skillIds', 'reviewSkillIds', 'canReview', 'accent', 'enabled']
+    const allowed: (keyof Omit<UpdateRoleRequest, 'roleId'>)[] = ['title', 'description', 'systemPrompt', 'model', 'skillIds', 'reviewSkillIds', 'canReview', 'accent', 'enabled']
     const clean: Partial<RoleConfig> = {}
     for (const key of allowed) {
       const value = (patch as unknown as Record<string, unknown>)[key]
       if (value === undefined) continue
-      if (key === 'enabled' || key === 'canReview') {
+      switch (key) {
+      case 'enabled': 
+      case 'canReview': {
         if (typeof value !== 'boolean') throw badRequest(key + ' must be a boolean.')
-      } else if (key === 'model') {
+      
+      break;
+      }
+      case 'model': {
         // validated above
-      } else if (key === 'skillIds' || key === 'reviewSkillIds') {
+      
+      break;
+      }
+      case 'skillIds': 
+      case 'reviewSkillIds': {
         // validated above
-      } else if (typeof value !== 'string') {
+      
+      break;
+      }
+      default: if (typeof value !== 'string') {
         throw badRequest(key + ' has an invalid type.')
+      }
       }
       ;(clean as Record<string, unknown>)[key] = value
     }
@@ -1820,7 +1829,7 @@ export class OrchestratorService extends Service {
     const heuristicSkills = [...new Set([
       ...chosenRole.skillIds.filter(id => selectable.some(skill => skill.id === id)),
       ...skillScores.filter(item => item.score > 1).slice(0, 3).map(item => item.skill.id),
-    ])].slice(0, 4) as SkillId[]
+    ])].slice(0, 4)
     const commentCriteria = comments.map((comment, index) => 'Revision comment ' + (index + 1) + ' addressed: ' + clipText(comment.text, 110))
     const baseCriteria = [
       'All revision comments are addressed or explicitly explained in the updated artifact',
@@ -1859,7 +1868,7 @@ export class OrchestratorService extends Service {
           const roleId = typeof parsed?.['roleId'] === 'string' ? parsed['roleId'] : ''
           const roleOk = roles.find(role => role.id === roleId)
           const skillIds = Array.isArray(parsed?.['skillIds'])
-            ? (parsed['skillIds'] as unknown[]).filter((id): id is string => typeof id === 'string' && selectable.some(skill => skill.id === id)).slice(0, 4) as SkillId[]
+            ? (parsed['skillIds'] as unknown[]).filter((id): id is string => typeof id === 'string' && selectable.some(skill => skill.id === id)).slice(0, 4)
             : []
           if (roleOk && (skillIds.length > 0 || Array.isArray(parsed?.['skillIds']))) {
             const llmCriteria = Array.isArray(parsed?.['acceptanceCriteria'])
@@ -2045,7 +2054,7 @@ export class OrchestratorService extends Service {
     // Try the cheap/account routes first, then any other registered provider that
     // advertises a model. The mutable provider/model fields reflect the route that
     // actually answered, so audit notes and revision plans name the real model.
-    const candidates: Array<{ provider: string; model: string }> = []
+    const candidates: { provider: string; model: string }[] = []
     const add = (providerId: string): void => {
       const match = providers.find(item => item.id === providerId && item.models.length > 0)
       const first = match?.models[0]
@@ -2064,7 +2073,7 @@ export class OrchestratorService extends Service {
         for (const candidate of candidates) {
           let text = ''
           const controller = new AbortController()
-          const timer = setTimeout(() => controller.abort(new Error('timeout')), 35_000)
+          const timer = setTimeout(() => { controller.abort(new Error('timeout')); }, 35_000)
           try {
             for await (const chunk of runtime.stream!({
               provider: candidate.provider,
@@ -2106,7 +2115,7 @@ export class OrchestratorService extends Service {
     if (input.query.length > 240) throw badRequest('query must be at most 240 characters.')
     const knownRoles = new Set(this.store.getRoles().map(role => role.id))
     const roles = Array.isArray(input.roles)
-      ? input.roles.filter((role): role is RoleId => typeof role === 'string' && knownRoles.has(role as RoleId))
+      ? input.roles.filter((role): role is RoleId => typeof role === 'string' && knownRoles.has(role))
       : []
     const limit = typeof input.limit === 'number' && Number.isFinite(input.limit) ? Math.min(5, Math.max(1, Math.trunc(input.limit))) : 3
     const query = input.query.trim()
@@ -2177,7 +2186,7 @@ export class OrchestratorService extends Service {
     if (patch === null || typeof patch !== 'object') throw badRequest('Expected a JSON object.')
     validateSettingsPatch(patch)
     const current = this.store.getSettings()
-    const merged = mergeSettings(current, patch as Partial<OrchestratorSettings>)
+    const merged = mergeSettings(current, patch)
     await this.store.updateSettings(merged)
     this.stateRevision += 1
     void this.refreshJevStatus()

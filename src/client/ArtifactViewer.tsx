@@ -106,7 +106,7 @@ export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapsho
       }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('keydown', onKeyDown); }
   }, [onClose])
 
   const lines = useMemo(() => (read?.content ?? '').replace(/\r\n/g, '\n').split('\n'), [read])
@@ -265,14 +265,14 @@ export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapsho
               {read?.truncated === true ? <span className="orch-pill orch-pill-xs" data-tone="warn">{t('artifact.truncated')}</span> : null}
               <span className="orch-role-head-spacer" />
               {selection !== null ? (
-                <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => beginComment(selection)}>
+                <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => { beginComment(selection); }}>
                   <Icon name="message" size={12} />
                   {t('artifact.commentSelection')}
                 </button>
               ) : (
                 <span className="orch-hint">{t('artifact.selectHint')}</span>
               )}
-              <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={() => beginComment({})}>
+              <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={() => { beginComment({}); }}>
                 <Icon name="plus" size={12} />
                 {t('artifact.generalComment')}
               </button>
@@ -286,7 +286,7 @@ export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapsho
                   {anchor.quote !== undefined ? <span className="orch-artifact-quote">“{anchor.quote}”</span> : null}
                   {anchor.file !== undefined ? <span className="orch-artifact-anchor-file">{anchor.file}</span> : null}
                 </div>
-                <button type="button" className="orch-icon-btn orch-btn-sm" onClick={() => setAnchor(null)} aria-label={t('artifact.anchorRemove')} title={t('artifact.anchorRemove')}>
+                <button type="button" className="orch-icon-btn orch-btn-sm" onClick={() => { setAnchor(null); }} aria-label={t('artifact.anchorRemove')} title={t('artifact.anchorRemove')}>
                   <Icon name="x" size={11} />
                 </button>
               </div>
@@ -315,11 +315,11 @@ export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapsho
                         className="orch-art-ln"
                         aria-label={t('artifact.lineCommentAria', { line: lineNumber })}
                         title={t('artifact.lineCommentAria', { line: lineNumber })}
-                        onClick={() => beginComment({ line: lineNumber, ...(read.file !== undefined ? { file: read.file } : {}) })}
+                        onClick={() => { beginComment({ line: lineNumber, ...(read.file !== undefined ? { file: read.file } : {}) }); }}
                       >
                         {lineNumber}
                       </button>
-                      <span className="orch-art-text">{line === '' ? '\u00a0' : line}</span>
+                      <span className="orch-art-text">{line === '' ? '\u00A0' : line}</span>
                     </div>
                   )
                 })}
@@ -369,7 +369,7 @@ export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapsho
                       </span>
                       {comment.file !== undefined ? <span className="orch-artifact-anchor-file">{comment.file}</span> : null}
                       <span className="orch-role-head-spacer" />
-                      <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={() => removeComment(comment.key)} disabled={sending}>
+                      <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={() => { removeComment(comment.key); }} disabled={sending}>
                         <Icon name="x" size={11} />
                         {t('artifact.removeComment')}
                       </button>
@@ -484,7 +484,7 @@ export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapsho
               <textarea
                 className="orch-textarea"
                 value={note}
-                onChange={event => setNote(event.target.value)}
+                onChange={event => { setNote(event.target.value); }}
                 placeholder={t('artifact.notePlaceholder')}
                 rows={2}
                 aria-label={t('artifact.noteAria')}

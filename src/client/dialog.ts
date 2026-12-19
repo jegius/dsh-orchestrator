@@ -14,7 +14,7 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>): void {
     const node = ref.current
     if (node === null) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const focusables = (): HTMLElement[] => Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(element => {
+    const focusables = (): HTMLElement[] => [...node.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(element => {
       if (element.hasAttribute('disabled')) return false
       if (element.getAttribute('aria-hidden') === 'true') return false
       const style = window.getComputedStyle(element)

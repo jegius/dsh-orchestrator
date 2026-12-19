@@ -192,9 +192,9 @@ test('settings: defaults are valid, merge clamps and does not mutate base', () =
 })
 
 test('roles: merge keeps identity and skills; default role set covers the archetypes', () => {
-  const ids = BUILTIN_ROLES.map(role => role.id)
+  const ids = new Set(BUILTIN_ROLES.map(role => role.id))
   for (const id of ['teamlead', 'solution-architect', 'system-analyst', 'researcher', 'frontend-dev', 'backend-dev', 'tester', 'reviewer']) {
-    assert.ok(ids.includes(id), id)
+    assert.ok(ids.has(id), id)
   }
   const base = BUILTIN_ROLES.find(role => role.id === 'reviewer')!
   const merged = mergeRoleConfig(base, { title: 'Custom reviewer', model: { kind: 'openai', baseUrl: 'http://127.0.0.1:8000/v1', model: 'qwen' }, skillIds: ['review-core'] })
@@ -206,7 +206,7 @@ test('roles: merge keeps identity and skills; default role set covers the archet
 })
 
 test('heuristic routing: all seven playbooks and RU/EN requests', () => {
-  const cases: Array<[string, string]> = [
+  const cases: [string, string][] = [
     ['What is a closure in JavaScript?', 'quick_answer'],
     ['Explain why our build is slow and how to speed it up', 'quick_answer'],
     ['Как работает event loop в Node.js?', 'quick_answer'],
@@ -588,7 +588,7 @@ test('prompts: include criteria, skills, artifact/evidence, revision context and
   assert.match(review, /every criterion/i)
   assert.ok(review.length < 60_000)
 
-  const finalPrompt = buildFinalReviewPrompt({ run, role: BUILTIN_ROLES.find(candidate => candidate.id === 'teamlead')!, skills: selectSkillsForTask({ skillIds: run.finalReview.skillIds, roleId: 'teamlead' }, skills, BUILTIN_ROLES.find(candidate => candidate.id === 'teamlead')!) })
+  const finalPrompt = buildFinalReviewPrompt({ run, role: BUILTIN_ROLES.find(candidate => candidate.id === 'teamlead')!, skills: selectSkillsForTask({ skillIds: run.finalReview.skillIds, roleId: 'teamlead' }, skills, BUILTIN_ROLES.find(candidate => candidate.id === 'teamlead')) })
   assert.match(finalPrompt, /final delivery gate/i)
   assert.match(finalPrompt, /impl-backend/)
   assert.match(finalPrompt, /"verdict"/)
@@ -748,10 +748,10 @@ test('Jev routing: a confident no on needs_code/needs_research does not escalate
   const request = 'What is a closure in JavaScript?'
   const route = routeFromJev({
     playbook: { choice: 'quick_answer', confidence: 0.91 },
-    needs_code: { noul: false, confidence: 0.90 },
+    needs_code: { noul: false, confidence: 0.9 },
     needs_research: { noul: false, confidence: 0.88 },
-    review_depth: { choice: 'standard', confidence: 0.80 },
-  }, request, catalog, { confidenceThreshold: 0.70 })
+    review_depth: { choice: 'standard', confidence: 0.8 },
+  }, request, catalog, { confidenceThreshold: 0.7 })
   assert.equal(route?.playbookId, 'quick_answer')
   assert.equal(route?.reviewDepth, 'standard')
 })
