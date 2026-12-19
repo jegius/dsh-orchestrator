@@ -16,7 +16,6 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-
 import type {
   Artifact,
   ArtifactComment,
@@ -736,6 +735,7 @@ export class OrchestratorService extends Service {
     })
     this.emit(run, 'run.started', 'Run started in ' + mode + ' mode', undefined, { mode })
     await this.persist(run)
+    if (mode === 'live' && options.parent !== undefined) this.dshAdapter.registerParent(runId, options.parent)
     this.drive(runId)
     return { run, state: this.getState() }
   }

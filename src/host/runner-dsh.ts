@@ -17,7 +17,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Agent, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Artifact, ModelBinding, Run, RunId, Task } from '../core/types.ts'
 import type { ExecutionAdapter, FinalReviewInput, ReviewRunInput, ReviewRunOutput, TaskRunInput } from './runner.ts'
@@ -43,6 +43,11 @@ interface AnchorHandle {
   agent: Agent
 }
 
+interface PresetRegistryLike {
+  resolve(id?: string): Promise<{ id: string }>
+  mount(ctx: Context, id: string): Promise<unknown>
+}
+
 export class DshSubagentAdapter implements ExecutionAdapter {
   private readonly ctx: Context
   private readonly options: DshAdapterOptions
@@ -65,6 +70,45 @@ export class DshSubagentAdapter implements ExecutionAdapter {
     return run.cwd ?? this.options.defaultCwd?.()
   }
 
+  private presetRegistry(): PresetRegistryLike | undefined {
+    const getter = (this.ctx as unknown as { get?: (name: string) => unknown }).get
+    const service = typeof getter === 'function' ? getter.call(this.ctx, 'agentPresets') : undefined
+    if (service === null || typeof service !== 'object') return undefined
+    const candidate = service as Partial<PresetRegistryLike>
+    return typeof candidate.resolve === 'function' && typeof candidate.mount === 'function' ? candidate as PresetRegistryLike : undefined
+  }
+
+  /**
+   * Create the anchor parent for runs without a live caller (UI/HTTP/chat).
+   * The anchor must compose the deployment's default preset: otherwise its
+   * children join a preset-free composition and get no file/shell tools, which
+   * breaks live coding/bugfix tasks. Runs invoked from a session register the
+   * caller agent instead (see registerParent), so children inherit the caller's
+   * preset revision directly.
+   */
+  private async createAnchor(run: Run, binding: ModelBinding, signal: AbortSignal): Promise<Agent> {
+    const cwd = this.resolveCwd(run)
+    const sessionId = randomUUID() as SessionId
+    const agentOptions = bindingToAgentOptions(binding, { id: 'anchor', title: 'Anchor', description: '', kind: 'lead', systemPrompt: '', model: binding, skillIds: [], canReview: false, enabled: true })
+    const presets = this.presetRegistry()
+    const preset = presets === undefined ? undefined : await presets.resolve()
+    const setup: CreateAgentOptions['setup'] = presets === undefined || preset === undefined
+      ? undefined
+      : async (agentCtx) => { await presets.mount(agentCtx, preset.id) }
+    const handle = await this.ctx.agents.create({
+      sessionId,
+      ...(cwd !== undefined || preset !== undefined
+        ? { meta: { ...(cwd !== undefined ? { cwd } : {}), ...(preset !== undefined ? { agentPreset: preset.id } : {}) } }
+        : {}),
+      agentOptions,
+      signal,
+      ...(setup !== undefined ? { setup } : {}),
+    })
+    const anchor: AnchorHandle = { handle, agent: handle.agent }
+    this.anchors.set(run.id, anchor)
+    return anchor.agent
+  }
+
   private async getParent(run: Run, signal: AbortSignal): Promise<Agent> {
     const external = this.externalParents.get(run.id)
     if (external) return external
@@ -76,18 +120,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
         'No DSH anchor model configured. Set the teamlead role to a DSH provider/model or configure execution.anchorModel.',
       )
     }
-    const cwd = this.resolveCwd(run)
-    const sessionId = randomUUID() as SessionId
-    const agentOptions = bindingToAgentOptions(binding, { id: 'anchor', title: 'Anchor', description: '', kind: 'lead', systemPrompt: '', model: binding, skillIds: [], canReview: false, enabled: true })
-    const handle = await this.ctx.agents.create({
-      sessionId,
-      ...(cwd !== undefined ? { meta: { cwd } } : {}),
-      agentOptions,
-      signal,
-    })
-    const anchor: AnchorHandle = { handle, agent: handle.agent }
-    this.anchors.set(run.id, anchor)
-    return anchor.agent
+    return this.createAnchor(run, binding, signal)
   }
 
   private async runChild(spec: ChildRunSpec): Promise<ChildRunResult> {
