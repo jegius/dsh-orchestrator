@@ -17,7 +17,7 @@
           maxRevisionsPerTask: 2
           maxRevisionsPerRun: 12
           maxTasksPerRun: 40
-          reviewerTimeoutMs: 180000
+          reviewerTimeoutMs: 360000
         jev:
           enabled: true
           mode: auto
