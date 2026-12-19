@@ -45,6 +45,9 @@ import type {
   UpsertSkillRequest,
 } from '../src/core/protocol.ts'
 import { OrchestratorApiError, type OrchestratorClient } from '../src/client/api.ts'
+import type { SkillReviewDecisionRequest, SkillReviewDecisionResponse, SkillReviewStartRequest, SkillReviewStartResponse } from '../src/core/skill-review.ts'
+import { decideMockSkillReview, startMockSkillReview } from './mock-skill-review.ts'
+import { waitForSignal } from './mock-wait.ts'
 import {
   PREVIEW_DEFAULT_REQUEST,
   buildInitialState,
@@ -79,28 +82,7 @@ export class MockOrchestratorClient implements OrchestratorClient {
   }
 
   private async wait(signal?: AbortSignal, ms?: number): Promise<void> {
-    const delay = ms ?? this.delayMs
-    if (delay <= 0) return
-    await new Promise<void>((resolve, reject) => {
-      const abortError = (): Error => {
-        const error = new Error('The operation was aborted.')
-        error.name = 'AbortError'
-        return error
-      }
-      if (signal?.aborted === true) {
-        reject(abortError())
-        return
-      }
-      const timer = setTimeout(() => {
-        signal?.removeEventListener('abort', onAbort)
-        resolve()
-      }, delay)
-      const onAbort = (): void => {
-        clearTimeout(timer)
-        reject(abortError())
-      }
-      signal?.addEventListener('abort', onAbort, { once: true })
-    })
+    await waitForSignal(signal, ms ?? this.delayMs)
   }
 
   private touch(): void {
@@ -685,5 +667,15 @@ export class MockOrchestratorClient implements OrchestratorClient {
     this.state.jev = status
     this.touch()
     return { status: clone(status), state: this.snapshot() }
+  }
+
+  async startSkillReview(input: SkillReviewStartRequest, signal?: AbortSignal): Promise<SkillReviewStartResponse> {
+    await this.wait(signal, 300)
+    return startMockSkillReview({ state: this.state, nextRunSeq: () => { this.runSeq += 1; return this.runSeq }, snapshot: () => this.snapshot(), touch: () => { this.touch() } }, input)
+  }
+
+  async decideSkillReview(input: SkillReviewDecisionRequest, signal?: AbortSignal): Promise<SkillReviewDecisionResponse> {
+    await this.wait(signal, 220)
+    return decideMockSkillReview({ state: this.state, nextRunSeq: () => { this.runSeq += 1; return this.runSeq }, snapshot: () => this.snapshot(), touch: () => { this.touch() } }, input)
   }
 }

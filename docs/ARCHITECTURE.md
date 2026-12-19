@@ -162,8 +162,8 @@
 ## 9. Технический долг и декомпозиция (baseline)
 
 Текущий код унаследовал крупные модули; правило 300 строк применяется к новому/изменяемому коду, а legacy-долг зафиксирован и может только уменьшаться:
-- `docs/architecture/file-size-baseline.json` — файлы >300 строк (28 шт. на момент введения правил; крупнейшие: styles.ts, service.ts, preview/mock-data.ts, strings.ts, model.ts).
-- `docs/architecture/lint-baseline.json` — 727 legacy-находок (243 file/rule-бакета) строгого ESLint; новые находки запрещены, baseline может только уменьшаться.
+- `docs/architecture/file-size-baseline.json` — файлы >300 строк (27 шт. после декомпозиции playbooks/api/SkillsPanel/mock-client; крупнейшие: styles.ts, service.ts, preview/mock-data.ts, strings.ts, model.ts).
+- `docs/architecture/lint-baseline.json` — 710 legacy-находок (238 file/rule-бакетов) строгого ESLint (было 727/243); новые находки запрещены, baseline может только уменьшаться.
 - План декомпозиции (M1): (1) styles → CSS-модули; (2) strings → i18n-модули; (3) service → доменные модули (runs/chat/artifacts/skills/scout/settings) + тонкий фасад; (4) UI-панели → подкомпоненты/хуки; (5) model/types/playbooks/review/router → доменные файлы; (6) tests/preview → фикстуры/сценарии; (7) burn-down lint по правилам (restrict-plus-operands, non-null, explicit-return, complexity).
 - Любая декомпозиция: тесты зелёные до/после, поведение не меняется, public API сохраняется (реэкспорт), baseline обновляется `pnpm arch:baseline`/`pnpm lint:baseline` только в сторону уменьшения.
 

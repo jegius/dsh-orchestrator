@@ -27,6 +27,8 @@ import type {
 import { DEFAULT_SETTINGS, mergeSettings, type SettingsMergePatch } from '../core/settings.ts'
 import { BUILTIN_ROLES, mergeRoleConfig } from '../core/roles.ts'
 import { loadBuiltinSkills, skillFromMarkdown, skillHash, slugifySkillId } from './skills.ts'
+import type { ImportedSkillInput, SkillUpsertInput } from './skill-store-types.ts'
+export type { ImportedSkillInput, SkillUpsertInput } from './skill-store-types.ts'
 
 export interface StoreOptions {
   rootDir: string
@@ -36,27 +38,6 @@ export interface StoreOptions {
   initialSettings?: Partial<OrchestratorSettings>
   now?: () => Date
   warn?: (message: string) => void
-}
-
-export interface SkillUpsertInput {
-  id?: string
-  name: string
-  description: string
-  content: string
-  roles?: string[]
-  tags?: string[]
-  version?: string
-  license?: string
-}
-
-export interface ImportedSkillInput {
-  url: string
-  raw: string
-  name?: string
-  description?: string
-  roleIds?: string[]
-  tags?: string[]
-  activate?: boolean
 }
 
 export interface StoreSnapshot {
@@ -359,6 +340,14 @@ export class StateStore {
     this.userSkills.set(skillId, next)
     await this.saveUserSkills()
     return next
+  }
+
+  async removeSkill(skillId: string): Promise<boolean> {
+    this.assertInitialized()
+    if (!this.userSkills.has(skillId)) return false
+    this.userSkills.delete(skillId)
+    await this.saveUserSkills()
+    return true
   }
 
   private uniqueSkillId(name: string): string {

@@ -167,7 +167,7 @@ Baseline и golden-набор фиксируются отдельно (§16). Б
 
 **Корректировка:** динамика достигается комбинацией:
 
-- **Playbook** — проверенный шаблон этапов и ролей (quick_answer, research, design, coding, fullstack, bugfix, review_only).
+- **Playbook** — проверенный шаблон этапов и ролей (quick_answer, research, design, coding, fullstack, bugfix, review_only, skill_review).
 - **Планировщик** (тимлид/архитектор) раскладывает выбранный playbook на задачи: дробит реализацию по компонентам, добавляет анализ/тесты/интеграцию. План ограничен: только известные роли/скилы, только DAG без циклов, лимиты на число задач и ревизий.
 - **Guardrails**: если роутер выбрал research, но запрос явно требует изменения кода, — выбирается coding/bugfix; если запрос — простой вопрос, не создаётся полный водопад.
 
@@ -756,6 +756,16 @@ trust: curated
 - **Импорт:** до `limit` (по умолчанию 3, максимум 5) безопасных кандидатов; уже импортированные URL пропускаются с backfill; `sourceUrl` сохраняется для дедупликации; `state` возвращается для мгновенного обновления UI.
 - **Проверено live:** «postgresql migrations» → 8 кандидатов, `analysis=llm`, 2 импортировано; «react accessibility» → 7 кандидатов, `analysis=llm`, 3 импортировано, 1 отклонён; UI-клик в реальном DSH Web GUI, открытие импортированного скила в редакторе карантина.
 
+### 8.8. Анализ скила тимлидом (playbook `skill_review`)
+
+- **Playbook:** `skill_review` — `analyze` (роль `teamlead`): оценивает SKILL.md как untrusted data и возвращает JSON-вердикт `{verdict: approve|revise|reject, summary, answer, recommendations[], risks[]}`; `verify` (роль `reviewer`, зависит от analyze): независимо проверяет вердикт/рекомендации/риски/безопасность; финальный гейт `teamlead` (required, skillIds `review-core/review-final/delivery`). Обе задачи с обязательным ревью; `producesCode: false`, stage `skill_review` (code-evidence не применяется).
+- **Запуск:** `startSkillReview(service, {skillId, lang?})` в `src/host/skill-review.ts`: находит не-builtin скил, строит запрос `skillReviewRequest` (маркер `Skill review for skill <id>: <name>`, метаданные, untrusted-обёртка, контент ≤14k, инструкции по критериям/JSON/языку), вызывает `createRun({playbookId: 'skill_review', mode: 'live'|'demo', overrides: {roleIds: ['teamlead','reviewer'], expertRoleId: 'teamlead'}})`.
+- **Связь и парсинг:** run↔скил — по маркеру в request + `playbookId`; `skillReviewReportFromRun` берёт артефакт задачи `analyze` (fallback — агрегированный артефакт) и парсит JSON (`parseSkillVerdict`: fenced/plain, trailing commas, лимиты полей, допустимые verdict); неструктурированный ответ → `report: undefined`, UI показывает сырой ответ и запрещает approve.
+- **Решение владельца:** `decideSkillReview(service, {skillId, runId?, action})`: `approve` требует завершённый run с `finalReviewRecord.verdict === 'pass'` и report `approve|revise` → `service.approveSkill` (`setSkillTrust community`); `reject` требует delete; `delete` разрешён с run или без него (валидируется принадлежность run, если передан) → `service.deleteSkill` (`store.removeSkill`); builtin — always reject. Approve/delete — только явные POST-действия владельца; run остаётся в истории.
+- **UI:** `SkillReviewPanel` (+ `SkillReviewReport`, локальные RU/EN-строки и CSS-модуль, чтобы не растить `styles.ts`/`strings.ts`): кнопка «Анализ тимлидом»/«Повторить анализ», прогресс задач/финального гейта, вердикт-баннер, summary/answer, рекомендации/риски, run id/статусы; действия «Согласиться и вывести из карантина» / «Согласиться и удалить скилл» / «Удалить скилл» с подтверждением; для уже не-карантинного скила approve скрыт. Список скилов вынесен в `SkillLibraryList.tsx` (декомпозиция `SkillsPanel`).
+- **API:** `POST /api/orchestrator/skills/review`, `POST /api/orchestrator/skills/review/decision` (см. §10.2); клиентские методы `startSkillReview`/`decideSkillReview`; API-транспорт декомпозирован (`api.ts` → `api-errors.ts`, `api-parsers.ts`, `skill-review-parsers.ts`).
+- **Проверено:** core/host TDD (9 тестов: промпт/парсер/playbook, старт, approve/reject/unparsed/not-completed/wrong-skill, delete, store remove/promote); preview E2E: анализ → вердикт/рекомендации → approve → community / delete; live-прогон — verification §3.11.
+
 ---
 
 ## 9. Canvas-доска (UI)
@@ -847,7 +857,7 @@ trust: curated
 - **Доработка из чата:** после отправки комментариев в artifact viewer вкладка не меняется; `onRevisionStarted` выбирает revision-run, а пузырь тимлида показывает последнюю ревизию как sub-state: статус/прогресс/итог ревизионного run, строку «Доработка #N: роль · скилы», кнопки на последний run/артефакт; старый «Completed» не показывается, пока ревизия идёт. Открытие процесса ведёт на ревизионный run.
 - **Focus/доступность:** `useDialogFocus` (trap + restore) для Artifact modal, New Run и Inspector (`role=dialog`, `aria-modal`); thread — `role=log aria-live=polite`; autoscroll только при pinned/новом turn; busy Enter — no-op.
 - **Polling:** интервал 1 с, если активен любой run (не только выбранный), иначе 4 с — чат и доска обновляются синхронно.
-- **Проверено:** реальный DSH Web GUI (temp, demo): вкладка «Чат» по умолчанию; сообщение → run origin chat, coding, 4 задачи, финальный гейт pass; прогресс/итог; «Итоговый артефакт» (README 11 строк); «Открыть процесс» → доска с выбранным run (4 карточки); перезагрузка восстанавливает историю; chat.json/state; 43/43 тестов. Live-чат отдельно не E2E-проверялся в temp (deepseek-account network), но использует тот же live createRun, что проверенный live quick_answer.
+- **Проверено:** реальный DSH Web GUI (temp, demo): вкладка «Чат» по умолчанию; сообщение → run origin chat, coding, 4 задачи, финальный гейт pass; прогресс/итог; «Итоговый артефакт» (README 11 строк); «Открыть процесс» → доска с выбранным run (4 карточки); перезагрузка восстанавливает историю; chat.json/state; 52/52 тестов. Live-чат отдельно не E2E-проверялся в temp (deepseek-account network), но использует тот же live createRun, что проверенный live quick_answer.
 
 ### 9.9. Дизайн-ревью и система отступов
 
@@ -864,12 +874,12 @@ trust: curated
 
 - **Единый TS-конфиг для IDE:** корневой `tsconfig.json` — solution для `src`+`preview`+`test` (DOM+JSX+strictest: strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes, noPropertyAccessFromIndexSignature, noUnused*, noImplicitReturns, noFallthroughCasesInSwitch, allowUnreachableCode:false); `tsconfig.build.json` — host-only (без DOM), `tsconfig.client.json` — client-only (без Node); `tsconfig.base.json` — общие правила. Причина IDE-ошибок: раньше корень исключал client/preview/test и не давал DOM/JSX → IntelliJ показывал десятки ошибок; теперь `tsc -p tsconfig.json --noEmit` = 0 ошибок, слои изолированы, `pnpm typecheck` проверяет все три конфига. README/AGENTS: при старых красных ошибках — перезапустить TS service; подавления запрещены.
 - **Строжайший ESLint (`eslint.config.mjs`):** strictTypeChecked + stylisticTypeChecked + unicorn + react/hooks/a11y; complexity ≤10, max-depth ≤4, max-lines ≤300, function ≤80/25 statements/4 params, max-nested-callbacks ≤3, no-await-in-loop, no-floating-promises, no-non-null-assertion, restrict-plus/template, no-restricted-syntax (for-in/with/labels/eval + inline `eslint-disable`/`@ts-*` + `as any`), архитектурные no-restricted-imports по слоям. Инлайн-подавления запрещены; `TeamPanel` единственный `eslint-disable` удалён (правильные deps эффекта).
-- **Ratchet-baseline:** `docs/architecture/lint-baseline.json` — 727 legacy-находок (243 file/rule-бакета); `docs/architecture/file-size-baseline.json` — 28 legacy-файлов >300 строк. `pnpm lint`/`pnpm arch` падают на новых нарушениях/росте; `lint:strict` показывает весь долг; `lint:baseline`/`arch:baseline` — только в сторону уменьшения. Новые файлы (`scripts/bench.mjs`, `scripts/lint.mjs`, `scripts/check-architecture.mjs`, `test/rules.test.ts`) — 0 находок.
+- **Ratchet-baseline:** `docs/architecture/lint-baseline.json` — 710 legacy-находок (238 file/rule-бакетов; было 727/243); `docs/architecture/file-size-baseline.json` — 27 legacy-файлов >300 строк (было 28). `pnpm lint`/`pnpm arch` падают на новых нарушениях/росте; `lint:strict` показывает весь долг; `lint:baseline`/`arch:baseline` — только в сторону уменьшения. Новые файлы (`scripts/bench.mjs`, `scripts/lint.mjs`, `scripts/check-architecture.mjs`, `test/rules.test.ts`) — 0 находок.
 - **Архитектура и правила:** `AGENTS.md` (обязательный контракт), `docs/ARCHITECTURE.md` (слои, поток данных, рецепты, ADR, долг/план), `docs/DEVELOPMENT_RULES.md` (нормативные MUST: 300 строк/декомпозиция, strict TS/ESLint, сложность/производительность, TDD, безопасность, DoD, baseline), `docs/TDD.md`, `docs/PERFORMANCE.md`, `CONTRIBUTING.md`, `.editorconfig`; `scripts/check-architecture.mjs` проверяет размеры, слои, запрет подавлений, обязательные файлы.
-- **TDD/тесты:** `test/rules.test.ts` (5 тестов) — ratchet/архитектура/подавления/чистота core/скилы; всего 43/43. `test:watch`, `test:coverage`, `bench` добавлены; TDD-правила и покрытие — в `docs/TDD.md`.
+- **TDD/тесты:** `test/rules.test.ts` (5 тестов) — ratchet/архитектура/подавления/чистота core/скилы; `test/skill-review.test.ts` (5) + `test/skill-review-host.test.ts` (4) — skill_review; всего 52/52. `test:watch`, `test:coverage`, `bench` добавлены; TDD-правила и покрытие — в `docs/TDD.md`.
 - **Производительность:** `scripts/bench.mjs` — бюджеты по горячим путям; замер: heuristicRoute 0.0029 ms/op, expandPlaybook 0.0016, createRun 0.0061, selectSkillsForTask 0.0010, renderSkillBlock 0.0010 (на этой машине; бюджеты в PERFORMANCE.md).
 - **Скилы:** frontend/backend (адаптированно: компоненты/рендер/доступность vs контракты/идемпотентность/лимиты), architecture, review-code, testing, delivery — содержат правила; `skills/README.md` обновлён; 5 тестов проверяют наличие правил в скилах.
-- **Legacy-долг:** 28 файлов >300 строк и 727 lint-находок — baseline, не растёт; полная декомпозиция/обнуление — M1 (ARCHITECTURE §9).
+- **Legacy-долг:** 27 файлов >300 строк и 710 lint-находок — baseline, не растёт; в этом раунде декомпозированы playbooks.ts, api.ts, SkillsPanel.tsx, mock-client.ts; полная декомпозиция/обнуление — M1 (ARCHITECTURE §9).
 
 ---
 
@@ -908,6 +918,8 @@ DSH ctx.connection.fetch.register поддерживает только точн
 | POST | /api/orchestrator/skills | UpsertSkillRequest (id есть = обновить) → {skill, state} |
 | POST | /api/orchestrator/skills/import | ImportSkillRequest → {skill, quarantine, state} |
 | POST | /api/orchestrator/skills/scout | SkillScoutRequest → {query, analysis, candidates, imported, report, state} |
+| POST | /api/orchestrator/skills/review | {skillId, lang?} → {run, state}; запускает skill_review-пайплайн (teamlead → reviewer → final gate) |
+| POST | /api/orchestrator/skills/review/decision | {skillId, runId?, action: approve|delete} → {action, skillId, state} |
 | POST | /api/orchestrator/chat | ChatRequest {message, mode?, playbookId?} → {turn, run, state}; сообщение тимлиду создаёт оркестрируемый run (origin: chat) |
 | POST | /api/orchestrator/artifacts/read | {runId, file?} → README/файл/текст артефакта + revisions |
 | POST | /api/orchestrator/artifacts/open | {runId, editor?, file?, dryRun?} → открытие README/файла в VS Code/IDEA |
@@ -1232,7 +1244,7 @@ Acceptance criteria:
 ### C.1. Что реализовано
 
 - **Пакет:** `dsh-orchestrator` 0.1.0 (один npm-пакет в корне репозитория): host (`src/index.ts`, `src/host/*`), pure core (`src/core/*`), browser client (`src/client/*`, собирается в `lib/client.js`), встроенные скилы (`skills/*`), standalone preview (`preview/`).
-- **Ядро:** 7 playbook'ов (quick_answer, research, design, bugfix, coding, fullstack, review_only), DAG-валидация, heuristic-роутер (RU/EN) + bounded Jev-вопросник, review-gate с бюджетами и покрытием критериев, финальный гейт, board projection, demo-артефакты/ревью, промпты эксперта/ревьюера/финального гейта, восстановление после рестарта.
+- **Ядро:** 8 playbook'ов (quick_answer, research, design, bugfix, coding, fullstack, review_only, skill_review), DAG-валидация, heuristic-роутер (RU/EN) + bounded Jev-вопросник, review-gate с бюджетами и покрытием критериев, финальный гейт, board projection, demo-артефакты/ревью, промпты эксперта/ревьюера/финального гейта, восстановление после рестарта.
 - **Host:** `OrchestratorService` (Cordis), durable `StateStore` (atomic JSON + events.ndjson + user skills/quarantine), Jev client (`systemone` / явный `openai` LLM-router / `auto` / `heuristic`), `DemoAdapter`, `DshSubagentAdapter`, `runVerification` (команды + evidence), exact HTTP routes (`/api/orchestrator/*`, GET/POST, owner-only), tools `orchestrator_run/status/cancel`, импорт скилов по URL в карантин, настройки/роли/скилы.
 - **Client:** канвас-доска (6 колонок, pipeline strip, статистика, финальный гейт, карточки, детали задачи с findings/checks/criteria/evidence/историей), Team (редактор ролей: DSH-провайдер/модель или OpenAI-совместимый URL, скилы, промпт, предупреждение о совпадении модели ревьюера и автора), Skills (библиотека, редактор SKILL.md, импорт по URL, карантин), Settings (Jev, execution, лимиты ревью, Test Jev), New Run (demo/live, playbook), RU/EN, light/dark, polling 1s/4s, last-good snapshot, error handling, aria/keyboard.
 - **Документация:** README, этот дизайн, `docs/research/dsh-plugin-contract.md`, `docs/research/jev-integration.md`, `docs/verification.md`, `docs/review/M0-REVIEW.md` (независимый аудит).
@@ -1242,7 +1254,8 @@ Acceptance criteria:
 
 ### C.2. Что проверено (детали — docs/verification.md)
 
-- `pnpm build`, `pnpm typecheck` (root+build+client, strictest), `pnpm test` (43 теста: core 27 + host 9 + scout 2 + rules 5), `pnpm lint` (strict: 0 новых, 727 legacy в baseline), `pnpm arch` (28 legacy >300 в baseline, 0 новых нарушений), `pnpm bench` (все hot-path в бюджете), `node scripts/verify.mjs` (10 проверок) — PASS.
+- `pnpm build`, `pnpm typecheck` (root+build+client, strictest), `pnpm test` (52 теста: core 27 + host 9 + scout 2 + rules 5 + skill-review 5 + skill-review-host 4), `pnpm lint` (strict: 0 новых, 710 legacy в baseline), `pnpm arch` (27 legacy >300 в baseline, 0 новых нарушений), `pnpm bench` (все hot-path в бюджете), `node scripts/verify.mjs` (10 проверок) — PASS.
+- **Skill review:** preview E2E и live-прогон — см. verification §3.11; core/host TDD 9 тестов; `skill_review` playbook; approve/reject/delete.
 - **IDE/TS:** корневой tsconfig покрывает src+preview+test (DOM+JSX+strictest); `tsc -p tsconfig.json --noEmit` — 0 ошибок (было ~53+ в IntelliJ из-за старого root-конфига); `pnpm typecheck` — 0.
 - **Правила/TDD/скилы:** AGENTS/ARCHITECTURE/DEVELOPMENT_RULES/TDD/PERFORMANCE/CONTRIBUTING; ratchet-скрипты; 5 rules-тестов; правила в frontend/backend/architecture/review-code/testing/delivery.
 - **Чат с тимлидом (реальный DSH, demo):** вкладка «Чат» по умолчанию; сообщение → run origin chat (coding, 4 задачи), финальный гейт pass; прогресс и итог; «Открыть артефакт»; «Открыть процесс» → доска; перезагрузка восстанавливает историю; chat.json.
@@ -1260,7 +1273,8 @@ Acceptance criteria:
 - Реальный Jev/Kev/JevStyle: на машине не запущены; URL/режим нужно подтвердить (см. §18). AutoJev 9527 — только явный openai LLM-router.
 - Перезапуск рабочего Desktop с новым профилем и реальный Electron shell не проверялись (плагин установлен в `desktop`-профиль и подхвачен HMR в текущем процессе; после перезапуска не перепроверялось).
 - Skill Scout реализован (GitHub SKILL.md + эвристика/LLM → карантин) и проверен live; другие источники (не GitHub), LLM-планировщик тимлида для основных playbook'ов (сейчас план из шаблона playbook'а), SSE, worktree, удалённые воркеры — не реализованы (M1–M3). Импорт по URL и карантин реализованы.
-- Инженерный долг: 28 legacy-файлов >300 строк и 727 legacy lint-находок остаются в baseline (не растут); полная декомпозиция (styles/service/strings/model/UI/tests/preview) и обнуление lint-baseline — M1.
+- Skill review: live-завершение `skill_review` в temp не подтверждено (analyze не завершился >120 с; run отменён); preview E2E, demo-HTTP и TDD — да; `skill_review` — явный playbook (Jev его не выбирает), доступен в New Run picker; встроенные скилы не анализируются/не удаляются; approve только после завершённого run с валидным вердиктом.
+- Инженерный долг: 27 legacy-файлов >300 строк и 710 legacy lint-находок остаются в baseline (не растут); полная декомпозиция (styles/service/strings/model/UI/tests/preview) и обнуление lint-baseline — M1.
 - Чат: live-чат отдельно не E2E-проверялся в temp (deepseek-account network); demo-чат проверен end-to-end; live использует тот же createRun, что live quick_answer.
 - Artifact viewer: реальный запуск VS Code/IDEA проверен через `dryRun` (приложения найдены); запись изменений в реальные файлы репозитория при доработке (diff/commit) остаётся M1 — revision-run создаёт новый текстовый артефакт; README-файл из `artifact.files` читается при наличии в рабочей папке.
 - Встроенные playbook'и не задают shell-команды верификации; движок умеет их запускать, но для конкретного репозитория команды нужно добавить (M1). Ревьюер при этом может запускать проверки инструментами.

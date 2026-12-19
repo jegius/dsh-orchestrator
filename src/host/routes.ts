@@ -28,6 +28,8 @@ import {
 } from '../core/protocol.ts'
 import type { OrchestratorService } from './service.ts'
 import { OrchestratorError, badRequest } from './errors.ts'
+import { SKILL_REVIEW_ROUTES, type SkillReviewDecisionRequest, type SkillReviewStartRequest } from '../core/skill-review.ts'
+import { decideSkillReview, startSkillReview } from './skill-review.ts'
 
 export interface RouteRegistration {
   path: string
@@ -178,6 +180,24 @@ export function createRoutes(service: OrchestratorService): RouteRegistration[] 
       fetch: handle(async (request) => {
         const body = asRecord(await readJson<unknown>(request)) as unknown as SkillScoutRequest
         return json(await service.scoutSkills(body))
+      }),
+    },
+    {
+      path: SKILL_REVIEW_ROUTES.start,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as SkillReviewStartRequest
+        return json(await startSkillReview(service, body), 201)
+      }),
+    },
+    {
+      path: SKILL_REVIEW_ROUTES.decision,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as SkillReviewDecisionRequest
+        return json(await decideSkillReview(service, body))
       }),
     },
     {

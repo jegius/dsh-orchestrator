@@ -9,13 +9,11 @@
  * coordinates I/O, timeouts, persistence and DSH integration.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
@@ -114,6 +112,7 @@ import { DshSubagentAdapter } from './runner-dsh.ts'
 import { runSkillScout, type ScoutLlm } from './scout.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
 import { OrchestratorError, badRequest, conflict, limitExceeded, notFound } from './errors.ts'
+import { MAX_REQUEST_CHARS, RevisionPlan, clipText, execFileAsync, extractJsonObject, isPathInside, resolveEditorApp } from './service-helpers.ts'
 import { mountRoutes } from './routes.ts'
 import { registerOrchestratorTools } from './tools.ts'
 
@@ -121,60 +120,6 @@ export const ORCHESTRATOR_VERSION = '0.1.0'
 const ORCHESTRATOR_PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const DEFAULT_DEMO_REQUEST = 'Add CSV export to the report page: an API endpoint, a UI export button, and regression tests (fullstack feature).'
 const TERMINAL_RUN_STATUSES: RunStatus[] = ['completed', 'failed', 'cancelled', 'needs_human']
-const MAX_REQUEST_CHARS = 20_000
-const execFileAsync = promisify(execFile)
-const EDITOR_APPS: Record<EditorChoice, string[]> = {
-  vscode: ['Visual Studio Code', 'Visual Studio Code - Insiders', 'VSCodium'],
-  idea: ['IntelliJ IDEA', 'IntelliJ IDEA Ultimate', 'IntelliJ IDEA CE', 'IntelliJ IDEA Community Edition'],
-}
-
-function isPathInside(root: string, target: string): boolean {
-  const rel = relative(root, target)
-  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
-}
-
-function resolveEditorApp(editor: EditorChoice): string | undefined {
-  const roots = ['/Applications', join(homedir(), 'Applications')]
-  for (const name of EDITOR_APPS[editor]) {
-    for (const root of roots) {
-      if (existsSync(join(root, name + '.app'))) return name
-    }
-  }
-  return undefined
-}
-
-function clipText(text: string, max: number): string {
-  return text.length <= max ? text : text.slice(0, max - 1) + '…'
-}
-
-function extractJsonObject(text: string): Record<string, unknown> | undefined {
-  const cleaned = text.trim().replace(/^\u0060{3}(?:json)?\s*/i, '').replace(/\s*\u0060{3}$/, '').trim()
-  const start = cleaned.indexOf('{')
-  const end = cleaned.lastIndexOf('}')
-  if (start === -1 || end <= start) return undefined
-  const slice = cleaned.slice(start, end + 1)
-  try {
-    const parsed = JSON.parse(slice) as unknown
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined
-  } catch {
-    try {
-      const parsed = JSON.parse(slice.replace(/,\s*([}\]])/g, '$1')) as unknown
-      return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined
-    } catch {
-      return undefined
-    }
-  }
-}
-
-interface RevisionPlan {
-  roleId: RoleId
-  skillIds: SkillId[]
-  title: string
-  acceptanceCriteria: string[]
-  rationale: string
-  source: 'teamlead-llm' | 'heuristic'
-}
-
 export interface Config {
   stateDir?: string
   execution?: {
@@ -1593,6 +1538,31 @@ export class OrchestratorService extends Service {
     })
     this.stateRevision += 1
     return { ...imported, state: this.getState() }
+  }
+
+  /** Explicit owner approval of a user/imported skill after teamlead review. */
+  async approveSkill(skillId: string): Promise<{ state: OrchestratorState }> {
+    this.assertReady()
+    if (typeof skillId !== 'string' || skillId.trim() === '') throw badRequest('skillId is required.')
+    const skill = this.store.getSkill(skillId.trim())
+    if (!skill) throw notFound('Unknown skill: ' + skillId)
+    if (skill.builtin === true || skill.source === 'builtin') throw badRequest('Built-in skills are read-only.')
+    await this.store.setSkillTrust(skill.id, 'community')
+    this.stateRevision += 1
+    return { state: this.getState() }
+  }
+
+  /** Delete a user/imported skill; built-in skills are never removable. */
+  async deleteSkill(skillId: string): Promise<{ state: OrchestratorState }> {
+    this.assertReady()
+    if (typeof skillId !== 'string' || skillId.trim() === '') throw badRequest('skillId is required.')
+    const skill = this.store.getSkill(skillId.trim())
+    if (!skill) throw notFound('Unknown skill: ' + skillId)
+    if (skill.builtin === true || skill.source === 'builtin') throw badRequest('Built-in skills are read-only.')
+    const removed = await this.store.removeSkill(skill.id)
+    if (!removed) throw notFound('Unknown skill: ' + skillId)
+    this.stateRevision += 1
+    return { state: this.getState() }
   }
 
   // ---------------------------------------------------------------------

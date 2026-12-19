@@ -1,0 +1,105 @@
+/**
+ * Built-in playbook catalogue (pure data). Kept separate from expansion logic
+ * so playbooks.ts stays a small planner and new playbooks do not grow it.
+ */
+import type { FinalReviewPolicy, Playbook, PlaybookId } from './types.ts'
+
+export const CODE_REVIEW_SKILLS = ['review-core', 'review-code', 'review-tests']
+export const RESEARCH_REVIEW_SKILLS = ['review-core', 'review-research']
+export const ARCH_REVIEW_SKILLS = ['review-core', 'review-architecture']
+const FINAL_CODE_SKILLS = ['review-core', 'review-code', 'review-tests', 'review-final', 'delivery']
+const FINAL_ARCH_SKILLS = ['review-core', 'review-architecture', 'review-final', 'delivery']
+const FINAL_RESEARCH_SKILLS = ['review-core', 'review-research', 'review-final']
+
+function finalPolicy(required: boolean, reviewerRoleId: string, skillIds: string[], maxRevisions = 1): FinalReviewPolicy {
+  return { required, reviewerRoleId, skillIds, maxRevisions }
+}
+
+const QUICK_ANSWER: Playbook = {
+  id: 'quick_answer',
+  title: 'Quick answer',
+  description: 'One expert answers the request and an independent reviewer verifies completeness and facts before delivery.',
+  whenToUse: 'A question, explanation, recommendation or small advisory task that does not change code or require a multi-stage pipeline.',
+  stages: ['answer'],
+  reviewDepth: 'light',
+  finalReview: finalPolicy(false, 'reviewer', ['review-core'], 1),
+}
+
+const RESEARCH: Playbook = {
+  id: 'research',
+  title: 'Research',
+  description: 'Researchers gather evidence with sources, synthesize findings and pass source verification and a final review.',
+  whenToUse: 'Investigation, comparison, market/landscape review, fact-finding or any task where external evidence matters more than code changes.',
+  stages: ['research', 'synthesis'],
+  reviewDepth: 'standard',
+  finalReview: finalPolicy(true, 'reviewer', FINAL_RESEARCH_SKILLS, 1),
+}
+
+const DESIGN: Playbook = {
+  id: 'design',
+  title: 'Design',
+  description: 'Requirements analysis followed by architecture, risks and contracts; reviewed for completeness and architecture quality.',
+  whenToUse: 'Designing a feature or system, writing an ADR/contract, or planning architecture before implementation.',
+  stages: ['analysis', 'architecture'],
+  reviewDepth: 'standard',
+  finalReview: finalPolicy(true, 'teamlead', FINAL_ARCH_SKILLS, 1),
+}
+
+const BUGFIX: Playbook = {
+  id: 'bugfix',
+  title: 'Bug fix',
+  description: 'Reproduce, find root cause, fix, review code and tests, run regression verification and pass the final gate.',
+  whenToUse: 'A defect, crash, regression or broken behavior that must be fixed in code.',
+  stages: ['reproduce', 'rootcause', 'fix', 'regression'],
+  reviewDepth: 'strict',
+  finalReview: finalPolicy(true, 'teamlead', FINAL_CODE_SKILLS, 1),
+}
+
+const CODING: Playbook = {
+  id: 'coding',
+  title: 'Coding',
+  description: 'Plan and design, implement with the relevant developer roles, verify with tests, review every artifact and pass the final gate.',
+  whenToUse: 'Implementing a feature or change in one layer (frontend, backend, library or CLI), or refactoring code.',
+  stages: ['planning', 'architecture', 'implementation', 'testing'],
+  reviewDepth: 'strict',
+  finalReview: finalPolicy(true, 'teamlead', FINAL_CODE_SKILLS, 1),
+}
+
+const FULLSTACK: Playbook = {
+  id: 'fullstack',
+  title: 'Full-stack feature',
+  description: 'Analysis and architecture, a lead plan, parallel frontend/backend implementation, integration, QA and final delivery review.',
+  whenToUse: 'A feature spanning UI and API/server/data layers, especially when integration risk is real.',
+  stages: ['analysis', 'architecture', 'planning', 'implementation', 'integration', 'testing'],
+  reviewDepth: 'strict',
+  finalReview: finalPolicy(true, 'teamlead', FINAL_CODE_SKILLS, 1),
+}
+
+const REVIEW_ONLY: Playbook = {
+  id: 'review_only',
+  title: 'Review only',
+  description: 'Independent review of an existing artifact, code or answer; the review itself is checked by the team lead.',
+  whenToUse: 'Auditing or reviewing work that already exists, without implementing changes.',
+  stages: ['review'],
+  reviewDepth: 'strict',
+  finalReview: finalPolicy(false, 'teamlead', ['review-core', 'review-final'], 1),
+}
+
+const SKILL_REVIEW_FINAL_SKILLS = ['review-core', 'review-final', 'delivery']
+
+const SKILL_REVIEW: Playbook = {
+  id: 'skill_review',
+  title: 'Skill review',
+  description: 'Team Lead evaluates a skill (prompt injection, safety, usefulness, clarity), an independent reviewer verifies the verdict and recommendations, and the final gate checks the review itself.',
+  whenToUse: 'Analyzing a user/imported or quarantined skill before trusting it or promoting it out of quarantine. Usually started from the Skills tab.',
+  stages: ['skill_review'],
+  reviewDepth: 'strict',
+  finalReview: finalPolicy(true, 'teamlead', SKILL_REVIEW_FINAL_SKILLS, 1),
+}
+
+export const BUILTIN_PLAYBOOKS: Playbook[] = [QUICK_ANSWER, RESEARCH, DESIGN, BUGFIX, CODING, FULLSTACK, REVIEW_ONLY, SKILL_REVIEW]
+export const PLAYBOOK_IDS: PlaybookId[] = BUILTIN_PLAYBOOKS.map(playbook => playbook.id)
+
+export function getPlaybook(id: string, playbooks: readonly Playbook[] = BUILTIN_PLAYBOOKS): Playbook | undefined {
+  return playbooks.find(playbook => playbook.id === id)
+}

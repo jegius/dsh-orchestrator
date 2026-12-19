@@ -22,6 +22,7 @@ import {
   submitArtifact,
 } from '../src/core/index.ts'
 import type { ReviewLimits, SkillRecord } from '../src/core/index.ts'
+import { SKILL_REVIEW_ROUTES } from '../src/core/skill-review.ts'
 import { DemoAdapter } from '../src/host/runner.ts'
 import { JevClient } from '../src/host/jev-client.ts'
 import { modelCandidates } from '../src/host/runner-dsh.ts'
@@ -29,7 +30,6 @@ import { StateStore } from '../src/host/store.ts'
 import { createRoutes } from '../src/host/routes.ts'
 import type { OrchestratorService } from '../src/host/service.ts'
 import { loadBuiltinSkills } from '../src/host/skills.ts'
-
 const root = resolve(import.meta.dirname, '..')
 const skills: SkillRecord[] = await loadBuiltinSkills(resolve(root, 'skills'))
 const catalog = { playbooks: BUILTIN_PLAYBOOKS, roles: BUILTIN_ROLES, skills }
@@ -303,7 +303,7 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
   const fake = makeFakeService()
   const routes = createRoutes(fake)
   const byPath = new Map(routes.map(route => [route.path, route]))
-  assert.deepEqual([...byPath.keys()].sort(), Object.values(API_ROUTES).sort())
+  assert.deepEqual([...byPath.keys()].sort(), [...Object.values(API_ROUTES), ...Object.values(SKILL_REVIEW_ROUTES)].sort())
   for (const [path, route] of byPath) {
     assert.ok(path.startsWith('/api/'), path)
     for (const segment of path.slice('/api/'.length).split('/')) assert.match(segment, /^[A-Za-z0-9_$.-]+$/)
