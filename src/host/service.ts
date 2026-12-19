@@ -9,16 +9,23 @@
  * coordinates I/O, timeouts, persistence and DSH integration.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
-import { dirname, isAbsolute, resolve } from 'node:path'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {
   Artifact,
+  ArtifactComment,
+  ArtifactRevision,
+  ArtifactRevisionStatus,
   CheckStatus,
+  EditorChoice,
   EvidenceItem,
   GateDecision,
   JevConfig,
@@ -26,6 +33,7 @@ import type {
   ModelBinding,
   OrchestratorSettings,
   OrchestratorState,
+  Playbook,
   PlaybookSummary,
   Review,
   ReviewCheck,
@@ -40,8 +48,10 @@ import type {
   RunId,
   RunMode,
   RunStatus,
+  SkillId,
   SkillRecord,
   Task,
+  TaskSeed,
   TaskId,
   VerificationCommand,
 } from '../core/types.ts'
@@ -69,6 +79,13 @@ import {
 } from '../core/index.ts'
 import type { RouterCatalog } from '../core/index.ts'
 import type {
+  ArtifactCommentInput,
+  ArtifactOpenRequest,
+  ArtifactOpenResponse,
+  ArtifactReadRequest,
+  ArtifactReadResponse,
+  ArtifactRevisionRequest,
+  ArtifactRevisionResponse,
   CreateRunRequest,
   CreateRunResponse,
   DshProviderModels,
@@ -107,6 +124,58 @@ const ORCHESTRATOR_PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)
 const DEFAULT_DEMO_REQUEST = 'Add CSV export to the report page: an API endpoint, a UI export button, and regression tests (fullstack feature).'
 const TERMINAL_RUN_STATUSES: RunStatus[] = ['completed', 'failed', 'cancelled', 'needs_human']
 const MAX_REQUEST_CHARS = 20_000
+const execFileAsync = promisify(execFile)
+const EDITOR_APPS: Record<EditorChoice, string[]> = {
+  vscode: ['Visual Studio Code', 'Visual Studio Code - Insiders', 'VSCodium'],
+  idea: ['IntelliJ IDEA', 'IntelliJ IDEA Ultimate', 'IntelliJ IDEA CE', 'IntelliJ IDEA Community Edition'],
+}
+
+function isPathInside(root: string, target: string): boolean {
+  const rel = relative(root, target)
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+}
+
+function resolveEditorApp(editor: EditorChoice): string | undefined {
+  const roots = ['/Applications', join(homedir(), 'Applications')]
+  for (const name of EDITOR_APPS[editor]) {
+    for (const root of roots) {
+      if (existsSync(join(root, name + '.app'))) return name
+    }
+  }
+  return undefined
+}
+
+function clipText(text: string, max: number): string {
+  return text.length <= max ? text : text.slice(0, max - 1) + '…'
+}
+
+function extractJsonObject(text: string): Record<string, unknown> | undefined {
+  const cleaned = text.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '').trim()
+  const start = cleaned.indexOf('{')
+  const end = cleaned.lastIndexOf('}')
+  if (start === -1 || end <= start) return undefined
+  const slice = cleaned.slice(start, end + 1)
+  try {
+    const parsed = JSON.parse(slice) as unknown
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined
+  } catch {
+    try {
+      const parsed = JSON.parse(slice.replace(/,\s*([}\]])/g, '$1')) as unknown
+      return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined
+    } catch {
+      return undefined
+    }
+  }
+}
+
+interface RevisionPlan {
+  roleId: RoleId
+  skillIds: SkillId[]
+  title: string
+  acceptanceCriteria: string[]
+  rationale: string
+  source: 'teamlead-llm' | 'heuristic'
+}
 
 export interface Config {
   stateDir?: string
@@ -119,6 +188,7 @@ export interface Config {
   review?: Partial<OrchestratorSettings['review']>
   jev?: Partial<JevConfig>
   planning?: Partial<OrchestratorSettings['planning']>
+  editor?: Partial<OrchestratorSettings['editor']>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -169,6 +239,7 @@ function settingsFromConfig(config: Config): Partial<OrchestratorSettings> {
     ...(config.review !== undefined ? { review: { ...DEFAULT_SETTINGS.review, ...config.review } } : {}),
     ...(config.jev !== undefined ? { jev: { ...DEFAULT_SETTINGS.jev, ...config.jev } } : {}),
     ...(config.planning !== undefined ? { planning: { ...DEFAULT_SETTINGS.planning, ...config.planning } } : {}),
+    ...(config.editor !== undefined ? { editor: { ...DEFAULT_SETTINGS.editor, ...config.editor } } : {}),
   }
 }
 
@@ -195,6 +266,9 @@ function validateSettingsPatch(patch: SettingsPatch): void {
     if (e.maxConcurrentTasks !== undefined) assertFiniteInt('execution.maxConcurrentTasks', e.maxConcurrentTasks, 1, 16)
     if (e.demoDelayMs !== undefined) assertFiniteInt('execution.demoDelayMs', e.demoDelayMs, 0, 10_000)
     if (e.memberProvider !== undefined && (typeof e.memberProvider !== 'string' || e.memberProvider.trim().length === 0)) throw badRequest('execution.memberProvider must be a non-empty string.')
+  }
+  if (patch.editor) {
+    if (patch.editor.default !== undefined && patch.editor.default !== 'vscode' && patch.editor.default !== 'idea') throw badRequest('editor.default must be vscode or idea.')
   }
   if (patch.review) {
     const r = patch.review
@@ -802,6 +876,8 @@ export class OrchestratorService extends Service {
         this.drivers.delete(runId)
         this.driverPromises.delete(runId)
         this.notifyWaiters(runId)
+        const settled = this.store.getRun(runId)
+        if (settled && !isActive(settled.status)) void this.syncRevisionStatus(settled).catch(() => undefined)
       })
     this.driverPromises.set(runId, promise)
   }
@@ -1281,6 +1357,7 @@ export class OrchestratorService extends Service {
       const controller = this.drivers.get(runId)
       controller?.abort(new Error('cancelled by user'))
       cancelRun(run, reason || 'Cancelled by user.', nowIso())
+      await this.syncRevisionStatus(run)
       for (const task of run.tasks) {
         if (task.status !== 'done' && task.status !== 'cancelled' && task.status !== 'blocked' && task.status !== 'failed') {
           task.status = 'cancelled'
@@ -1510,58 +1587,481 @@ export class OrchestratorService extends Service {
     return { ...imported, state: this.getState() }
   }
 
+  // ---------------------------------------------------------------------
+  // Final artifact viewer, editor launch and revision workflow
+  // ---------------------------------------------------------------------
+
+  private artifactRoot(run: Run): string | undefined {
+    return run.cwd ?? this.defaultCwd() ?? undefined
+  }
+
+  /** Resolve a file listed on the artifact (README preferred) inside the run workspace. */
+  private async resolveArtifactFile(run: Run, requested?: string): Promise<{ abs: string; rel: string } | undefined> {
+    const files = run.artifact?.files ?? []
+    const root = this.artifactRoot(run)
+    if (root === undefined || files.length === 0) return undefined
+    const candidates: string[] = []
+    if (requested !== undefined && requested.trim() !== '') {
+      const wanted = requested.trim()
+      const match = files.find(file => file === wanted || basename(file) === wanted)
+      if (match === undefined) throw badRequest('File is not listed in the run artifact: ' + wanted)
+      candidates.push(match)
+    } else {
+      const readme = files.find(file => /^readme(\.md|\.txt)?$/i.test(basename(file)))
+      if (readme !== undefined) candidates.push(readme)
+      for (const file of files) if (!candidates.includes(file)) candidates.push(file)
+    }
+    for (const rel of candidates) {
+      const abs = isAbsolute(rel) ? resolve(rel) : resolve(root, rel)
+      if (!isPathInside(root, abs)) continue
+      try {
+        const stat = statSync(abs)
+        if (stat.isFile()) return { abs, rel }
+      } catch {
+        // Missing artifact file: fall through to the next candidate/artifact text.
+      }
+    }
+    return undefined
+  }
+
+  /** Read README or another text file of the final artifact (falls back to artifact text). */
+  async readArtifact(input: ArtifactReadRequest): Promise<ArtifactReadResponse> {
+    this.assertReady()
+    if (input === null || typeof input !== 'object' || typeof input.runId !== 'string' || input.runId.trim() === '') throw badRequest('runId is required.')
+    const run = this.store.getRun(input.runId)
+    if (!run) throw notFound('Unknown run: ' + input.runId)
+    const artifact = run.artifact
+    if (!artifact) throw badRequest('Run has no final artifact yet.')
+    const files = artifact.files ?? []
+    const revisions = run.artifactRevisions ?? []
+    if (input.file !== undefined && (typeof input.file !== 'string' || input.file.trim() === '')) throw badRequest('file must be a non-empty string.')
+    const resolved = await this.resolveArtifactFile(run, input.file)
+    if (resolved !== undefined) {
+      let raw: string
+      try {
+        raw = await readFile(resolved.abs, 'utf8')
+      } catch (error) {
+        throw badRequest('Could not read artifact file: ' + errorMessage(error))
+      }
+      if (raw.includes('\u0000')) throw badRequest('Artifact file is binary, not a text/README file.')
+      const truncated = raw.length > 300_000
+      const title = basename(resolved.abs)
+      return {
+        runId: run.id,
+        title,
+        kind: /^readme/i.test(title) ? 'readme' : 'file',
+        file: resolved.rel,
+        content: truncated ? raw.slice(0, 300_000) : raw,
+        truncated,
+        files,
+        revisions,
+      }
+    }
+    if (input.file !== undefined) throw notFound('Artifact file not found: ' + input.file)
+    const content = (artifact.content ?? '').trim() || artifact.summary || ''
+    const truncated = content.length > 300_000
+    return {
+      runId: run.id,
+      title: 'README.md',
+      kind: 'artifact-text',
+      content: truncated ? content.slice(0, 300_000) : content,
+      truncated,
+      files,
+      revisions,
+    }
+  }
+
+  /** Open the artifact README/file in VS Code or IntelliJ IDEA (default from settings). */
+  async openArtifact(input: ArtifactOpenRequest): Promise<ArtifactOpenResponse> {
+    this.assertReady()
+    if (input === null || typeof input !== 'object' || typeof input.runId !== 'string' || input.runId.trim() === '') throw badRequest('runId is required.')
+    const run = this.store.getRun(input.runId)
+    if (!run) throw notFound('Unknown run: ' + input.runId)
+    const artifact = run.artifact
+    if (!artifact) throw badRequest('Run has no final artifact yet.')
+    const editor: EditorChoice = input.editor ?? this.store.getSettings().editor.default
+    if (editor !== 'vscode' && editor !== 'idea') throw badRequest('editor must be vscode or idea.')
+    if (input.file !== undefined && (typeof input.file !== 'string' || input.file.trim() === '')) throw badRequest('file must be a non-empty string.')
+    const app = resolveEditorApp(editor)
+    if (app === undefined) {
+      throw badRequest('Editor ' + editor + ' was not found in /Applications or ~/Applications. Install it or choose another default editor in Settings.')
+    }
+    let target: string
+    let materialized = false
+    const resolved = await this.resolveArtifactFile(run, input.file)
+    if (resolved !== undefined) {
+      target = resolved.abs
+    } else if (input.file !== undefined) {
+      throw notFound('Artifact file not found: ' + input.file)
+    } else {
+      // Materialize a text artifact as README.md under the orchestrator state dir.
+      const dir = join(this.store.getRootDir(), 'artifacts', run.id)
+      await mkdir(dir, { recursive: true })
+      target = join(dir, 'README.md')
+      const body = (artifact.content ?? artifact.summary ?? '').trim()
+      await writeFile(target, body + (body.endsWith('\n') ? '' : '\n'), 'utf8')
+      materialized = true
+    }
+    if (input.dryRun === true) {
+      return { runId: run.id, editor, app, path: target, opened: false, materialized }
+    }
+    try {
+      await execFileAsync('open', ['-a', app, target], { timeout: 5_000 })
+    } catch (error) {
+      throw new OrchestratorError('internal', 'Could not open ' + app + ': ' + errorMessage(error), 500)
+    }
+    return { runId: run.id, editor, app, path: target, opened: true, materialized }
+  }
+
+  private revisionTaskDescription(source: Run, comments: readonly ArtifactComment[], note: string | undefined, plan: RevisionPlan): string {
+    const lines: string[] = []
+    lines.push('You are revising the final artifact of run ' + source.id + ' according to pinpoint owner comments.')
+    lines.push('')
+    lines.push('Original request:')
+    lines.push(source.request)
+    lines.push('')
+    lines.push('Previous final artifact summary:')
+    lines.push(source.artifact?.summary ?? '(none)')
+    if ((source.artifact?.content ?? '').trim() !== '') {
+      lines.push('')
+      lines.push('Previous final artifact content (excerpt):')
+      lines.push(clipText((source.artifact?.content ?? '').trim(), 4000))
+    }
+    lines.push('')
+    lines.push('Owner comments to address:')
+    comments.forEach((comment, index) => {
+      const where = [comment.file, comment.line !== undefined ? 'line ' + comment.line : undefined].filter(Boolean).join(': ')
+      lines.push((index + 1) + '. ' + (where !== '' ? '[' + where + '] ' : '') + comment.text)
+      if (comment.quote !== undefined && comment.quote.trim() !== '') lines.push('   Quoted text: "' + clipText(comment.quote.trim(), 600) + '"')
+    })
+    if (note !== undefined && note.trim() !== '') {
+      lines.push('')
+      lines.push('Owner note: ' + clipText(note.trim(), 1500))
+    }
+    lines.push('')
+    lines.push('Teamlead plan: role ' + plan.roleId + '; skills ' + (plan.skillIds.length > 0 ? plan.skillIds.join(', ') : '(role defaults)') + '. ' + plan.rationale)
+    lines.push('')
+    lines.push('Apply every comment to the artifact, keep the accepted parts intact, and report what changed with evidence. Address each numbered comment explicitly; if a comment is rejected, explain why.')
+    return lines.join('\n')
+  }
+
+  private async planRevision(source: Run, comments: readonly ArtifactComment[], note: string | undefined, catalog: RouterCatalog): Promise<RevisionPlan> {
+    const roles = this.store.getRoles().filter(role => role.enabled && role.id !== 'teamlead' && role.id !== 'reviewer')
+    const selectable = catalog.skills.filter(skill => skill.trust !== 'quarantined' && !skill.id.startsWith('review-'))
+    const sourceAuthorRoles = new Set(source.tasks.map(task => task.roleId))
+    const text = [
+      source.request,
+      source.artifact?.summary ?? '',
+      clipText(source.artifact?.content ?? '', 4000),
+      note ?? '',
+      ...comments.map(comment => [comment.file ?? '', comment.line !== undefined ? String(comment.line) : '', comment.quote ?? '', comment.text].join(' ')),
+    ].join('\n').toLowerCase()
+    const tokens = [...new Set(text.match(/[a-zа-яё0-9]+/gi) ?? [])].filter(token => token.length >= 3)
+    const scoreText = (haystack: string, weight: number): number => {
+      const lower = haystack.toLowerCase()
+      let score = 0
+      for (const token of tokens) if (lower.includes(token)) score += weight
+      return score
+    }
+    const roleScores = roles.map(role => {
+      let score = scoreText(role.title + ' ' + role.description, 1)
+      for (const skillId of role.skillIds) {
+        const skill = selectable.find(item => item.id === skillId)
+        if (skill) score += scoreText(skill.name + ' ' + skill.description + ' ' + skill.tags.join(' '), 0.5)
+      }
+      if (sourceAuthorRoles.has(role.id)) score += 1.2
+      if ((source.playbookId === 'coding' || source.playbookId === 'fullstack' || source.playbookId === 'bugfix') && (role.id === 'backend-dev' || role.id === 'frontend-dev' || role.id === 'tester')) score += 0.5
+      if (source.playbookId === 'research' && role.id === 'researcher') score += 0.8
+      if (source.playbookId === 'design' && role.id === 'solution-architect') score += 0.8
+      return { role, score }
+    }).sort((a, b) => b.score - a.score || a.role.id.localeCompare(b.role.id))
+    const chosenRole = roleScores[0]?.role ?? roles[0] ?? this.store.getRole('backend-dev') ?? this.store.getRoles()[0]!
+    const skillScores = selectable.map(skill => {
+      let score = scoreText(skill.name + ' ' + skill.description + ' ' + skill.tags.join(' '), 1)
+      if (chosenRole.skillIds.includes(skill.id)) score += 1.5
+      if (source.tasks.some(task => task.skillIds.includes(skill.id))) score += 0.5
+      if (skill.roles.includes(chosenRole.id)) score += 0.5
+      return { skill, score }
+    }).sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id))
+    const heuristicSkills = [...new Set([
+      ...chosenRole.skillIds.filter(id => selectable.some(skill => skill.id === id)),
+      ...skillScores.filter(item => item.score > 1).slice(0, 3).map(item => item.skill.id),
+    ])].slice(0, 4) as SkillId[]
+    const commentCriteria = comments.map((comment, index) => 'Revision comment ' + (index + 1) + ' addressed: ' + clipText(comment.text, 110))
+    const baseCriteria = [
+      'All revision comments are addressed or explicitly explained in the updated artifact',
+      'Updated artifact stays consistent with the original request',
+    ]
+    let plan: RevisionPlan = {
+      roleId: chosenRole.id,
+      skillIds: heuristicSkills,
+      title: 'Revise final artifact: ' + clipText(source.request, 56),
+      acceptanceCriteria: [...new Set([...commentCriteria, ...baseCriteria])].slice(0, 16),
+      rationale: 'Selected ' + chosenRole.id + ' with ' + (heuristicSkills.length > 0 ? heuristicSkills.join(', ') : 'role defaults') + ' by matching the comments and the source playbook (' + source.playbookId + ').',
+      source: 'heuristic',
+    }
+    if (source.mode === 'live') {
+      const llm = await this.scoutAnalyst().catch(() => undefined)
+      if (llm !== undefined) {
+        const prompt = [
+          'You are the team lead of an engineering team. The owner reviewed the final artifact and left pinpoint comments.',
+          'Pick exactly ONE expert subagent role and 1-4 skills that best fit the revision. Do not choose teamlead or reviewer.',
+          'Return ONLY valid JSON: {"roleId":"...","skillIds":["..."],"title":"short task title","acceptanceCriteria":["criterion 1","criterion 2"],"rationale":"why this role and these skills"}.',
+          '',
+          'Original request: ' + clipText(source.request, 1200),
+          'Source playbook: ' + source.playbookId,
+          'Artifact summary: ' + clipText(source.artifact?.summary ?? '', 600),
+          'Artifact content excerpt: ' + clipText(source.artifact?.content ?? '', 1600),
+          'Comments:',
+          ...comments.map((comment, index) => (index + 1) + '. ' + (comment.quote !== undefined ? '"' + clipText(comment.quote, 240) + '" — ' : '') + comment.text),
+          ...(note !== undefined && note.trim() !== '' ? ['Owner note: ' + clipText(note.trim(), 800)] : []),
+          '',
+          'Available roles: ' + JSON.stringify(roles.map(role => ({ id: role.id, title: role.title, description: clipText(role.description, 140) }))),
+          'Available skills: ' + JSON.stringify(selectable.slice(0, 40).map(skill => ({ id: skill.id, name: skill.name, description: clipText(skill.description, 120), roles: skill.roles, tags: skill.tags.slice(0, 6) }))),
+        ].join('\n')
+        try {
+          const answer = await llm.complete(prompt)
+          const parsed = extractJsonObject(answer)
+          const roleId = typeof parsed?.['roleId'] === 'string' ? parsed['roleId'] : ''
+          const roleOk = roles.find(role => role.id === roleId)
+          const skillIds = Array.isArray(parsed?.['skillIds'])
+            ? (parsed['skillIds'] as unknown[]).filter((id): id is string => typeof id === 'string' && selectable.some(skill => skill.id === id)).slice(0, 4) as SkillId[]
+            : []
+          if (roleOk && (skillIds.length > 0 || Array.isArray(parsed?.['skillIds']))) {
+            const llmCriteria = Array.isArray(parsed?.['acceptanceCriteria'])
+              ? (parsed['acceptanceCriteria'] as unknown[]).filter((item): item is string => typeof item === 'string' && item.trim() !== '').map(item => clipText(item.trim(), 140)).slice(0, 3)
+              : []
+            plan = {
+              roleId: roleOk.id,
+              skillIds: skillIds.length > 0 ? skillIds : heuristicSkills,
+              title: typeof parsed?.['title'] === 'string' && parsed['title'].trim() !== '' ? clipText(parsed['title'].trim(), 120) : plan.title,
+              acceptanceCriteria: [...new Set([...commentCriteria, ...baseCriteria, ...llmCriteria])].slice(0, 16),
+              rationale: (typeof parsed?.['rationale'] === 'string' && parsed['rationale'].trim() !== '' ? clipText(parsed['rationale'].trim(), 360) + ' ' : '') + '(teamlead planner: ' + llm.provider + '/' + llm.model + ')',
+              source: 'teamlead-llm',
+            }
+          }
+        } catch {
+          // Teamlead planner unavailable: keep the deterministic plan above.
+        }
+      }
+    }
+    return plan
+  }
+
+  /** Send pinpoint artifact comments back to the teamlead, who picks a subagent + skills and starts a revision run. */
+  async requestArtifactRevision(input: ArtifactRevisionRequest): Promise<ArtifactRevisionResponse> {
+    this.assertReady()
+    if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
+    if (typeof input.runId !== 'string' || input.runId.trim() === '') throw badRequest('runId is required.')
+    const source = this.store.getRun(input.runId)
+    if (!source) throw notFound('Unknown run: ' + input.runId)
+    if (!source.artifact) throw badRequest('Run has no final artifact to revise.')
+    if (isActive(source.status)) throw conflict('Run is still active; wait until the final artifact is ready.')
+    if (source.status !== 'completed' && source.status !== 'needs_human') throw badRequest('Only a completed or escalated run can be sent for revision (current status: ' + source.status + ').')
+    if (!Array.isArray(input.comments) || input.comments.length === 0) throw badRequest('At least one pinpoint comment is required.')
+    if (input.comments.length > 12) throw badRequest('At most 12 comments can be sent in one revision request.')
+    if (input.note !== undefined && (typeof input.note !== 'string' || input.note.length > 4000)) throw badRequest('note must be a string up to 4000 characters.')
+    const now = nowIso()
+    const comments: ArtifactComment[] = input.comments.map((raw, index) => {
+      if (raw === null || typeof raw !== 'object') throw badRequest('comments[' + index + '] must be an object.')
+      const text = typeof raw.text === 'string' ? raw.text.trim() : ''
+      if (text.length === 0 || text.length > 2000) throw badRequest('comments[' + index + '].text must be 1..2000 characters.')
+      const quote = typeof raw.quote === 'string' ? raw.quote.trim() : ''
+      if (quote.length > 1000) throw badRequest('comments[' + index + '].quote is too long (max 1000 characters).')
+      let line: number | undefined
+      if (raw.line !== undefined) {
+        if (typeof raw.line !== 'number' || !Number.isInteger(raw.line) || raw.line < 1 || raw.line > 1_000_000) throw badRequest('comments[' + index + '].line must be a positive integer.')
+        line = raw.line
+      }
+      const file = typeof raw.file === 'string' && raw.file.trim() !== '' ? clipText(raw.file.trim(), 300) : undefined
+      return {
+        id: 'c-' + randomUUID().slice(0, 8),
+        text,
+        ...(quote !== '' ? { quote } : {}),
+        ...(line !== undefined ? { line } : {}),
+        ...(file !== undefined ? { file } : {}),
+        createdAt: now,
+      }
+    })
+    const note = typeof input.note === 'string' && input.note.trim() !== '' ? input.note.trim() : undefined
+    const catalog = this.catalog()
+    const plan = await this.planRevision(source, comments, note, catalog)
+    const settings = this.store.getSettings()
+    const sourcePlaybook = getPlaybook(source.playbookId) ?? getPlaybook('coding')!
+    const reviewSkills = [...new Set([...sourcePlaybook.finalReview.skillIds, 'review-core', 'review-final', 'delivery'])] as SkillId[]
+    const basePlaybook: Playbook = {
+      ...sourcePlaybook,
+      finalReview: { ...sourcePlaybook.finalReview, required: true, reviewerRoleId: 'teamlead', skillIds: reviewSkills },
+    }
+    const revisionId = 'rev-' + randomUUID().slice(0, 8)
+    const runId = 'run-' + randomUUID().slice(0, 8)
+    const mode = source.mode
+    const cwd = source.cwd ?? (mode === 'live' ? this.defaultCwd() : undefined)
+    if (mode === 'live' && cwd === undefined) throw badRequest('No working directory is available for a live revision run.')
+    const routing: RoutingDecision = {
+      source: 'user',
+      playbookId: basePlaybook.id,
+      roleIds: [plan.roleId, 'reviewer'],
+      expertRoleId: plan.roleId,
+      skillIds: plan.skillIds,
+      reviewDepth: 'strict',
+      confidence: 1,
+      fallbackReason: 'revision-request',
+      catalogRevision: this.catalogRevision(catalog),
+      rationale: 'Owner revision request; teamlead selected ' + plan.roleId + ' with ' + (plan.skillIds.length > 0 ? plan.skillIds.join(', ') : 'role defaults') + ' (' + plan.source + ')',
+    }
+    const taskSeed: TaskSeed = {
+      key: 'revision',
+      title: plan.title,
+      description: this.revisionTaskDescription(source, comments, note, plan),
+      roleId: plan.roleId,
+      // A revision task is a text/artifact edit, not a code-diff task; 'revision'
+      // keeps the code-evidence gate from misfiring on prose-only artifacts while
+      // review + final gate still apply.
+      stage: 'revision',
+      dependsOnKeys: [],
+      skillIds: plan.skillIds,
+      acceptanceCriteria: plan.acceptanceCriteria,
+      writeScopes: source.artifact?.files ?? [],
+      review: { required: true, depth: 'strict', reviewerRoleId: 'reviewer', skillIds: ['review-core', 'review-code'] as SkillId[] },
+      producesCode: false,
+    }
+    let run: Run
+    try {
+      run = createRunState({
+        id: runId,
+        request: source.request,
+        ...(cwd !== undefined ? { cwd } : {}),
+        mode,
+        demo: mode === 'demo',
+        playbook: basePlaybook,
+        routing,
+        tasks: [taskSeed],
+        limits: { ...settings.review },
+        now,
+      })
+    } catch (error) {
+      throw new OrchestratorError('internal', 'Could not create revision run: ' + errorMessage(error), 500)
+    }
+    run.status = 'running'
+    run.startedAt = now
+    run.revisionOf = source.id
+    const revision: ArtifactRevision = {
+      id: revisionId,
+      sourceRunId: source.id,
+      revisionRunId: run.id,
+      comments,
+      ...(note !== undefined ? { note } : {}),
+      createdAt: now,
+      status: 'running',
+      planSource: plan.source,
+      plannedRoleId: plan.roleId,
+      plannedSkillIds: plan.skillIds,
+      planRationale: plan.rationale,
+      taskTitle: plan.title,
+    }
+    source.artifactRevisions = [...(source.artifactRevisions ?? []), revision]
+    this.emit(source, 'artifact.revision_requested', 'Revision ' + revisionId + ' requested: ' + comments.length + ' comment(s); teamlead selected ' + plan.roleId + ' (' + plan.source + ') → ' + run.id, undefined, {
+      revisionId,
+      revisionRunId: run.id,
+      comments: comments.length,
+      roleId: plan.roleId,
+      skillIds: plan.skillIds,
+      planSource: plan.source,
+    })
+    await this.persist(source)
+    this.emit(run, 'route.decided', 'Revision: teamlead selected ' + plan.roleId + ' with ' + (plan.skillIds.length > 0 ? plan.skillIds.join(', ') : 'role defaults') + ' (' + plan.source + ')', undefined, {
+      source: plan.source,
+      playbookId: basePlaybook.id,
+      roleIds: routing.roleIds,
+      skillIds: plan.skillIds,
+      revisionOf: source.id,
+      revisionId,
+    })
+    this.emit(run, 'run.started', 'Revision run started in ' + mode + ' mode', undefined, { mode, revisionOf: source.id, revisionId })
+    await this.persist(run)
+    this.activeRunId = run.id
+    await this.store.setActiveRun(run.id)
+    this.stateRevision += 1
+    this.drive(run.id)
+    return { revision, run, sourceRun: source, state: this.getState() }
+  }
+
+  /** Propagate the revision run's terminal status back to the source run's revision record. */
+  private async syncRevisionStatus(run: Run): Promise<void> {
+    if (run.revisionOf === undefined) return
+    const source = this.store.getRun(run.revisionOf)
+    if (!source?.artifactRevisions) return
+    const record = source.artifactRevisions.find(item => item.revisionRunId === run.id)
+    if (!record) return
+    const status: ArtifactRevisionStatus = run.status === 'completed' ? 'completed' : run.status === 'needs_human' ? 'needs_human' : run.status === 'failed' ? 'failed' : run.status === 'cancelled' ? 'cancelled' : 'running'
+    if (record.status === status) return
+    record.status = status
+    this.emit(source, 'artifact.revision_updated', 'Revision ' + record.id + ' is ' + status + ' (' + run.id + ')', undefined, { revisionId: record.id, revisionRunId: run.id, status })
+    await this.persist(source)
+    this.stateRevision += 1
+  }
+
   /** Choose a reachable model for Skill Scout analysis (prefer the cheap fallback route). */
   private async scoutAnalyst(): Promise<ScoutLlm | undefined> {
     const llm = (this.ctx as unknown as { llm?: LlmDirectory }).llm
     if (!llm || typeof llm.stream !== 'function') return undefined
     const catalog = await this.listModels().catch(() => undefined)
     const providers = catalog?.providers ?? []
-    const preferred = ['deepseek-account', 'qwen-tailscale', 'alfagen']
-    let picked: { provider: string; model: string } | undefined
-    for (const provider of preferred) {
-      const match = providers.find(item => item.id === provider && item.models.length > 0)
+    // Try the cheap/account routes first, then any other registered provider that
+    // advertises a model. The mutable provider/model fields reflect the route that
+    // actually answered, so audit notes and revision plans name the real model.
+    const candidates: Array<{ provider: string; model: string }> = []
+    const add = (providerId: string): void => {
+      const match = providers.find(item => item.id === providerId && item.models.length > 0)
       const first = match?.models[0]
-      if (match && first) { picked = { provider: match.id, model: first.id }; break }
+      if (match && first && !candidates.some(candidate => candidate.provider === match.id)) candidates.push({ provider: match.id, model: first.id })
     }
-    if (!picked) {
-      const provider = providers.find(item => item.models.length > 0)
-      const first = provider?.models[0]
-      if (provider && first) picked = { provider: provider.id, model: first.id }
-    }
-    if (!picked) return undefined
-    const { provider, model } = picked
+    for (const providerId of ['deepseek-account', 'qwen-tailscale', 'alfagen']) add(providerId)
+    for (const provider of providers) add(provider.id)
+    const firstCandidate = candidates[0]
+    if (firstCandidate === undefined) return undefined
     const runtime = llm
-    return {
-      provider,
-      model,
+    const result: ScoutLlm = {
+      provider: firstCandidate.provider,
+      model: firstCandidate.model,
       complete: async (prompt: string): Promise<string> => {
-        let text = ''
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(new Error('timeout')), 35_000)
-        try {
-          for await (const chunk of runtime.stream!({
-            provider,
-            model,
-            messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
-            maxTokens: 2400,
-            temperature: 0,
-            signal: controller.signal,
-          })) {
-            if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
-            if (chunk.type === 'finish') {
-              const kind = chunk.reason?.kind
-              if (kind === 'error' || kind === 'aborted' || kind === 'cancelled') {
-                throw new Error('LLM ' + kind + (chunk.reason?.failure?.message ? ': ' + chunk.reason.failure.message : ''))
+        let lastError: unknown = new Error('no LLM route attempted')
+        for (const candidate of candidates) {
+          let text = ''
+          const controller = new AbortController()
+          const timer = setTimeout(() => controller.abort(new Error('timeout')), 35_000)
+          try {
+            for await (const chunk of runtime.stream!({
+              provider: candidate.provider,
+              model: candidate.model,
+              messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+              maxTokens: 2400,
+              temperature: 0,
+              signal: controller.signal,
+            })) {
+              if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+              if (chunk.type === 'finish') {
+                const kind = chunk.reason?.kind
+                if (kind === 'error' || kind === 'aborted' || kind === 'cancelled') {
+                  throw new Error('LLM ' + kind + (chunk.reason?.failure?.message ? ': ' + chunk.reason.failure.message : ''))
+                }
               }
             }
+            if (text.trim() === '') throw new Error('LLM returned an empty response')
+            result.provider = candidate.provider
+            result.model = candidate.model
+            return text
+          } catch (error) {
+            lastError = error
+          } finally {
+            clearTimeout(timer)
           }
-          if (text.trim() === '') throw new Error('LLM returned an empty response')
-          return text
-        } finally {
-          clearTimeout(timer)
         }
+        throw lastError instanceof Error ? lastError : new Error(String(lastError))
       },
     }
+    return result
   }
 
   /** Search the internet for skills, analyze candidates and import the best into quarantine. */

@@ -234,6 +234,10 @@ export class StateStore {
     return this.runs.get(runId)
   }
 
+  getRootDir(): string {
+    return this.rootDir
+  }
+
   getActiveRunId(): RunId | undefined {
     return this.activeRunId
   }

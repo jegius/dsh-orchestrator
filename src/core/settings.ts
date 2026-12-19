@@ -31,6 +31,9 @@ export const DEFAULT_SETTINGS: OrchestratorSettings = {
   planning: {
     mode: 'template',
   },
+  editor: {
+    default: 'vscode',
+  },
 }
 
 export type SettingsMergePatch = {
@@ -38,6 +41,7 @@ export type SettingsMergePatch = {
   review?: Partial<OrchestratorSettings['review']>
   jev?: Partial<OrchestratorSettings['jev']>
   planning?: Partial<OrchestratorSettings['planning']>
+  editor?: Partial<OrchestratorSettings['editor']>
 }
 
 function pickNumber(value: unknown, fallback: number, min: number, max: number): number {
@@ -56,6 +60,7 @@ export function mergeSettings(base: OrchestratorSettings, patch?: SettingsMergeP
   const r = p.review ?? {}
   const j = p.jev ?? {}
   const pl = p.planning ?? {}
+  const ed = p.editor ?? {}
   return {
     execution: {
       defaultMode: e.defaultMode === 'live' || e.defaultMode === 'demo' ? e.defaultMode : base.execution.defaultMode,
@@ -84,6 +89,9 @@ export function mergeSettings(base: OrchestratorSettings, patch?: SettingsMergeP
     planning: {
       mode: pl.mode === 'llm' || pl.mode === 'template' ? pl.mode : base.planning.mode,
     },
+    editor: {
+      default: ed.default === 'idea' || ed.default === 'vscode' ? ed.default : base.editor.default,
+    },
   }
 }
 
@@ -95,8 +103,9 @@ export function validateSettings(settings: OrchestratorSettings): string[] {
   if (settings.review.maxRevisionsPerRun < 0) errors.push('review.maxRevisionsPerRun must be >= 0')
   if (settings.review.maxTasksPerRun < 1) errors.push('review.maxTasksPerRun must be >= 1')
   if (settings.jev.confidenceThreshold < 0 || settings.jev.confidenceThreshold > 1) errors.push('jev.confidenceThreshold must be in [0, 1]')
-  if (!['auto', 'systemone', 'openai', 'heuristic'].includes(settings.jev.mode)) errors.push('jev.mode is invalid')
+  if (!['auto', 'systemone', 'decide', 'openai', 'heuristic'].includes(settings.jev.mode)) errors.push('jev.mode is invalid')
   if (!['demo', 'live'].includes(settings.execution.defaultMode)) errors.push('execution.defaultMode is invalid')
   if (!['template', 'llm'].includes(settings.planning.mode)) errors.push('planning.mode is invalid')
+  if (!['vscode', 'idea'].includes(settings.editor.default)) errors.push('editor.default is invalid')
   return errors
 }

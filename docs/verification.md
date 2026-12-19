@@ -177,6 +177,14 @@ Live-прогоны (реальные DSH-субагенты, `ctx.subagents.sta
 - Безопасность: `prompt-injection`, `credential-exfiltration`, `pipe-to-shell`, `destructive`, `hardcoded-secret`, `external-script` помечаются и не импортируются; всё импортированное — `quarantined`; `sourceUrl` сохраняется для дедупликации; backfill при повторном запросе. LLM-анализ при сбое/невалидном JSON деградирует в эвристику (`analysis=heuristic`), импорт продолжается; в UI отчёт не содержит сырой JSON. `GITHUB_TOKEN` опционален (анонимные лимиты GitHub); сеть — только GitHub API/raw.
 - Тесты: `test/scout.test.ts` (mock GitHub + mock LLM: хороший скил выбран, prompt-injection/pipe-to-shell/exfil отклонены; эвристический fallback).
 
+## 3.6. Итоговый артефакт, редактор и доработки (реальный DSH Web GUI, temp-профиль)
+
+- **API `artifacts/read`:** для demo-run вернул `title: README.md`, `kind: artifact-text`, текст 350 символов (fallback, когда файлов нет); файлы из `artifact.files` (README.md/README.txt в `run.cwd`) читаются как `kind: readme` (код и защита от выхода за workspace; юнит-проверка пути — при наличии файла).
+- **API `artifacts/open` (dryRun):** `vscode` → `Visual Studio Code`, `idea` → `IntelliJ IDEA`, оба приложения найдены в `/Applications`; текст материализован в `$DSH_HOME/orchestrator/artifacts/<runId>/README.md`; `opened:false` в dryRun. Смена `editor.default` через `POST /settings` (`idea`) применяется к `openArtifact` без явного `editor`; затем возвращено `vscode`.
+- **UI (Playwright, реальный DSH dark):** кнопка «Итоговый артефакт» открыла модальное окно; README 11 строк с нумерацией; кнопки «Открыть в VS Code» / «Открыть в IDEA», подсказка «Редактор по умолчанию: Visual Studio Code»; выделение текста → кнопка «Комментировать выделенное» → комментарий с цитатой/строкой; «Добавить комментарий» → 1 pending; «Отправить на доработку (1)» → новый run `run-4951cb55` (`revisionOf` исходного, `frontend-dev`, скилы `frontend/testing/planning`, финальный гейт `pass`, `completed`); в исходном run появилась запись `rev-…` со статусом `completed`; события `artifact.revision_requested`/`artifact.revision_updated`; скриншот `docs/assets/dsh-artifact-viewer.png`.
+- **Тимлид-планировщик:** для demo-источника выбран режим эвристики (`planSource: heuristic`), роль/скилы подобраны по комментариям и playbook; для live-источника вызывается LLM тимлида (`deepseek-account/deepseek-flash` с fallback на `qwen-tailscale`/другую модель; при недоступности — эвристика) — см. примечание ниже о live-проверке в temp-профиле.
+- **Ограничения проверки:** реальный запуск VS Code/IDEA не выполнялся (только `dryRun`, чтобы не открывать приложения во время автотеста); запись изменений в реальные файлы репозитория не реализована (revision-run создаёт новый текстовый артефакт); live-планировщик тимлида в temp-профиле зависит от доступности `deepseek-account` (в temp он отдаёт network-ошибку; в рабочем Desktop аккаунт работает); fallback на qwen предусмотрен.
+
 ## 4. Canvas в реальном Web GUI (Playwright)
 
 Сценарий: Chromium headless (`chromium_headless_shell-1187`), viewport 1600×1000, locale `ru-RU`, URL с token; закрыть onboarding-модалку «Войдите…» (кнопка «Закрыть»), кликнуть **Orchestrator** в сайдбаре.
@@ -211,6 +219,7 @@ Standalone preview (те же компоненты, мок-клиент): `node 
 - **Kev/JevStyle/AutoJev/TypeSafe hosted** в реальном запуске (проверен только JEV-9B Core ML); primary **Alfagen/DeepSeek 4.1 Flash** live (VPN отключён; fallback проверен);
 - Skill Scout: только GitHub `SKILL.md`; анонимные лимиты GitHub без `GITHUB_TOKEN`; LLM-анализ может деградировать в эвристику; импорт только в карантин (авто-активации нет);
 - полный перезапуск Desktop с новым профилем (HMR-загрузка проверена);
+- artifact viewer: реальный запуск VS Code/IDEA (только dryRun + поиск приложений); чтение README-файла из `artifact.files` (код есть; live-проверка текстового артефакта — да); live LLM-планировщик тимлида в temp-профиле (demo-эвристика проверена; в рабочем Desktop аккаунт deepseek-account доступен);
 - **Desktop-профиль**: установка в рабочий `~/.dsh/profiles/desktop` и реальный Electron shell. Проверен scratch web-профиль на том же установленном runtime. Скрипт `scripts/install-desktop.sh` проверен на копии профиля (link + pnpm install).
 - **HMR/горячая перезагрузка** клиента, React 19, DSH 0.3.x, мульти-пир/remote/TLS.
 - **Онлайн-поиск скилов**, SSE, worktree, удалённые воркеры, LLM-планировщик тимлида.

@@ -557,6 +557,7 @@ export function buildSettings(): OrchestratorSettings {
       confidenceThreshold: 0.65,
     },
     planning: { mode: 'template' },
+    editor: { default: 'vscode' },
   }
 }
 

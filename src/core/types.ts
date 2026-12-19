@@ -420,6 +420,8 @@ export type RunEventType =
   | 'task.reviewed'
   | 'task.model_fallback'
   | 'run.model_fallback'
+  | 'artifact.revision_requested'
+  | 'artifact.revision_updated'
   | 'task.revised'
   | 'task.done'
   | 'task.blocked'
@@ -467,6 +469,10 @@ export interface Run {
   finalReview: FinalReviewPolicy
   finalReviewRecord?: Review
   finalReviewDecision?: GateDecision
+  /** Source run when this run was created to revise a final artifact. */
+  revisionOf?: RunId
+  /** Artifact revision requests recorded on the source run. */
+  artifactRevisions?: ArtifactRevision[]
   /** Final artifact returned to the user. */
   artifact?: Artifact
   counters: RunCounters
@@ -481,6 +487,42 @@ export interface Run {
   revision: number
   eventSeq: number
   events: RunEvent[]
+}
+
+export type EditorChoice = 'vscode' | 'idea'
+
+/** Default editor used by the artifact viewer's “Open in editor” action. */
+export interface EditorSettings {
+  default: EditorChoice
+}
+
+/** One pinpoint comment left on a final artifact (quote/line anchored). */
+export interface ArtifactComment {
+  id: string
+  text: string
+  quote?: string
+  line?: number
+  file?: string
+  createdAt: IsoDate
+}
+
+export type ArtifactRevisionStatus = 'queued' | 'running' | 'completed' | 'needs_human' | 'failed' | 'cancelled'
+
+/** Owner request to revise a final artifact; links the source run to the revision run. */
+export interface ArtifactRevision {
+  id: string
+  sourceRunId: RunId
+  revisionRunId: RunId
+  comments: ArtifactComment[]
+  note?: string
+  createdAt: IsoDate
+  status: ArtifactRevisionStatus
+  /** Who selected the revision subagent/skills: teamlead LLM or deterministic fallback. */
+  planSource: 'teamlead-llm' | 'heuristic'
+  plannedRoleId: RoleId
+  plannedSkillIds: SkillId[]
+  planRationale: string
+  taskTitle: string
 }
 
 export interface ReviewLimits {
@@ -527,6 +569,7 @@ export interface OrchestratorSettings {
   review: ReviewLimits
   jev: JevConfig
   planning: PlanningSettings
+  editor: EditorSettings
 }
 
 export interface JevStatus {

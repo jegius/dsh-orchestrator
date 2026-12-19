@@ -11,6 +11,9 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import {
   API_ROUTES,
   type ApiErrorBody,
+  type ArtifactOpenRequest,
+  type ArtifactReadRequest,
+  type ArtifactRevisionRequest,
   type CreateRunRequest,
   type ImportSkillRequest,
   type JevTestRequest,
@@ -173,6 +176,33 @@ export function createRoutes(service: OrchestratorService): RouteRegistration[] 
       fetch: handle(async (request) => {
         const body = asRecord(await readJson<unknown>(request)) as unknown as SkillScoutRequest
         return json(await service.scoutSkills(body))
+      }),
+    },
+    {
+      path: API_ROUTES.artifactRead,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as ArtifactReadRequest
+        return json(await service.readArtifact(body))
+      }),
+    },
+    {
+      path: API_ROUTES.artifactOpen,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as ArtifactOpenRequest
+        return json(await service.openArtifact(body))
+      }),
+    },
+    {
+      path: API_ROUTES.artifactRevisions,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as ArtifactRevisionRequest
+        return json(await service.requestArtifactRevision(body), 201)
       }),
     },
     {

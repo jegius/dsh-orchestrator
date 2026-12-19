@@ -185,6 +185,9 @@ test('settings: defaults are valid, merge clamps and does not mutate base', () =
   assert.equal(merged.jev.confidenceThreshold, 1)
   assert.equal(merged.jev.mode, DEFAULT_SETTINGS.jev.mode)
   assert.equal(merged.jev.baseUrl, 'http://127.0.0.1:8765')
+  assert.equal(DEFAULT_SETTINGS.editor.default, 'vscode')
+  assert.equal(mergeSettings(DEFAULT_SETTINGS, { editor: { default: 'idea' } }).editor.default, 'idea')
+  assert.equal(mergeSettings(DEFAULT_SETTINGS, { editor: { default: 'bogus' as never } }).editor.default, 'vscode')
   assert.equal(DEFAULT_SETTINGS.execution.maxConcurrentTasks, 2)
 })
 

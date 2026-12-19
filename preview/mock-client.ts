@@ -17,6 +17,12 @@ import type {
   Task,
 } from '../src/core/types.ts'
 import type {
+  ArtifactOpenRequest,
+  ArtifactOpenResponse,
+  ArtifactReadRequest,
+  ArtifactReadResponse,
+  ArtifactRevisionRequest,
+  ArtifactRevisionResponse,
   CreateRunRequest,
   CreateRunResponse,
   ImportSkillRequest,
@@ -470,6 +476,88 @@ export class MockOrchestratorClient implements OrchestratorClient {
     )
     this.touch()
     return { state: this.snapshot() }
+  }
+
+  async readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse> {
+    await this.wait(signal, 90)
+    const run = this.state.runs.find(item => item.id === input.runId)
+    if (!run) throw new OrchestratorApiError('not_found', 'Unknown run: ' + input.runId, 404)
+    if (!run.artifact) throw new OrchestratorApiError('bad_request', 'Run has no final artifact yet.', 400)
+    return {
+      runId: run.id,
+      title: 'README.md',
+      kind: 'artifact-text',
+      content: (run.artifact.content ?? '').trim() || run.artifact.summary,
+      truncated: false,
+      files: run.artifact.files ?? [],
+      revisions: run.artifactRevisions ?? [],
+    }
+  }
+
+  async openArtifact(input: ArtifactOpenRequest, signal?: AbortSignal): Promise<ArtifactOpenResponse> {
+    await this.wait(signal, 120)
+    const run = this.state.runs.find(item => item.id === input.runId)
+    if (!run?.artifact) throw new OrchestratorApiError('bad_request', 'Run has no final artifact yet.', 400)
+    const editor = input.editor ?? this.state.settings.editor.default
+    return {
+      runId: run.id,
+      editor,
+      app: editor === 'idea' ? 'IntelliJ IDEA (preview)' : 'Visual Studio Code (preview)',
+      path: 'preview://' + run.id + '/README.md',
+      opened: false,
+      materialized: true,
+    }
+  }
+
+  async requestArtifactRevision(input: ArtifactRevisionRequest, signal?: AbortSignal): Promise<ArtifactRevisionResponse> {
+    await this.wait(signal, 420)
+    const source = this.state.runs.find(item => item.id === input.runId)
+    if (!source?.artifact) throw new OrchestratorApiError('bad_request', 'Run has no final artifact to revise.', 400)
+    if (input.comments.length === 0) throw new OrchestratorApiError('bad_request', 'At least one pinpoint comment is required.', 400)
+    const now = new Date().toISOString()
+    const comments = input.comments.map((raw, index) => ({
+      id: 'c-mock-' + (index + 1),
+      text: raw.text,
+      ...(raw.quote !== undefined ? { quote: raw.quote } : {}),
+      ...(raw.line !== undefined ? { line: raw.line } : {}),
+      ...(raw.file !== undefined ? { file: raw.file } : {}),
+      createdAt: now,
+    }))
+    const revisionId = 'rev-mock-' + String(++this.runSeq)
+    const runId = 'run-rev-' + String(this.runSeq)
+    const revision = {
+      id: revisionId,
+      sourceRunId: source.id,
+      revisionRunId: runId,
+      comments,
+      ...(input.note !== undefined && input.note.trim() !== '' ? { note: input.note.trim() } : {}),
+      createdAt: now,
+      status: 'completed' as const,
+      planSource: 'heuristic' as const,
+      plannedRoleId: 'system-analyst' as const,
+      plannedSkillIds: ['requirements', 'review-core'] as const,
+      planRationale: 'Preview mock: teamlead picked system-analyst for the revision.',
+      taskTitle: 'Revise final artifact (preview)',
+    }
+    source.artifactRevisions = [...(source.artifactRevisions ?? []), revision as unknown as NonNullable<typeof source.artifactRevisions>[number]]
+    const revised = clone(source)
+    revised.id = runId
+    revised.revisionOf = source.id
+    revised.status = 'completed'
+    revised.createdAt = now
+    revised.updatedAt = now
+    revised.finishedAt = now
+    revised.artifact = {
+      ...clone(source.artifact),
+      summary: source.artifact.summary + ' — revised for ' + comments.length + ' comment(s) (preview).',
+      content: (source.artifact.content ?? '') + '\n\n---\nRevision applied (preview): ' + comments.map(comment => comment.text).join('; '),
+    }
+    revised.events = [{ seq: 1, runId, at: now, type: 'run.created', message: 'Revision run for ' + source.id + ' (preview)' }]
+    revised.eventSeq = 1
+    this.state.runs = [...this.state.runs, revised]
+    this.state.activeRunId = runId
+    this.touch()
+    return { revision: revision as unknown as ArtifactRevisionResponse['revision'], run: clone(revised), sourceRun: clone(source), state: this.snapshot() }
   }
 
   async scoutSkills(input: SkillScoutRequest, signal?: AbortSignal): Promise<SkillScoutResponse> {

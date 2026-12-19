@@ -4,7 +4,7 @@
  * the draft and validated into the typed SettingsPatch before saving.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { JevMode, JevStatus, OrchestratorSettings, OrchestratorState, RunMode } from '../core/types.ts'
+import type { EditorChoice, JevMode, JevStatus, OrchestratorSettings, OrchestratorState, RunMode } from '../core/types.ts'
 import type { SettingsPatch } from '../core/protocol.ts'
 import type { OrchestratorClient } from './api.ts'
 import { Icon } from './icons.tsx'
@@ -37,6 +37,9 @@ interface SettingsDraft {
   }
   planning: {
     mode: 'template' | 'llm'
+  }
+  editor: {
+    default: EditorChoice
   }
 }
 
@@ -82,6 +85,7 @@ function draftFromSettings(settings: OrchestratorSettings): SettingsDraft {
       taskTimeoutMs: String(settings.review.taskTimeoutMs),
     },
     planning: { mode: settings.planning.mode },
+    editor: { default: settings.editor.default },
   }
 }
 
@@ -169,6 +173,7 @@ function buildPatch(draft: SettingsDraft, t: Translate): { patch: SettingsPatch 
         taskTimeoutMs: taskTimeoutMs ?? 900_000,
       },
       planning: { mode: draft.planning.mode },
+      editor: { default: draft.editor.default },
     },
     errors,
   }
@@ -234,6 +239,10 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
   }
   const editPlanning = (patch: Partial<SettingsDraft['planning']>) => {
     setDraft(prev => ({ ...prev, planning: { ...prev.planning, ...patch } }))
+    markDirty()
+  }
+  const editEditor = (defaultEditor: EditorChoice) => {
+    setDraft(prev => ({ ...prev, editor: { default: defaultEditor } }))
     markDirty()
   }
 
@@ -556,6 +565,14 @@ export function SettingsPanel({ state, client, t, lang, onSnapshot, notify }: Se
                 />
                 {errorLine('execution.demoDelayMs')}
                 <span className="orch-hint">{t('settings.execution.demoDelayHint')}</span>
+              </label>
+              <label className="orch-field">
+                <span className="orch-label">{t('settings.editor.default')}</span>
+                <select className="orch-select" value={draft.editor.default} onChange={event => editEditor(event.target.value as EditorChoice)}>
+                  <option value="vscode">{t('settings.editor.vscode')}</option>
+                  <option value="idea">{t('settings.editor.idea')}</option>
+                </select>
+                <span className="orch-hint">{t('settings.editor.hint')}</span>
               </label>
             </div>
             {liveUnavailable ? (

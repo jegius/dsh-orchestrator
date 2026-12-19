@@ -830,6 +830,15 @@ trust: curated
 - Плотность: на широком экране 6 колонок; на узком — горизонтальный скролл или 2–3 колонки + переключатель; детали — в боковой панели/модалке.
 - Терминология: Run, Task, Review, Finding, Evidence — в UI можно оставить английские термины с русскими подсказками.
 
+### 9.7. Просмотр итогового артефакта, комментарии и доработки
+
+- **Вход:** кнопка «Итоговый артефакт» в topbar при наличии `run.artifact`; модальное окно с ридером, сайдбаром и историей.
+- **README/текст:** `readArtifact` ищет `README.md`/`README.txt` среди `artifact.files` в `run.cwd` (без выхода за пределы workspace), читает текст ≤300 КБ; иначе показывает `artifact.content`/`summary` как `README.md`. Файлы артефакта переключаются в сайдбаре.
+- **Редактор:** `editor.default` в настройках (`vscode` | `idea`, по умолчанию `vscode`); `openArtifact` открывает найденный README/файл, иначе материализует текст в `$stateDir/artifacts/<runId>/README.md`; запуск через macOS `open -a "Visual Studio Code"` / `open -a "IntelliJ IDEA"` (поиск в `/Applications` и `~/Applications`, `dryRun` для тестов, owner-only маршрут).
+- **Точечные комментарии:** выделение текста в ридере → `quote` + стартовая строка; клик по номеру строки → `line`; общий комментарий; до 12 комментариев, текст 1..2000, цитата ≤1000; до отправки хранятся в UI.
+- **Отправка тимлиду:** `requestArtifactRevision` создаёт **revision-run**: тимлид-планировщик (LLM `deepseek-account/deepseek-flash` с fallback на `qwen-tailscale`/другую модель; при недоступности — эвристика) выбирает одну роль-субагента (не teamlead/reviewer) и 1–4 скила; задача `stage: revision` (текстовая доработка, без code-evidence-гейта), критерии = комментарии + базовые + до 3 критериев тимлида; обязательное независимое ревью и финальный гейт (`finalReview.required=true`, reviewer teamlead).
+- **Связь и аудит:** `run.revisionOf = sourceRunId`; `sourceRun.artifactRevisions[]` (комментарии, план, статус); события `artifact.revision_requested` / `artifact.revision_updated`; статус синхронизируется из revision-run при завершении/отмене; исходный run остаётся `completed` и не переоткрывается. Исходный артефакт не перезаписывается: результат — новый run и его артефакт; история доработок видна в просмотрщике.
+
 ---
 
 ## 10. Данные, API и персистентность
@@ -865,6 +874,9 @@ DSH ctx.connection.fetch.register поддерживает только точн
 | POST | /api/orchestrator/skills | UpsertSkillRequest (id есть = обновить) → {skill, state} |
 | POST | /api/orchestrator/skills/import | ImportSkillRequest → {skill, quarantine, state} |
 | POST | /api/orchestrator/skills/scout | SkillScoutRequest → {query, analysis, candidates, imported, report, state} |
+| POST | /api/orchestrator/artifacts/read | {runId, file?} → README/файл/текст артефакта + revisions |
+| POST | /api/orchestrator/artifacts/open | {runId, editor?, file?, dryRun?} → открытие README/файла в VS Code/IDEA |
+| POST | /api/orchestrator/artifacts/revisions | {runId, comments, note?} → {revision, run, sourceRun, state} (revision-run) |
 | GET | /api/orchestrator/models | каталог DSH: {providers:[{id,name,models:[{provider,id,name,description?}]}], fetchedAt, detail?} |
 | POST | /api/orchestrator/settings | SettingsPatch → {state} |
 | POST | /api/orchestrator/jev/test | JevTestRequest → {status, state} |
@@ -1196,6 +1208,7 @@ Acceptance criteria:
 ### C.2. Что проверено (детали — docs/verification.md)
 
 - `pnpm build`, `pnpm typecheck`, `pnpm test` (38 тестов: core 27 + host 9 + scout 2), `node scripts/verify.mjs` (10 проверок) — PASS.
+- **Artifact viewer + revision (real DSH Web GUI, temp-профиль):** `artifacts/read` → README-текст; `artifacts/open` dryRun → `Visual Studio Code` и `IntelliJ IDEA`, материализация README в state; `editor.default` меняется и применяется; UI: открытие просмотрщика, выделение текста → точечный комментарий → отправка → revision-run (`frontend-dev`, `frontend/testing/planning`, final pass), `artifactRevisions`/события/статусы синхронизированы. Live-revision с LLM-планировщиком — см. verification §3.6.
 - Установка в scratch-профиль DSH 0.2.2-rc.3 (`DSH_HOME=/tmp/dsh-orch-home`, `web`), `--dump-config` показывает слой `# == dsh-orchestrator` и строку `orchestrator`; реальный boot на 127.0.0.1:38991; `/api/orchestrator/state` без cookie → 401, с cookie → 200; `/demo` → run; за 5–6 с run проходит 7 задач, 11 task-ревью + финальный гейт, 4 доработки, `completed`; в реальном Web GUI DSH (Playwright, ru-RU) канвас открывается из sidebar, вкладки/модалка/детали работают, ошибок консоли нет.
 - Jev: **JEV-9B Core ML** на `100.69.142.107:8011` проверен live (`/health`, `/decide`, auto-детект, bucket-сжатие, маршрут `source=jev/mode=decide`); fallback/heuristic, auto :8765/:8009, openai :9527, ошибки/мусор и отсутствие утечки ключа — моками. Kev/JevStyle/AutoJev/TypeSafe live не проверялись.
 - **Live JEV-9B + модели (после установки в Desktop, HMR):** `run-6bbad6da` quick_answer: Jev auto → `source=jev`, `mode=decide`, endpoint `:8011/decide`, `model=JEV-9B-CoreML`, confidence 0.9735, latency 2818 ms; эксперт `qwen-tailscale`, ревьюер `alfagen`→fallback `deepseek-account`; раунд 1 blocker (обрыв ответа) → доработка → pass; `completed`. `run-c12fbc80` review_only: эксперт и teamlead-ревьюер `alfagen`→fallback; evidence/события fallback; `completed`. VPN не подключён (`trac` Idle, DNS 10.171.84.19 не отвечает), поэтому primary Alfagen не проверен.
@@ -1207,7 +1220,8 @@ Acceptance criteria:
 - Live-пайплайны coding/fullstack/bugfix/design/research с реальными моделями не проверялись; проверены live quick_answer (Jev) и review_only. Primary Alfagen (DeepSeek 4.1 Flash) не проверен: корпоративный VPN отключён, fallback deepseek-account проверен. JEV-9B проверен; Kev/JevStyle/AutoJev/TypeSafe — нет. Skill Scout проверен live (GitHub + LLM); UI-фиксы тёмной темы и селектор моделей проверены в реальном DSH Web GUI (temp-профиль с desktop-конфигом и credentials).
 - Реальный Jev/Kev/JevStyle: на машине не запущены; URL/режим нужно подтвердить (см. §18). AutoJev 9527 — только явный openai LLM-router.
 - Перезапуск рабочего Desktop с новым профилем и реальный Electron shell не проверялись (плагин установлен в `desktop`-профиль и подхвачен HMR в текущем процессе; после перезапуска не перепроверялось).
-- Skill Scout реализован (GitHub SKILL.md + эвристика/LLM → карантин) и проверен live; другие источники (не GitHub), LLM-планировщик тимлида (сейчас план из шаблона playbook'а), SSE, worktree, удалённые воркеры — не реализованы (M1–M3). Импорт по URL и карантин реализованы.
+- Skill Scout реализован (GitHub SKILL.md + эвристика/LLM → карантин) и проверен live; другие источники (не GitHub), LLM-планировщик тимлида для основных playbook'ов (сейчас план из шаблона playbook'а), SSE, worktree, удалённые воркеры — не реализованы (M1–M3). Импорт по URL и карантин реализованы.
+- Artifact viewer: реальный запуск VS Code/IDEA проверен через `dryRun` (приложения найдены); запись изменений в реальные файлы репозитория при доработке (diff/commit) остаётся M1 — revision-run создаёт новый текстовый артефакт; README-файл из `artifact.files` читается при наличии в рабочей папке.
 - Встроенные playbook'и не задают shell-команды верификации; движок умеет их запускать, но для конкретного репозитория команды нужно добавить (M1). Ревьюер при этом может запускать проверки инструментами.
 - Финальный гейт при `revise/reject` в M0/M1 эскалирует человеку, а не автоматически переоткрывает задачи.
 

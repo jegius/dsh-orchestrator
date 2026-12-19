@@ -12,6 +12,12 @@
 import {
   API_PREFIX,
   API_ROUTES,
+  type ArtifactOpenRequest,
+  type ArtifactOpenResponse,
+  type ArtifactReadRequest,
+  type ArtifactReadResponse,
+  type ArtifactRevisionRequest,
+  type ArtifactRevisionResponse,
   type CreateRunRequest,
   type CreateRunResponse,
   type ImportSkillRequest,
@@ -76,6 +82,12 @@ export interface OrchestratorClient {
   importSkill(input: ImportSkillRequest, signal?: AbortSignal): Promise<ImportSkillResponse>
   /** POST /skills/scout — search the internet, analyze candidates and import the best into quarantine. */
   scoutSkills(input: SkillScoutRequest, signal?: AbortSignal): Promise<SkillScoutResponse>
+  /** POST /artifacts/read — read README or the final artifact text (with revision history). */
+  readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse>
+  /** POST /artifacts/open — open the artifact README/file in VS Code or IntelliJ IDEA. */
+  openArtifact(input: ArtifactOpenRequest, signal?: AbortSignal): Promise<ArtifactOpenResponse>
+  /** POST /artifacts/revisions — send pinpoint comments to the teamlead for a revision run. */
+  requestArtifactRevision(input: ArtifactRevisionRequest, signal?: AbortSignal): Promise<ArtifactRevisionResponse>
   /** POST /settings — merge a settings patch (execution / review / jev / planning). */
   updateSettings(patch: SettingsPatch, signal?: AbortSignal): Promise<SettingsUpdateResponse>
   /** POST /jev/test — probe Jev with optional draft overrides; returns status + fresh state. */
@@ -164,6 +176,54 @@ function parseImportResponse(value: unknown): ImportSkillResponse {
   requireEntity(record['skill'], 'import response.skill')
   if (typeof record['quarantine'] !== 'boolean') throw invalidResponse('import response.quarantine')
   return { skill: record['skill'] as ImportSkillResponse['skill'], quarantine: record['quarantine'], state }
+}
+
+function parseArtifactReadResponse(value: unknown): ArtifactReadResponse {
+  const record = asRecord(value, 'artifact read response')
+  if (typeof record['runId'] !== 'string' || typeof record['title'] !== 'string' || typeof record['content'] !== 'string' || typeof record['truncated'] !== 'boolean') {
+    throw invalidResponse('artifact read response.shape')
+  }
+  if (record['kind'] !== 'readme' && record['kind'] !== 'file' && record['kind'] !== 'artifact-text') throw invalidResponse('artifact read response.kind')
+  if (!Array.isArray(record['files']) || !Array.isArray(record['revisions'])) throw invalidResponse('artifact read response.lists')
+  return {
+    runId: record['runId'],
+    title: record['title'],
+    kind: record['kind'],
+    ...(typeof record['file'] === 'string' ? { file: record['file'] } : {}),
+    content: record['content'],
+    truncated: record['truncated'],
+    files: record['files'] as string[],
+    revisions: record['revisions'] as ArtifactReadResponse['revisions'],
+  }
+}
+
+function parseArtifactOpenResponse(value: unknown): ArtifactOpenResponse {
+  const record = asRecord(value, 'artifact open response')
+  if (typeof record['runId'] !== 'string' || typeof record['editor'] !== 'string' || typeof record['app'] !== 'string' || typeof record['path'] !== 'string' || typeof record['opened'] !== 'boolean' || typeof record['materialized'] !== 'boolean') {
+    throw invalidResponse('artifact open response.shape')
+  }
+  return {
+    runId: record['runId'],
+    editor: record['editor'] as ArtifactOpenResponse['editor'],
+    app: record['app'],
+    path: record['path'],
+    opened: record['opened'],
+    materialized: record['materialized'],
+  }
+}
+
+function parseArtifactRevisionResponse(value: unknown): ArtifactRevisionResponse {
+  const record = asRecord(value, 'artifact revision response')
+  const state = requireState(record['state'], 'artifact revision response.state')
+  requireEntity(record['run'], 'artifact revision response.run')
+  requireEntity(record['sourceRun'], 'artifact revision response.sourceRun')
+  requireEntity(record['revision'], 'artifact revision response.revision')
+  return {
+    revision: record['revision'] as ArtifactRevisionResponse['revision'],
+    run: record['run'] as ArtifactRevisionResponse['run'],
+    sourceRun: record['sourceRun'] as ArtifactRevisionResponse['sourceRun'],
+    state,
+  }
 }
 
 function parseScoutResponse(value: unknown): SkillScoutResponse {
@@ -327,6 +387,18 @@ export class HttpOrchestratorClient implements OrchestratorClient {
 
   async scoutSkills(input: SkillScoutRequest, signal?: AbortSignal): Promise<SkillScoutResponse> {
     return parseScoutResponse(await this.request('skillsScout', 'POST', input, signal))
+  }
+
+  async readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse> {
+    return parseArtifactReadResponse(await this.request('artifactRead', 'POST', input, signal))
+  }
+
+  async openArtifact(input: ArtifactOpenRequest, signal?: AbortSignal): Promise<ArtifactOpenResponse> {
+    return parseArtifactOpenResponse(await this.request('artifactOpen', 'POST', input, signal))
+  }
+
+  async requestArtifactRevision(input: ArtifactRevisionRequest, signal?: AbortSignal): Promise<ArtifactRevisionResponse> {
+    return parseArtifactRevisionResponse(await this.request('artifactRevisions', 'POST', input, signal))
   }
 
   async updateSettings(patch: SettingsPatch, signal?: AbortSignal): Promise<SettingsUpdateResponse> {

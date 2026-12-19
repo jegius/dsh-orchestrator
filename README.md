@@ -233,6 +233,7 @@ dsh-orchestrator/
 - финальный гейт при `revise/reject` эскалирует человеку (не переоткрывает задачи автоматически); `quick_answer`/`review_only` не имеют отдельного финального гейта (но каждая задача независимо ревьюится); manual-only run не завершается;
 - импорт скилов по URL не проверяет SSRF/redirect-цепочки (owner-only маршрут; лимит 250 КБ, content-length, NUL/HTML-проверки); write scopes — advisory, пересечения не блокируются;
 - `needs_human`-run можно отменить; повторный cancel — no-op; ручное принятие доступно для `blocked`/`changes_requested`.
+- просмотр артефакта/доработка: реальный запуск VS Code/IDEA не выполнялся (проверены `dryRun` и наличие приложений); live-revision с LLM-планировщиком тимлида в temp-профиле не завершён из-за network-ошибок `deepseek-account` и параллельных прогонов (fallback на qwen реализован); demo-доработка с эвристическим планировщиком проверена в UI; запись изменений в реальные файлы репозитория (diff/commit) при доработке не реализована — revision-run создаёт новый текстовый артефакт.
 
 **Ближайшие шаги (M1):** подключить корпоративный VPN и проверить primary DeepSeek 4.1 Flash (Alfagen) в live; живой golden-набор на 5–8 задачах для coding/fullstack/bugfix/design/research (Jev quick_answer и review_only уже прошли live), замер first-pass rate / caught defects / escaped defects / cost; добавить verification-команды и auto-detection; LLM-план тимлида; отчёт по метрикам. Затем M2 (SSE, worktree, расширение Skill Scout на другие источники, метрики) и M3 (multi-machine).
 

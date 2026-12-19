@@ -292,6 +292,9 @@ function makeFakeService() {
     upsertSkill: async (input: { name: string }) => { calls.push('upsertSkill'); return { skill: { id: 's1', ...input }, state } },
     importSkill: async () => { calls.push('importSkill'); return { skill: { id: 's1' }, quarantine: true, state } },
     scoutSkills: async (input: { query: string }) => { calls.push('scoutSkills'); return { query: input.query, analysis: 'heuristic', candidates: [], imported: 0, report: 'none', state } },
+    readArtifact: async (input: { runId: string }) => { calls.push('readArtifact'); return { runId: input.runId, title: 'README.md', kind: 'artifact-text', content: '# Final answer', truncated: false, files: [], revisions: [] } },
+    openArtifact: async (input: { runId: string; editor?: string }) => { calls.push('openArtifact:' + (input.editor ?? 'default')); return { runId: input.runId, editor: input.editor ?? 'vscode', app: 'Visual Studio Code', path: '/tmp/readme.md', opened: true, materialized: true } },
+    requestArtifactRevision: async (input: { runId: string }) => { calls.push('requestArtifactRevision'); return { revision: { id: 'rev-1', sourceRunId: input.runId, revisionRunId: 'run-rev', comments: [], createdAt: '2026-12-19T00:00:00.000Z', status: 'running', planSource: 'heuristic', plannedRoleId: 'backend-dev', plannedSkillIds: [], planRationale: 'test', taskTitle: 'Revise' }, run: { id: 'run-rev', status: 'running' }, sourceRun: { id: input.runId }, state } },
     updateSettings: async () => { calls.push('updateSettings'); return { state } },
     testJev: async () => { calls.push('testJev'); return { status: { configured: true, reachable: false, mode: 'auto' }, state } },
   }
@@ -358,6 +361,17 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
   assert.equal(scouted.status, 200)
   assert.equal((await scouted.json()).query, 'react accessibility')
   assert.ok(fake.calls.includes('scoutSkills'))
+  const artifactRead = await request(API_ROUTES.artifactRead, { method: 'POST', body: JSON.stringify({ runId: 'run-1' }) })
+  assert.equal(artifactRead.status, 200)
+  assert.equal((await artifactRead.json()).title, 'README.md')
+  const artifactOpen = await request(API_ROUTES.artifactOpen, { method: 'POST', body: JSON.stringify({ runId: 'run-1', editor: 'idea' }) })
+  assert.equal(artifactOpen.status, 200)
+  assert.equal((await artifactOpen.json()).editor, 'idea')
+  assert.ok(fake.calls.includes('openArtifact:idea'))
+  const revised = await request(API_ROUTES.artifactRevisions, { method: 'POST', body: JSON.stringify({ runId: 'run-1', comments: [{ text: 'Fix it', line: 2 }] }) })
+  assert.equal(revised.status, 201)
+  assert.equal((await revised.json()).run.id, 'run-rev')
+  assert.ok(fake.calls.includes('requestArtifactRevision'))
   const settings = await request(API_ROUTES.settings, { method: 'POST', body: JSON.stringify({ jev: { mode: 'heuristic' } }) })
   assert.equal(settings.status, 200)
   const jev = await request(API_ROUTES.jevTest, { method: 'POST', body: JSON.stringify({}) })

@@ -10,6 +10,8 @@ import type {
   OrchestratorState,
   PlaybookId,
   ReviewDepth,
+  ArtifactRevision,
+  EditorChoice,
   RoleConfig,
   RoleId,
   Run,
@@ -35,6 +37,9 @@ export const API_ROUTES = {
   skills: `${API_PREFIX}/skills`,
   skillsImport: `${API_PREFIX}/skills/import`,
   skillsScout: `${API_PREFIX}/skills/scout`,
+  artifactRead: `${API_PREFIX}/artifacts/read`,
+  artifactOpen: `${API_PREFIX}/artifacts/open`,
+  artifactRevisions: `${API_PREFIX}/artifacts/revisions`,
   settings: `${API_PREFIX}/settings`,
 } as const
 
@@ -165,6 +170,7 @@ export interface SettingsPatch {
   review?: Partial<OrchestratorSettings['review']>
   jev?: Partial<OrchestratorSettings['jev']>
   planning?: Partial<OrchestratorSettings['planning']>
+  editor?: Partial<OrchestratorSettings['editor']>
 }
 
 /** One model advertised by a DSH LLM provider (from ctx.llm.listModels). */
@@ -233,6 +239,61 @@ export interface SkillScoutResponse {
   candidates: SkillScoutCandidate[]
   imported: number
   report: string
+  state: OrchestratorState
+}
+
+export interface ArtifactCommentInput {
+  text: string
+  quote?: string
+  line?: number
+  file?: string
+}
+
+export interface ArtifactReadRequest {
+  runId: RunId
+  /** Optional file from artifact.files; defaults to README or the artifact text. */
+  file?: string
+}
+
+export interface ArtifactReadResponse {
+  runId: RunId
+  title: string
+  kind: 'readme' | 'file' | 'artifact-text'
+  file?: string
+  content: string
+  truncated: boolean
+  files: string[]
+  revisions: ArtifactRevision[]
+}
+
+export interface ArtifactOpenRequest {
+  runId: RunId
+  editor?: EditorChoice
+  file?: string
+  /** Resolve the path/app only; do not launch the editor (tests). */
+  dryRun?: boolean
+}
+
+export interface ArtifactOpenResponse {
+  runId: RunId
+  editor: EditorChoice
+  app: string
+  path: string
+  opened: boolean
+  materialized: boolean
+}
+
+export interface ArtifactRevisionRequest {
+  runId: RunId
+  comments: ArtifactCommentInput[]
+  note?: string
+}
+
+export interface ArtifactRevisionResponse {
+  revision: ArtifactRevision
+  /** The new revision run. */
+  run: Run
+  sourceRun: Run
   state: OrchestratorState
 }
 

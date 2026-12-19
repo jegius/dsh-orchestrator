@@ -20,6 +20,7 @@ import {
   playbookFor,
   runStats,
 } from './model.ts'
+import { ArtifactViewer } from './ArtifactViewer.tsx'
 import { NewRunModal, type NewRunInput } from './NewRunModal.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
 import { SkillsPanel } from './SkillsPanel.tsx'
@@ -66,6 +67,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
   const [selectedRunId, setSelectedRunId] = useState<RunId | null>(null)
   const [selectedTaskId, setSelectedTaskId] = useState<TaskId | null>(null)
   const [newRunOpen, setNewRunOpen] = useState(false)
+  const [artifactOpen, setArtifactOpen] = useState(false)
   const [toasts, setToasts] = useState<Toast[]>([])
   const [demoPending, setDemoPending] = useState(false)
   const [demoError, setDemoError] = useState<string | null>(null)
@@ -101,6 +103,11 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
       return state.runs[0]?.id ?? null
     })
   }, [state])
+
+  // Close the artifact viewer if the selected run disappears or has no artifact.
+  useEffect(() => {
+    if (selectedRun?.artifact === undefined) setArtifactOpen(false)
+  }, [selectedRun?.artifact])
 
   // Close the inspector when the selected run changes.
   useEffect(() => {
@@ -183,6 +190,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
   const selectRun = useCallback((runId: string) => {
     setSelectedRunId(runId === '' ? null : runId)
     setSelectedTaskId(null)
+    setArtifactOpen(false)
   }, [])
 
   const closeDetail = useCallback(() => {
@@ -466,6 +474,12 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
                 <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
               </button>
             ) : null}
+            {selectedRun?.artifact !== undefined ? (
+              <button type="button" className="orch-btn orch-btn-secondary" onClick={() => setArtifactOpen(true)}>
+                <Icon name="file" size={14} />
+                {t('artifact.openButton')}
+              </button>
+            ) : null}
             <button type="button" className="orch-btn orch-btn-primary" onClick={() => setNewRunOpen(true)}>
               <Icon name="plus" size={15} />
               {t('run.new')}
@@ -599,6 +613,20 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
           </div>
         ))}
       </div>
+
+      {artifactOpen && selectedRun?.artifact !== undefined ? (
+        <ArtifactViewer
+          state={state}
+          run={selectedRun}
+          client={client}
+          t={t}
+          lang={lang}
+          onClose={() => setArtifactOpen(false)}
+          onSnapshot={commitSnapshot}
+          onOpenRun={runId => { selectRun(runId); setTab('board') }}
+          notify={notify}
+        />
+      ) : null}
 
       {newRunOpen ? (
         <NewRunModal
