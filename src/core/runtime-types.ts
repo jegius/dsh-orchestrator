@@ -12,6 +12,24 @@ export interface ChatTurn {
   createdAt: IsoDate
 }
 
+/** A named teamlead chat transcript; creating one resets the visible chat context. */
+export interface ChatSession {
+  id: string
+  /** Empty until the first user message (UI shows a localized fallback). */
+  title: string
+  createdAt: IsoDate
+  updatedAt: IsoDate
+  turns: ChatTurn[]
+}
+
+export interface ChatSessionSummary {
+  id: string
+  title: string
+  createdAt: IsoDate
+  updatedAt: IsoDate
+  turnCount: number
+}
+
 export type EditorChoice = 'vscode' | 'idea'
 
 /** Default editor used by the artifact viewer's “Open in editor” action. */

@@ -12,7 +12,6 @@ import type {
   Review,
   RoleConfig,
   Run,
-  RunMode,
   RunActionInput,
   SkillRecord,
   Task,
@@ -26,6 +25,9 @@ import type {
   ArtifactRevisionResponse,
   ChatRequest,
   ChatResponse,
+  ChatSessionResponse,
+  CreateChatSessionRequest,
+  SelectChatSessionRequest,
   CreateRunRequest,
   CreateRunResponse,
   ImportSkillRequest,
@@ -49,6 +51,7 @@ import type { SkillReviewDecisionRequest, SkillReviewDecisionResponse, SkillRevi
 import type { RoleCreateRequest, RoleCreateResponse, RoleDesignStartRequest, RoleDesignStartResponse } from '../src/core/role-design.ts'
 import { createMockRole, designMockRole } from './mock-role-design.ts'
 import { advanceMockRuns } from './mock-advance.ts'
+import { MockChat, type MockChatHost } from './mock-chat.ts'
 import type { MockOrchestratorClientOptions } from './mock-options.ts'
 import { decideMockSkillReview, startMockSkillReview } from './mock-skill-review.ts'
 import { waitForSignal } from './mock-wait.ts'
@@ -71,10 +74,21 @@ export class MockOrchestratorClient implements OrchestratorClient {
   private readonly simulated = new Set<string>()
   private runSeq = 0
   private skillSeq = 0
+  private chatSeq = 0
+  private readonly chat: MockChat
 
   constructor(options: MockOrchestratorClientOptions = {}) {
     this.delayMs = options.delayMs ?? 70
     this.state = buildInitialState(Date.now(), { empty: options.empty === true })
+    const host: MockChatHost = {
+      state: this.state,
+      wait: (signal, ms) => this.wait(signal, ms),
+      createRun: (message, playbookId, mode) => this.createRunInternal(message, playbookId, mode, undefined),
+      touch: () => { this.touch() },
+      snapshot: () => this.snapshot(),
+      nextSeq: () => ++this.chatSeq,
+    }
+    this.chat = new MockChat(host)
   }
 
   private async wait(signal?: AbortSignal, ms?: number): Promise<void> {
@@ -133,7 +147,6 @@ export class MockOrchestratorClient implements OrchestratorClient {
     this.pushEvent(run, 'run.final_reviewed', 'Final gate passed (round 1)', nowIso)
     this.pushEvent(run, 'run.completed', 'Run completed after manual acceptance', nowIso)
   }
-
   async getState(signal?: AbortSignal): Promise<OrchestratorState> {
     await this.wait(signal, 55)
     this.advance()
@@ -160,7 +173,6 @@ export class MockOrchestratorClient implements OrchestratorClient {
     this.touch()
     return run
   }
-
   async createRun(input: CreateRunRequest, signal?: AbortSignal): Promise<CreateRunResponse> {
     await this.wait(signal, 220)
     const request = input.request.trim()
@@ -168,14 +180,12 @@ export class MockOrchestratorClient implements OrchestratorClient {
     const run = this.createRunInternal(request, input.playbookId, input.mode ?? 'live', input.cwd)
     return { run: clone(run), state: this.snapshot() }
   }
-
   async startDemo(input: StartDemoRequest = {}, signal?: AbortSignal): Promise<CreateRunResponse> {
     await this.wait(signal, 220)
     const request = (input.request ?? '').trim() !== '' ? (input.request ?? '').trim() : PREVIEW_DEFAULT_REQUEST
     const run = this.createRunInternal(request, input.playbookId, 'demo', input.cwd)
     return { run: clone(run), state: this.snapshot() }
   }
-
   async runAction(runId: string, input: RunActionInput, signal?: AbortSignal): Promise<RunActionResponse> {
     await this.wait(signal, 170)
     const run = this.findRun(runId)
@@ -307,7 +317,6 @@ export class MockOrchestratorClient implements OrchestratorClient {
         throw new OrchestratorApiError('bad_request', 'Unsupported action in preview: ' + String(input.action), 400)
     }
   }
-
   async updateRole(roleId: string, patch: Omit<UpdateRoleRequest, 'roleId'>, signal?: AbortSignal): Promise<RoleUpdateResponse> {
     await this.wait(signal, 160)
     const role = this.state.roles.find(candidate => candidate.id === roleId)
@@ -333,7 +342,6 @@ export class MockOrchestratorClient implements OrchestratorClient {
     while (ids.has(base + '-' + n)) n += 1
     return base + '-' + n
   }
-
   async upsertSkill(input: UpsertSkillRequest, signal?: AbortSignal): Promise<SkillUpsertResponse> {
     await this.wait(signal, 180)
     const content = input.content.trim()
@@ -445,23 +453,15 @@ export class MockOrchestratorClient implements OrchestratorClient {
   }
 
   async sendChatMessage(input: ChatRequest, signal?: AbortSignal): Promise<ChatResponse> {
-    await this.wait(signal, 220)
-    const message = input.message.trim()
-    if (message === '') throw new OrchestratorApiError('bad_request', 'message is required.', 400)
-    const mode: RunMode = input.mode === 'demo' ? 'demo' : 'live'
-    const run = this.createRunInternal(message, input.playbookId, mode, undefined)
-    run.origin = 'chat'
-    const turn = {
-      id: 'chat-preview-' + String(++this.runSeq),
-      roleId: 'teamlead' as const,
-      text: message,
-      runId: run.id,
-      mode,
-      createdAt: new Date().toISOString(),
-    }
-    this.state.chat = [...(this.state.chat ?? []), turn]
-    this.touch()
-    return { turn: clone(turn), run: clone(run), state: this.snapshot() }
+    return this.chat.sendChatMessage(input, signal)
+  }
+
+  async createChatSession(input: CreateChatSessionRequest = {}, signal?: AbortSignal): Promise<ChatSessionResponse> {
+    return this.chat.createChatSession(input, signal)
+  }
+
+  async selectChatSession(input: SelectChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionResponse> {
+    return this.chat.selectChatSession(input, signal)
   }
 
   async readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse> {

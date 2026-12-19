@@ -21,7 +21,6 @@ import type {
   ArtifactComment,
   ArtifactRevision,
   ArtifactRevisionStatus,
-  ChatTurn,
   EditorChoice,
   EvidenceItem,
   GateDecision,
@@ -31,7 +30,6 @@ import type {
   OrchestratorSettings,
   OrchestratorState,
   Playbook,
-  PlaybookSummary,
   Review,
   ReviewCheck,
   RoleConfig,
@@ -81,6 +79,9 @@ import type {
   ArtifactRevisionResponse,
   ChatRequest,
   ChatResponse,
+  ChatSessionResponse,
+  CreateChatSessionRequest,
+  SelectChatSessionRequest,
   CreateRunRequest,
   CreateRunResponse,
   DshProviderModels,
@@ -110,7 +111,10 @@ import { DshSubagentAdapter } from './runner-dsh.ts'
 import { runSkillScout, type ScoutLlm } from './scout.ts'
 import { createScoutAnalyst } from './llm-analyst.ts'
 import { applyRoleDesignRun } from './role-design.ts'
-import { resolveFinalReviewerForRun, resolveReviewerForRun, resolveRoleForRun } from './role-overrides.ts'
+import { clearLeadModelOverrides, resolveFinalReviewerForRun, resolveReviewerForRun, resolveRoleForRun } from './role-overrides.ts'
+import { ChatStore } from './chat-store.ts'
+import { buildOrchestratorState, playbookSummaries } from './state-view.ts'
+import { createChatSession as createChatSessionOp, selectChatSession as selectChatSessionOp, sendChatMessage as sendChatMessageOp, type ChatDeps } from './chat-service.ts'
 import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
@@ -118,7 +122,6 @@ import { OrchestratorError, badRequest, conflict, limitExceeded, notFound } from
 import { MAX_REQUEST_CHARS, RevisionPlan, clip, clipText, delay, errorMessage, execFileAsync, extractJsonObject, isActive, isCancelledRun, isPathInside, isTerminal, nowIso, resolveEditorApp } from './service-helpers.ts'
 import { mountRoutes } from './routes.ts'
 import { registerOrchestratorTools } from './tools.ts'
-
 export const ORCHESTRATOR_VERSION = '0.1.0'
 const ORCHESTRATOR_PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const DEFAULT_DEMO_REQUEST = 'Add CSV export to the report page: an API endpoint, a UI export button, and regression tests (fullstack feature).'
@@ -135,7 +138,6 @@ export interface Config {
   planning?: Partial<OrchestratorSettings['planning']>
   editor?: Partial<OrchestratorSettings['editor']>
 }
-
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Self-validating multi-agent orchestrator service. */
@@ -252,6 +254,7 @@ export class OrchestratorService extends Service {
 
   private readonly config: Config
   private store!: StateStore
+  private chatStore!: ChatStore
   private jevClient!: JevClient
   private dshAdapter!: DshSubagentAdapter
   private jevStatus: JevStatus = { configured: false, reachable: false, mode: 'heuristic', detail: 'not initialized' }
@@ -280,6 +283,8 @@ export class OrchestratorService extends Service {
       warn: (message) => { console.warn('[dsh-orchestrator] ' + message) },
     })
     await this.store.init()
+    this.chatStore = new ChatStore(this.store.getRootDir())
+    await this.chatStore.init()
     this.jevStatus = initialJevStatus(this.store.getSettings())
     this.jevClient = new JevClient({
       config: () => this.store.getSettings().jev,
@@ -370,29 +375,22 @@ export class OrchestratorService extends Service {
 
   getState(): OrchestratorState {
     this.assertReady()
-    const settings = this.store.getSettings()
     const runs = this.store.getRuns()
     const active = this.activeRunId && runs.some(r => r.id === this.activeRunId) ? this.activeRunId : runs[0]?.id
-    return {
+    return buildOrchestratorState({
       version: ORCHESTRATOR_VERSION,
       revision: this.stateRevision,
-      generatedAt: nowIso(),
-      settings,
+      settings: this.store.getSettings(),
       roles: this.store.getRoles(),
       skills: this.store.getSkills(true),
-      playbooks: this.playbookSummaries(),
+      playbooks: playbookSummaries(),
       runs,
       ...(active !== undefined ? { activeRunId: active } : {}),
-      chat: this.store.getChatTurns(),
+      chat: this.chatStore.activeTurns(),
+      chatSessions: this.chatStore.summaries(),
+      activeChatSessionId: this.chatStore.activeSessionId(),
       jev: this.jevStatus,
-      capabilities: {
-        demo: true,
-        liveExecution: true,
-        remoteWorkers: false,
-        skillImport: true,
-        skillScout: true,
-      },
-    }
+    })
   }
 
   /** Models registered in DSH's LLM service, grouped by provider route. */
@@ -458,18 +456,6 @@ export class OrchestratorService extends Service {
         liveExecution: true,
       },
     }
-  }
-
-  private playbookSummaries(): PlaybookSummary[] {
-    return BUILTIN_PLAYBOOKS.map(p => ({
-      id: p.id,
-      title: p.title,
-      description: p.description,
-      whenToUse: p.whenToUse,
-      stages: [...p.stages],
-      reviewDepth: p.reviewDepth,
-      finalReviewRequired: p.finalReview.required,
-    }))
   }
 
   getRun(runId: RunId): Run | undefined {
@@ -830,8 +816,6 @@ export class OrchestratorService extends Service {
     if (!role) { await this.blockTask(run, taskId, 'Role not found or disabled: ' + task.roleId); return }
     const reviewerRole = resolveReviewerForRun(roles, run, task)
     if (!reviewerRole) { await this.blockTask(run, taskId, 'No reviewer role is available; mandatory review cannot run.'); return }
-    const skills = this.skillsFor([...role.skillIds, ...task.skillIds])
-    const reviewerSkills = this.skillsFor([...(reviewerRole.reviewSkillIds ?? reviewerRole.skillIds), ...task.review.skillIds])
     const runner = this.runnerFor(run)
     const usage = createRunUsageHandle(run).forTask(task)
     try {
@@ -843,12 +827,15 @@ export class OrchestratorService extends Service {
       })
       await this.persist(run)
 
-      const artifact = await this.withDeadline(signal, run.limits.taskTimeoutMs, 'task ' + task.key, async (taskSignal) => {
+      const artifact = await this.withDeadline(signal, this.store.getSettings().review.taskTimeoutMs, 'task ' + task.key, async (taskSignal) => {
+        const currentRoles = this.store.getRoles()
+        const currentRole = resolveRoleForRun(currentRoles, run, task.roleId)
+        if (!currentRole) throw new Error('Role not found or disabled: ' + task.roleId)
         return runner.executeTask({
           run,
           task,
-          role,
-          skills,
+          role: currentRole,
+          skills: this.skillsFor([...currentRole.skillIds, ...task.skillIds]),
           ...(feedback !== undefined ? { feedback } : {}),
           signal: taskSignal,
           ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
@@ -875,17 +862,19 @@ export class OrchestratorService extends Service {
       const reviewUsage = usage.review()
       let resolved: { ok: true; review: Review } | { ok: false; errors: string[] } | undefined
       for (let reviewAttempt = 1; reviewAttempt <= 2; reviewAttempt++) {
-        this.emit(run, 'task.review_started', 'Review round ' + round + ' by ' + reviewerRole.id + (reviewAttempt > 1 ? ' (retry after invalid output)' : ''), taskId, { round, reviewAttempt })
+        const activeReviewer = resolveReviewerForRun(this.store.getRoles(), run, task) ?? reviewerRole
+        const activeReviewerSkills = this.skillsFor([...(activeReviewer.reviewSkillIds ?? activeReviewer.skillIds), ...task.review.skillIds])
+        this.emit(run, 'task.review_started', 'Review round ' + round + ' by ' + activeReviewer.id + (reviewAttempt > 1 ? ' (retry after invalid output)' : ''), taskId, { round, reviewAttempt })
         await this.persist(run)
         let raw: ReviewRunOutput
         try {
-          raw = await this.withDeadline(signal, run.limits.reviewerTimeoutMs, 'review of ' + task.key, async (reviewSignal) => {
+          raw = await this.withDeadline(signal, this.store.getSettings().review.reviewerTimeoutMs, 'review of ' + task.key, async (reviewSignal) => {
             return runner.reviewTask({
               run,
               task,
               artifact,
-              role: reviewerRole,
-              skills: reviewerSkills,
+              role: activeReviewer,
+              skills: activeReviewerSkills,
               priorReviews: [...task.reviews],
               round,
               signal: reviewSignal,
@@ -903,7 +892,7 @@ export class OrchestratorService extends Service {
         if (raw.modelFallback) {
           this.emit(run, 'task.model_fallback', `Reviewer model ${raw.modelFallback.from} unavailable; used fallback ${raw.modelFallback.to}`, taskId, raw.modelFallback)
         }
-        resolved = this.buildReview(raw, taskId, round, reviewerRole, run)
+        resolved = this.buildReview(raw, taskId, round, activeReviewer, run)
         if (resolved.ok) break
         this.emit(run, 'task.reviewed', 'Reviewer returned an invalid verdict: ' + resolved.errors.join('; '), taskId, { invalid: true, reviewAttempt })
         await this.persist(run)
@@ -1029,7 +1018,7 @@ export class OrchestratorService extends Service {
         this.emit(run, 'run.final_review_started', 'Final delivery gate by ' + role.id + (attempt > 1 ? ' (retry after invalid output)' : ''), undefined, { attempt })
         await this.persist(run)
         try {
-          const raw = await this.withDeadline(signal, run.limits.reviewerTimeoutMs, 'final review', async (reviewSignal) => {
+          const raw = await this.withDeadline(signal, this.store.getSettings().review.reviewerTimeoutMs, 'final review', async (reviewSignal) => {
             return runner.reviewFinal({
               run,
               role,
@@ -1470,6 +1459,11 @@ export class OrchestratorService extends Service {
       ;(clean as Record<string, unknown>)[key] = value
     }
     const role = await this.store.updateRole(roleId, clean)
+    if (roleId === 'teamlead' && patch.model !== undefined) {
+      const changedRuns = clearLeadModelOverrides(this.store.getRuns(), roleId)
+      for (const run of changedRuns) this.emit(run, 'run.model_policy', 'Team model updated; per-run lead model override cleared — run now uses current team models', undefined, { roleId })
+      await Promise.all(changedRuns.map(run => this.persist(run)))
+    }
     this.stateRevision += 1
     return { role, state: this.getState() }
   }
@@ -1576,35 +1570,36 @@ export class OrchestratorService extends Service {
   // Teamlead chat: a normal chat message starts an orchestrated run
   // ---------------------------------------------------------------------
 
-  /** Send a chat message to the teamlead; creates a normal orchestrated run and records the turn. */
+  private chatDeps(): ChatDeps {
+    return {
+      chatStore: this.chatStore,
+      createRun: request => this.createRun(request),
+      onRunStarted: async (run, message) => {
+        run.origin = 'chat'
+        this.emit(run, 'run.started', 'Teamlead chat message: ' + clipText(message, 140), undefined, { origin: 'chat', mode: run.mode })
+        await this.persist(run)
+      },
+      getState: () => this.getState(),
+      bumpRevision: () => { this.stateRevision += 1 },
+    }
+  }
+
+  /** Send a chat message to the teamlead; creates a normal orchestrated run and appends it to the session. */
   async sendChatMessage(input: ChatRequest): Promise<ChatResponse> {
     this.assertReady()
-    if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
-    const message = typeof input.message === 'string' ? input.message.trim() : ''
-    if (message.length === 0) throw badRequest('message is required and must not be empty.')
-    if (message.length > 4000) throw badRequest('message is too long (max 4000 characters).')
-    const mode: RunMode = input.mode === 'demo' ? 'demo' : 'live'
-    if (input.playbookId !== undefined && typeof input.playbookId !== 'string') throw badRequest('playbookId must be a string.')
-    const created = await this.createRun({
-      request: message,
-      mode,
-      ...(input.playbookId !== undefined ? { playbookId: input.playbookId } : {}),
-    })
-    const run = created.run
-    run.origin = 'chat'
-    this.emit(run, 'run.started', 'Teamlead chat message: ' + clipText(message, 140), undefined, { origin: 'chat', mode })
-    await this.persist(run)
-    const turn: ChatTurn = {
-      id: 'chat-' + randomUUID().slice(0, 8),
-      roleId: 'teamlead',
-      text: message,
-      runId: run.id,
-      mode,
-      createdAt: nowIso(),
-    }
-    await this.store.appendChatTurn(turn)
-    this.stateRevision += 1
-    return { turn, run, state: this.getState() }
+    return sendChatMessageOp(this.chatDeps(), input)
+  }
+
+  /** Open a new empty chat session (visible context reset; old sessions stay available). */
+  async createChatSession(input: CreateChatSessionRequest = {}): Promise<ChatSessionResponse> {
+    this.assertReady()
+    return createChatSessionOp(this.chatDeps(), input)
+  }
+
+  /** Switch the active chat session. */
+  async selectChatSession(input: SelectChatSessionRequest): Promise<ChatSessionResponse> {
+    this.assertReady()
+    return selectChatSessionOp(this.chatDeps(), input)
   }
 
   // ---------------------------------------------------------------------

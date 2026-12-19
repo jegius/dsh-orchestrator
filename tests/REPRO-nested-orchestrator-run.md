@@ -130,3 +130,82 @@ implementation stage; this artifact supplies the failing tests and exact contrac
 ## Post-fix status (lead, 2026-12-20 00:58 MSK)
 
 Guard implemented in `src/host/tools.ts` (`delegationDepthOf` + reject before `createRun`); this RED test is now GREEN (4/4). Reviewer timeout raised to 360 s; see `docs/verification.md` §3.18 and `docs/review/M0-REVIEW.md` addendum 14. `run-3a00488b` itself was blocked at review (timeout), so the fix stages did not run in that run.
+
+## Independent re-verification of the reproduction (tester, attempt 2, 2026-12-20 01:2x MSK)
+
+The reproduce stage was re-run after the fix had already been committed
+(`HEAD = c80fdfb`, worktree clean), so the defect could not be reproduced
+against the working tree as-is. It was reproduced instead against the **real
+pre-fix code**, deterministically, without touching any tracked file
+permanently.
+
+### Reproduction steps (reproducible, non-destructive)
+
+1. `git show c80fdfb^:src/host/tools.ts > /tmp/redchk/tools.prefix.ts` (pre-fix
+   execute: only `mode === 'live' && !exec.agent`, no depth check — verified by
+   `git show c80fdfb^:src/host/tools.ts | grep -n delegationDepth` → no match).
+2. Backup current `src/host/tools.ts` to `/tmp/redchk/tools.fixed.ts`, copy the
+   pre-fix file over it, run `node --import tsx --test test/nested-orchestrator-run-repro.test.ts`,
+   then restore the backup.
+
+### Actual (pre-fix code, verbatim tail)
+
+    not ok 1 - REPRO: … delegation-depth-1 subagent must reject without createRun
+      error: 'Missing expected rejection.'
+    not ok 2 - REPRO: … delegation-depth-2 subagent must reject without createRun
+      error: 'Missing expected rejection.'
+    not ok 3 - REPRO guard: nested demo-mode call from a depth-1 subagent must also reject
+      error: 'Missing expected rejection.'
+    ok 4 - control: root callers … stay allowed
+    # tests 4 / # pass 1 / # fail 3
+
+### Green + non-false-green (mutation) evidence
+
+- Current HEAD: same file → `# pass 4 / # fail 0`.
+- Mutation (guard removed by deleting the `depth > 0` rejection block from the
+  current file, run, then restored): tests 1–3 fail again → the regression
+  tests genuinely detect the defect; they cannot pass vacuously.
+- After each swap `git status --porcelain` → empty; final `git diff --stat` → empty.
+
+### Boundary probe of the fixed guard (fake service, no network/LLM)
+
+ALLOWED: depth 0 · `delegationDepth` absent · sessionless fake agent ·
+`session: null` · `header: null` · negative depth · NaN · 1.5 · unsafe integer ·
+string `"1"` (non-positive / non-safe-integer treated as root) · demo without
+agent. REJECTED: depth 1 (live), depth 1 (demo), and live without agent
+(pre-existing message, unchanged). Note: the guard treats a *non-integer*
+positive depth (e.g. 1.5) and an out-of-safe-range integer as root; DSH
+validates `delegationDepth` as a non-negative safe integer at the session
+boundary, so this is not reachable in production — recorded, not a defect.
+
+### Commands and results (this re-verification)
+
+| Command | Result |
+|---|---|
+| `node --test` repro file @ pre-fix tools.ts | 1 pass / 3 fail (RED = defect reproduced) |
+| `node --test` repro file @ HEAD (fixed) | 4 pass / 0 fail |
+| `node --test` repro file @ guard-removed mutation | 1 pass / 3 fail (tests are sharp) |
+| `pnpm test` | 107 pass / 0 fail / 0 skipped |
+| `pnpm typecheck` (root + build + client) | exit 0 |
+| `pnpm lint` | PASS — 694 legacy suppressed, **new: 0** |
+| `pnpm arch` | PASS — 129 files, 26 legacy oversized, no growth |
+| `pnpm verify` | PASS — build + typecheck + lint + arch + 107 tests + 10 artifact checks |
+| `git status --porcelain` / `git diff --stat` | empty at start and end |
+| DSH type check `grep delegationDepth node_modules/@deepseek-ai/{dsh-session/src/types.ts,…}` | `delegationDepth?: number` at `dsh-session/src/types.ts:128,162` |
+
+### Still not verified
+
+- Real nested `orchestrator_run` inside a live DSH subagent (needs a live model
+  session; the host-side deterministic reproduction covers the exact guard branch).
+- `delegationDepth` populated by the running DSH runtime for a real subagent
+  `exec.agent` (type path verified; runtime value trusted from DSH,
+  `dsh-subagent/src/depth.ts` mirrors it).
+- Docs-stale item (outside `tests/` scope, reported only): `docs/STATUS.md:42`
+  still lists the nested-run guard as an open **P0 backlog** row while
+  `docs/STATUS.md:24` and verification §3.18 mark it done — recommend the lead
+  drop or re-word that row. `src/host/tools.ts:26-33` uses narrow structural
+  casts on `unknown` (no `as any`, lint-clean), not the typed
+  `exec.agent.session.header.delegationDepth` path mentioned in the request.
+
+No file outside `tests/` was modified in this stage; the only writes were the
+temporary pre-fix swaps of `src/host/tools.ts`, each restored byte-for-byte.

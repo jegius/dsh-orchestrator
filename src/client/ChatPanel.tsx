@@ -12,7 +12,7 @@ import type { Lang, StringKey, Translate } from './strings.ts'
 import { RunStatusPill } from './ui.tsx'
 import { ChatActions, ChatGenerating } from './ChatArtifactStatus.tsx'
 import { CHAT_ARTIFACT_CSS } from './chat-artifact-styles.ts'
-
+import { ChatSessionBar } from './ChatSessionBar.tsx'
 export interface ChatPanelProps {
   state: OrchestratorState
   client: OrchestratorClient
@@ -44,7 +44,7 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
   const lastRevisionRun = lastRevision !== undefined ? findRun(lastRevision.revisionRunId) : undefined
   const lastViewRun = lastRevisionRun ?? lastRun
   const busy = lastViewRun !== undefined && isActiveRunStatus(lastViewRun.status)
-  const existingRun = state.runs.find(run => run.id === state.activeRunId) ?? state.runs[0]
+  const existingRun = (state.chatSessions?.length ?? 0) <= 1 ? (state.runs.find(run => run.id === state.activeRunId) ?? state.runs[0]) : undefined
   const leadTitle = lang === 'ru' ? 'Тимлид' : (state.roles.find(role => role.id === 'teamlead')?.title ?? 'Team Lead')
   const lastProgress = lastViewRun !== undefined ? lastViewRun.tasks.map(task => task.status).join(',') + ':' + lastViewRun.status + ':' + (lastRevision?.status ?? '') : ''
   const pinnedRef = useRef(true)
@@ -58,6 +58,12 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
     // Only follow new output when the user is pinned to the bottom (or just sent a message).
     if (newTurn || pinnedRef.current) el.scrollTop = el.scrollHeight
   }, [turns.length, lastProgress])
+
+  useEffect(() => {
+    pinnedRef.current = true
+    const el = scrollRef.current
+    if (el !== null) el.scrollTop = el.scrollHeight
+  }, [state.activeChatSessionId])
 
   useEffect(() => {
     if (!busy) setError(null)
@@ -230,21 +236,15 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
   return (
     <div className="orch-chat">
       <style>{CHAT_ARTIFACT_CSS}</style>
-      <div className="orch-chat-head">
-        <div className="orch-chat-head-main">
-          <span className="orch-chat-head-avatar" aria-hidden="true"><Icon name="users" size={17} /></span>
-          <div>
-            <div className="orch-chat-head-title">
-              {t('chat.title')}
-              <span className="orch-pill orch-pill-xs" data-tone="violet">{t('chat.leadRole')}</span>
-            </div>
-            <div className="orch-chat-head-sub">{t('chat.subtitle')}</div>
-          </div>
-        </div>
-        {turns.length > 0 ? (
-          <span className="orch-chip"><Icon name="message" size={11} />{t('chat.turns', { n: turns.length })}</span>
-        ) : null}
-      </div>
+      <ChatSessionBar
+        state={state}
+        client={client}
+        t={t}
+        lang={lang}
+        onSnapshot={onSnapshot}
+        notify={notify}
+        onSessionSwitched={() => { setInput(''); setError(null); inputRef.current?.focus() }}
+      />
 
       <div className="orch-chat-scroll" ref={scrollRef} onScroll={event => { const el = event.currentTarget; pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }}>
         {turns.length === 0 ? (

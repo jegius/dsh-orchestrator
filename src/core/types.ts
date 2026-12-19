@@ -7,11 +7,11 @@
 // ---------------------------------------------------------------------------
 // Identifiers and primitives
 // ---------------------------------------------------------------------------
-import type { ArtifactRevision, ChatTurn, EditorSettings, TaskLease } from './runtime-types.ts'
+import type { ArtifactRevision, ChatSessionSummary, ChatTurn, EditorSettings, TaskLease } from './runtime-types.ts'
 export type { TaskLease } from './runtime-types.ts'
 import type { ModelUsage } from './model-usage.ts'
 export type { ModelUsage } from './model-usage.ts'
-export type { ArtifactComment, ArtifactRevision, ArtifactRevisionStatus, ChatTurn, EditorChoice, EditorSettings } from './runtime-types.ts'
+export type { ArtifactComment, ArtifactRevision, ArtifactRevisionStatus, ChatSession, ChatSessionSummary, ChatTurn, EditorChoice, EditorSettings } from './runtime-types.ts'
 export type RunId = string
 export type TaskId = string
 export type ReviewId = string
@@ -19,11 +19,8 @@ export type SkillId = string
 export type RoleId = string
 export type PlaybookId = string
 export type EventSeq = number
-
 export type IsoDate = string
-
 export type RunMode = 'demo' | 'live'
-
 export type RunStatus =
   | 'planning'
   | 'running'
@@ -587,8 +584,11 @@ export interface OrchestratorState {
   playbooks: PlaybookSummary[]
   runs: Run[]
   activeRunId?: RunId | undefined
-  /** Teamlead chat transcript (user messages; lead replies are derived from runs). */
+  /** Active teamlead chat transcript (user messages; lead replies are derived from runs). */
   chat?: ChatTurn[]
+  /** Chat sessions (newest first) for the session switcher. */
+  chatSessions?: ChatSessionSummary[]
+  activeChatSessionId?: string
   jev: JevStatus
   capabilities: OrchestratorCapabilities
 }

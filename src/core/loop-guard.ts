@@ -19,10 +19,10 @@ export interface LoopGuardLimits {
 }
 
 export const DEFAULT_LOOP_LIMITS: LoopGuardLimits = {
-  maxSteps: 80,
-  maxToolCalls: 160,
+  maxSteps: 120,
+  maxToolCalls: 240,
   maxRepeatedSignature: 8,
-  maxSameTool: 80,
+  maxSameTool: 120,
   maxConsecutiveSignature: 5,
 }
 

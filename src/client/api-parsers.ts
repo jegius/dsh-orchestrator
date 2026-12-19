@@ -8,6 +8,7 @@ import {
   type ArtifactReadResponse,
   type ArtifactRevisionResponse,
   type ChatResponse,
+  type ChatSessionResponse,
   type CreateRunResponse,
   type ImportSkillResponse,
   type JevTestResponse,
@@ -105,6 +106,14 @@ export function parseChatResponse(value: unknown): ChatResponse {
   requireEntity(record['run'], 'chat response.run')
   requireEntity(record['turn'], 'chat response.turn')
   return { turn: record['turn'] as ChatResponse['turn'], run: record['run'] as ChatResponse['run'], state }
+}
+
+export function parseChatSessionResponse(value: unknown): ChatSessionResponse {
+  const record = asRecord(value, 'chat session response')
+  const state = requireState(record['state'], 'chat session response.state')
+  const session = asRecord(record['session'], 'chat session response.session')
+  if (typeof session['id'] !== 'string' || typeof session['title'] !== 'string' || typeof session['turnCount'] !== 'number') throw invalidResponse('chat session response.session')
+  return { session: session as unknown as ChatSessionResponse['session'], state }
 }
 
 function assertArtifactReadShape(record: Record<string, unknown>): void {

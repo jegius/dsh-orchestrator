@@ -15,6 +15,9 @@ import {
   type CreateRunRequest,
   type CreateRunResponse,
   type RoleUpdateResponse,
+  type ChatSessionResponse,
+  type CreateChatSessionRequest,
+  type SelectChatSessionRequest,
   type RunActionResponse,
   type SettingsPatch,
   type SettingsUpdateResponse,
@@ -47,12 +50,14 @@ import {
   type SkillReviewStartResponse,
 } from '../core/skill-review.ts'
 import { OrchestratorApiError, isAbortError, isOrchestratorApiError } from './api-errors.ts'
+import { errorFromResponse, parseJsonText } from './api-http.ts'
 import {
   invalidResponse,
   parseArtifactOpenResponse,
   parseArtifactReadResponse,
   parseArtifactRevisionResponse,
   parseChatResponse,
+  parseChatSessionResponse,
   parseImportResponse,
   parseJevTestResponse,
   parseModelCatalog,
@@ -90,6 +95,10 @@ export interface OrchestratorClient {
   scoutSkills(input: SkillScoutRequest, signal?: AbortSignal): Promise<SkillScoutResponse>
   /** POST /chat — send a normal chat message to the teamlead; starts an orchestrated run. */
   sendChatMessage(input: ChatRequest, signal?: AbortSignal): Promise<ChatResponse>
+  /** POST /chat/sessions — open a new empty chat session (context reset). */
+  createChatSession(input?: CreateChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionResponse>
+  /** POST /chat/sessions/select — switch active chat session. */
+  selectChatSession(input: SelectChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionResponse>
   /** POST /artifacts/read — read README or the final artifact text (with revision history). */
   readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse>
   /** POST /artifacts/open — open the artifact README/file in VS Code or IntelliJ IDEA. */
@@ -127,36 +136,6 @@ export interface HttpOrchestratorClientOptions {
 }
 
 type RouteName = keyof typeof API_ROUTES | keyof typeof SKILL_REVIEW_ROUTES | keyof typeof ROLE_DESIGN_ROUTES
-
-function parseJsonText(text: string): unknown {
-  if (text.trim() === '') return undefined
-  try {
-    return JSON.parse(text) as unknown
-  } catch {
-    return undefined
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function errorFromBody(parsed: unknown, status: string, httpStatus: number): OrchestratorApiError | undefined {
-  if (!isRecord(parsed)) return undefined
-  const err = parsed['error']
-  if (!isRecord(err)) return undefined
-  const code = typeof err['code'] === 'string' && err['code'].length > 0 ? err['code'] : `http_${status}`
-  const message = typeof err['message'] === 'string' && err['message'].length > 0 ? err['message'] : `HTTP ${status}`
-  return new OrchestratorApiError(code, message, httpStatus, err['details'])
-}
-
-function errorFromResponse(response: Response, text: string, parsed: unknown): OrchestratorApiError {
-  const status = String(response.status)
-  const fromBody = errorFromBody(parsed, status, response.status)
-  if (fromBody !== undefined) return fromBody
-  const fallback = text.trim().slice(0, 300) || `HTTP ${status} ${response.statusText}`.trim()
-  return new OrchestratorApiError(`http_${status}`, fallback, response.status)
-}
 
 /**
  * HTTP implementation of OrchestratorClient.
@@ -241,6 +220,14 @@ export class HttpOrchestratorClient implements OrchestratorClient {
 
   async sendChatMessage(input: ChatRequest, signal?: AbortSignal): Promise<ChatResponse> {
     return parseChatResponse(await this.request('chat', 'POST', input, signal))
+  }
+
+  async createChatSession(input: CreateChatSessionRequest = {}, signal?: AbortSignal): Promise<ChatSessionResponse> {
+    return parseChatSessionResponse(await this.request('chatSessions', 'POST', input, signal))
+  }
+
+  async selectChatSession(input: SelectChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionResponse> {
+    return parseChatSessionResponse(await this.request('chatSessionSelect', 'POST', input, signal))
   }
 
   async readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse> {

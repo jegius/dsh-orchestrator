@@ -11,7 +11,6 @@ import type {
   PlaybookId,
   ReviewDepth,
   ArtifactRevision,
-  ChatTurn,
   EditorChoice,
   RoleConfig,
   RoleId,
@@ -39,10 +38,14 @@ export const API_ROUTES = {
   skillsScout: `${API_PREFIX}/skills/scout`,
   artifactRead: `${API_PREFIX}/artifacts/read`,
   chat: `${API_PREFIX}/chat`,
+  chatSessions: `${API_PREFIX}/chat/sessions`,
+  chatSessionSelect: `${API_PREFIX}/chat/sessions/select`,
   artifactOpen: `${API_PREFIX}/artifacts/open`,
   artifactRevisions: `${API_PREFIX}/artifacts/revisions`,
   settings: `${API_PREFIX}/settings`,
 } as const
+
+export type { ChatRequest, ChatResponse, CreateChatSessionRequest, SelectChatSessionRequest, ChatSessionResponse } from './chat-protocol.ts'
 
 /**
  * All host routes are exact paths registered through ctx.connection.fetch.
@@ -228,19 +231,6 @@ export interface SkillScoutResponse {
   candidates: SkillScoutCandidate[]
   imported: number
   report: string
-  state: OrchestratorState
-}
-
-export interface ChatRequest {
-  message: string
-  /** Defaults to live: a chat message starts real orchestration work. */
-  mode?: RunMode
-  playbookId?: PlaybookId
-}
-
-export interface ChatResponse {
-  turn: ChatTurn
-  run: Run
   state: OrchestratorState
 }
 

@@ -10,11 +10,13 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import {
   API_ROUTES,
-  type ApiErrorBody,
   type ArtifactOpenRequest,
   type ArtifactReadRequest,
   type ArtifactRevisionRequest,
   type ChatRequest,
+  type ChatSessionResponse,
+  type CreateChatSessionRequest,
+  type SelectChatSessionRequest,
   type CreateRunRequest,
   type ImportSkillRequest,
   type JevTestRequest,
@@ -26,7 +28,8 @@ import {
   type UpsertSkillRequest,
 } from '../core/protocol.ts'
 import type { OrchestratorService } from './service.ts'
-import { OrchestratorError, badRequest } from './errors.ts'
+import { badRequest } from './errors.ts'
+import { asRecord, errorResponse, json, readJson } from './route-io.ts'
 import { SKILL_REVIEW_ROUTES, type SkillReviewDecisionRequest, type SkillReviewStartRequest } from '../core/skill-review.ts'
 import { decideSkillReview, startSkillReview } from './skill-review.ts'
 import { ROLE_DESIGN_ROUTES, type RoleCreateRequest, type RoleDesignStartRequest } from '../core/role-design.ts'
@@ -39,48 +42,6 @@ export interface RouteRegistration {
   requestBody: 'buffered' | 'streaming'
   fetch: (request: Request) => Promise<Response>
 }
-function json(value: unknown, status = 200): Response {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-    },
-  })
-}
-
-function errorResponse(error: unknown): Response {
-  if (error instanceof OrchestratorError) {
-    const body: ApiErrorBody = { error: { code: error.code, message: error.message, ...(error.details !== undefined ? { details: error.details } : {}) } }
-    return json(body, error.status)
-  }
-  const message = error instanceof Error ? error.message : String(error)
-  const body: ApiErrorBody = { error: { code: 'internal', message } }
-  return json(body, 500)
-}
-
-async function readJson<T>(request: Request): Promise<T> {
-  let text: string
-  try {
-    text = await request.text()
-  } catch {
-    throw badRequest('Could not read request body.')
-  }
-  if (text.trim() === '') return {} as T
-  if (text.length > 2 * 1024 * 1024) throw badRequest('Request body is too large.')
-  try {
-    return JSON.parse(text) as T
-  } catch {
-    throw badRequest('Request body is not valid JSON.')
-  }
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw badRequest('Expected a JSON object.')
-  return value as Record<string, unknown>
-}
-
 export function createRoutes(service: OrchestratorService): RouteRegistration[] {
   const handle = (fn: (request: Request) => Promise<Response>) => async (request: Request): Promise<Response> => {
     try {
@@ -237,6 +198,25 @@ export function createRoutes(service: OrchestratorService): RouteRegistration[] 
       fetch: handle(async (request) => {
         const body = asRecord(await readJson<unknown>(request)) as unknown as ChatRequest
         return json(await service.sendChatMessage(body), 201)
+      }),
+    },
+    {
+      path: API_ROUTES.chatSessions,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as CreateChatSessionRequest
+        const created: ChatSessionResponse = await service.createChatSession(body)
+        return json(created, 201)
+      }),
+    },
+    {
+      path: API_ROUTES.chatSessionSelect,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as SelectChatSessionRequest
+        return json(await service.selectChatSession(body))
       }),
     },
     {

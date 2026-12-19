@@ -269,7 +269,7 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 ## Lead addendum 12 (2026-12-20 00:40 MSK): per-task token/reasoning counters + loop/hang protection
 
 - **Token counter:** `ModelUsage`/`TokenSample` (`model-usage.ts`), child session observer (`child-observer.ts`), task/review/run usage (`Task.usage`, `Review.usage`, `Run.usage`), TaskDetail panel (input/output/reasoning/total/requests/steps/tool calls/models/limits/run total; live spinner; loop warning; local strings/styles; TaskDetail kept 543).
-- **Loop protection:** pure loop guard (80 steps / 160 tool calls / 8 identical / 5 consecutive / 80 same tool) + observer; loop abort disposes activation, no fallback retry, task blocked with `Loop guard: …`; deadline abort now disposes activation (`raceWithAbort` + bounded 3s dispose); partial usage kept on block; existing revision/iteration guards remain.
+- **Loop protection:** pure loop guard (80 steps / 160 tool calls / 8 identical / 5 consecutive / 120 same tool) + observer; loop abort disposes activation, no fallback retry, task blocked with `Loop guard: …`; deadline abort now disposes activation (`raceWithAbort` + bounded 3s dispose); partial usage kept on block; existing revision/iteration guards remain.
 - **Verified:** 101/101 tests (14 new: model-usage 3, loop-guard 4, child-observer 3, subagent-child 4), lint 694 baseline/0 new, arch 26/0 new, preview E2E live token panel (1 191→1 850 input, reasoning 48→170, cache 2 891→4 240, total 4 168→6 480, steps 3→5, tools 1→2, live spinner, run total 9 377); real-session replay of 1174 usage events matched sums exactly (DeepSeek cache ~100k/step → cache cell) + screenshots; real DSH session event shapes validated. Real DeepSeek flash usage has no `reasoningTokens` → UI shows «— / провайдер не сообщил». Live orchestrator run E2E and real-loop UI warning not exercised; temp providers do not complete live calls.
 
 ---
@@ -289,3 +289,12 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - **Blocker:** reviewer timed out twice at 180 s (Alfagen ~110 s fail + deepseek fallback needs more); run needs_human with 0 review rounds. Fixed default `reviewerTimeoutMs` 180 000 → 360 000.
 - **Guard:** implemented technical delegation-depth guard in `tools.ts`; orchestrator's RED test now GREEN 4/4; total 107/107 tests; lint/arch/verify PASS. Loop-step observation: 78/80 steps used → next tuning raise maxSteps to 120.
 - **Next:** third live bugfix run with 360 s reviewer budget; verify review → root-cause → fix → regression → final gate, then integrate fixes.
+
+---
+
+## Lead addendum 15 (2026-12-20 02:05 MSK): live model refresh, chat sessions, loop-limit tuning
+
+- **Model refresh for old runs:** roles resolve per attempt/round; Team Lead model change clears per-run leadModel pins on non-terminal runs; task/review/final timeouts read current settings (run-3a retry exposed old 180 s snapshot); budgets stay per-run. TDD `model-refresh` (3).
+- **Chat sessions:** durable `chat.json` v2 + migration, `ChatStore`/`chat-service`, routes `/chat/sessions` + `/chat/sessions/select`, state `chatSessions`/`activeChatSessionId`, `ChatSessionBar` (selector + New chat), mock preview; new session = empty context, old transcripts restored. TDD `chat-sessions` (4) + preview E2E; screenshot `docs/assets/dsh-chat-sessions.png`.
+- **Loop guard:** raised 80/160/120 → 120/240/120 from real 78-step live run; UI limits + screenshots recaptured; Settings config still P0 backlog. **SSRF hardening WIP rejected** (over-size/untested/lint), stays P1.
+- **Tests:** 114/114; lint 0 new; arch PASS; verify PASS. Pending: third full live bugfix after reviewer/timeout fixes; loop guard Settings; SSRF; reasoning trace; custom role delete.

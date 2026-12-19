@@ -1,5 +1,5 @@
 /** Per-run role resolution: applies the run's teamlead model override to the lead role only. */
-import type { RoleConfig, Run, Task } from '../core/types.ts'
+import type { RoleConfig, RoutingOverrides, Run, Task } from '../core/types.ts'
 
 function withLeadModel(run: Run, role: RoleConfig): RoleConfig {
   const leadModel = run.routing.overrides?.leadModel
@@ -28,4 +28,26 @@ export function resolveFinalReviewerForRun(roles: readonly RoleConfig[], run: Ru
   const fallback = roles.find(role => role.enabled && role.canReview && role.id !== 'reviewer')
     ?? roles.find(role => role.enabled && role.canReview)
   return fallback === undefined ? undefined : withLeadModel(run, fallback)
+}
+
+/**
+ * When Team Lead's model is replaced, drop per-run leadModel pins from old runs
+ * that can still execute (planning/running/needs_human), so retries, resumed
+ * tasks, revisions and final gates use the current team models. Terminal runs
+ * keep their history untouched. Mutates those runs and returns them.
+ */
+export function clearLeadModelOverrides(runs: readonly Run[], changedRoleId: string): Run[] {
+  if (changedRoleId !== 'teamlead') return []
+  const changed: Run[] = []
+  for (const run of runs) {
+    if (run.status === 'completed' || run.status === 'cancelled' || run.status === 'failed') continue
+    const overrides = run.routing.overrides
+    if (overrides?.leadModel === undefined) continue
+    const rest: RoutingOverrides = { ...overrides }
+    delete rest.leadModel
+    if (Object.keys(rest).length === 0) delete run.routing.overrides
+    else run.routing.overrides = rest
+    changed.push(run)
+  }
+  return changed
 }
