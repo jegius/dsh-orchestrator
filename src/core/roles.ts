@@ -1,8 +1,12 @@
 /** Built-in role archetypes and merge helpers. */
 import type { IsoDate, ModelBinding, RoleConfig } from './types.ts'
 
-const STRONG: ModelBinding = { kind: 'dsh', provider: 'alfagen', model: 'VIP-EVC-DeepSeek-V4.1-Flash' }
-const QWEN: ModelBinding = { kind: 'dsh', provider: 'qwen-station', model: 'Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw' }
+// Defaults target providers reachable on this machine right now: the active
+// deepseek-account route for lead/reviewer roles and the Tailscale Qwen Station
+// route for experts. Users can rebind any role to alfagen / qwen-station (LAN)
+// in Team settings when those paths are available.
+const STRONG: ModelBinding = { kind: 'dsh', provider: 'deepseek-account', model: 'deepseek-flash' }
+const QWEN: ModelBinding = { kind: 'dsh', provider: 'qwen-tailscale', model: 'Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw' }
 
 export const BUILTIN_ROLES: RoleConfig[] = [
   {

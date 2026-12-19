@@ -123,6 +123,22 @@ Demo-run (fullstack): `POST /api/orchestrator/demo` с запросом про C
 
 ---
 
+## 3.3. Live-режим в установленном Desktop (HMR, реальные субагенты)
+
+Плагин установлен в рабочий `desktop`-профиль (`~/.dsh/profiles/desktop/package.json`: `link:/Users/alfa/IdeaProjects/dsh-orchestrator` + bundle; бэкап `package.json.bak-orchestrator-20261219-205613`). Запущенный DSH подхватил плагин через HMR: tools `orchestrator_run/status/cancel` появились без перезапуска, `orchestrator_run` demo прошёл. После пересборки с новыми дефолтами ролей HMR-рекомпозиция (изменение `cordis.patch.yml`) перезагрузила плагин — tools были временно недоступны ~3 с, затем вернулись.
+
+Live-прогоны (реальные DSH-субагенты, `ctx.subagents.startActivation`, реальные модели):
+
+| Run | Playbook | Роли/модели (по child-сессиям) | Результат |
+|---|---|---|---|
+| `run-e1d29d31` | review_only | reviewer → `alfagen/VIP-EVC-DeepSeek-V4.1-Flash` | **needs_human**: subagent `stopReason=error`, TRANSPORT (DNS `alfagen.moscow.alfaintra.net` не резолвится); 6 ретраев провайдера; задача blocked; отменён владельцем. Это подтвердило корректную обработку ошибки — без auto-pass. |
+| `run-b11d7459` | review_only | reviewer `deepseek-account/deepseek-flash` → teamlead `deepseek-account/deepseek-flash` | **completed**: 1 задача, 1 раунд ревью, verdict pass, 4 критерия met, findings 1 (minor); `run.completed`. |
+| `run-98b12b77` | quick_answer | system-analyst `qwen-tailscale/Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw` → reviewer `deepseek-account/deepseek-flash` | **completed**: 1 задача, 1 раунд кросс-модельного ревью, verdict pass, 3 критерия met, 5 checks passed; `run.completed`. |
+
+Проверка провайдеров: `qwen-tailscale` (`http://100.69.142.107:8080/v1/models`) → 200; `alfagen.moscow.alfaintra.net` — DNS fail; `my-local-ai.local` (qwen-station LAN) — DNS timeout. Поэтому дефолты ролей обновлены: teamlead/reviewer/solution-architect → `deepseek-account/deepseek-flash`, эксперты → `qwen-tailscale/...`; `alfagen`/`qwen-station` остаются доступными для VPN/LAN и меняются в Team.
+
+Примечание: `orchestrator_run` в live использует вызывающего агента как parent; ревьюер получает `outputSchema`, но для review_only артефакт — это ответ reviewer'а, который затем проверяет teamlead (мета-ревью). Для quick_answer эксперт отвечает, reviewer проверяет; финального гейта нет по дизайну, но независимый pass есть.
+
 ## 4. Canvas в реальном Web GUI (Playwright)
 
 Сценарий: Chromium headless (`chromium_headless_shell-1187`), viewport 1600×1000, locale `ru-RU`, URL с token; закрыть onboarding-модалку «Войдите…» (кнопка «Закрыть»), кликнуть **Orchestrator** в сайдбаре.
@@ -154,7 +170,7 @@ Standalone preview (те же компоненты, мок-клиент): `node 
 
 ## 6. Что НЕ проверено
 
-- **Живой live-режим** (`DshSubagentAdapter`): реальные субагенты, реальные ответы моделей, реальные ревью-вызовы, structured output от ревьюера. Код адаптера/промпты/схема собраны и проходят типы, но живой прогон не выполнялся.
+- **Live-пайплайны coding/fullstack/bugfix/design/research** с реальными моделями. Проверены live только `review_only` и `quick_answer` (см. §3.3); остальные playbook'и — M1.
 - **Jev/Kev/JevStyle** в реальном запуске; hosted TypeSafe (451).
 - **Desktop-профиль**: установка в рабочий `~/.dsh/profiles/desktop` и реальный Electron shell. Проверен scratch web-профиль на том же установленном runtime. Скрипт `scripts/install-desktop.sh` проверен на копии профиля (link + pnpm install).
 - **HMR/горячая перезагрузка** клиента, React 19, DSH 0.3.x, мульти-пир/remote/TLS.

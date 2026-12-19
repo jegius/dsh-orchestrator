@@ -626,10 +626,10 @@ trust: curated
 
 | Роль | Пример DSH route | Комментарий |
 |---|---|---|
-| teamlead | `alfagen / VIP-EVC-DeepSeek-V4.1-Flash` | сильная модель для плана и финального гейта |
-| reviewer | `alfagen / VIP-EVC-DeepSeek-V4.1-Flash` или `qwen-station / Qwen3.8-Flash-Next-...` | независимая от автора |
-| backend-dev / frontend-dev | `qwen-station / Qwen3.8-Flash-Next-...`, `qwen3-coder:30b` | дешевле/быстрее; можно усилить по эскалации |
-| researcher | `qwen-station / ...` или сильная модель для синтеза | зависит от бюджета |
+| teamlead | `deepseek-account / deepseek-flash` (дефолт; `alfagen` — при VPN) | сильная модель для плана и финального гейта |
+| reviewer | `deepseek-account / deepseek-flash` (дефолт; `alfagen`/`qwen-tailscale` — альтернативы) | независимая от автора |
+| backend-dev / frontend-dev | `qwen-tailscale / Qwen3.8-Flash-Next-...` (дефолт; `qwen-station` — LAN, `qwen3-coder:30b` — Ollama) | дешевле/быстрее; можно усилить по эскалации |
+| researcher | `qwen-tailscale / ...` или сильная модель для синтеза | зависит от бюджета |
 
 Точные id должны браться из настроек DSH; «qwen4 35B» и «qwen 3.8 flash next» добавляются как выбранные пользователем модели.
 
@@ -941,7 +941,7 @@ DSH-субагенты и их task board работают **в одном пр�
 
 - Реализовано: default export `OrchestratorService extends Service` (`ctx.orchestrator`), `static inject = ['tools','agents','subagents']`; web-маршруты монтируются через `ctx.inject(['connection'], ...)`, поэтому headless-профиль загружает сервис без Web. `static Config`/schemastery не используются: конфиг из `cordis.patch.yml` — начальные значения (`stateDir`, `execution`, `review`, `jev`, `planning`), дальше настройки живут в `$DSH_HOME/orchestrator/settings.json` и редактируются в UI.
 - Инструменты: `orchestrator_run`, `orchestrator_status`, `orchestrator_cancel` через `defineTool`.
-- Исполнение: `DshSubagentAdapter` использует `ctx.agents.create` (anchor для UI-запусков) или live-caller Agent (для tool-запуска) + `ctx.subagents.startActivation` с `delivery: 'caller'`, `agentOptions` и `outputSchema` (`REVIEW_OUTPUT_SCHEMA`) для ревьюера. Провайдер `spawn`, имя конфигурируемо (`memberProvider`); валидация — ленивая, при первом использовании. **Статус:** адаптер собран и проходит typecheck/сборку, но живой прогон с реальной моделью в этой сессии не выполнялся (см. docs/verification.md).
+- Исполнение: `DshSubagentAdapter` использует `ctx.agents.create` (anchor для UI-запусков) или live-caller Agent (для tool-запуска) + `ctx.subagents.startActivation` с `delivery: 'caller'`, `agentOptions` и `outputSchema` (`REVIEW_OUTPUT_SCHEMA`) для ревьюера. Провайдер `spawn`, имя конфигурируемо (`memberProvider`); валидация — ленивая, при первом использовании. **Статус:** проверен в реальном DSH на `review_only` (reviewer→teamlead) и `quick_answer` (qwen-tailscale expert→deepseek-account reviewer); первый live-прогон через `alfagen` корректно эскалировал из-за TRANSPORT. coding/fullstack/bugfix live — M1 (см. docs/verification.md).
 - Демо-режим не требует DSH-агентов и моделей; использует тот же движок и события; `DemoAdapter` эмулирует ответы и ревью. Проверен end-to-end в реальном DSH.
 - Детерминированные проверки: `runVerification` запускает `task.verification.commands` в cwd с таймаутом и добавляет evidence + `verify:<name>` checks; встроенные playbook'и M0 команд не задают (`commands: []`), но требуют diff/sources через ревью-гейт.
 
@@ -997,7 +997,7 @@ dsh-orchestrator/
 - [x] UI: доска, карточка/детали, pipeline strip, вкладки Team/Skills/Settings, создание run (demo / live), Jev health, RU/EN.
 - [x] Хранение состояния, API, настройки ролей/скилов.
 - [x] Тесты ядра и хоста (33), сборка, verify (10 проверок); установка в scratch-профиль DSH и реальный boot; demo-run через HTTP и Playwright-проверка канваса в DSH.
-- [x] Реальный DSH-исполнитель: адаптер `DshSubagentAdapter` и tool-путь реализованы; живой прогон с моделью **не проверен** — M1.
+- [x] Реальный DSH-исполнитель: адаптер `DshSubagentAdapter` и tool-путь проверены live на `review_only` и `quick_answer`; live coding/fullstack/bugfix — M1.
 - [ ] Онлайн-поиск скилов, полноценный планировщик тимлида, SSE, worktree, remote workers — M1–M3.
 
 ---
@@ -1168,10 +1168,11 @@ Acceptance criteria:
 - `pnpm build`, `pnpm typecheck`, `pnpm test` (33 теста), `node scripts/verify.mjs` (10 проверок) — PASS.
 - Установка в scratch-профиль DSH 0.2.2-rc.3 (`DSH_HOME=/tmp/dsh-orch-home`, `web`), `--dump-config` показывает слой `# == dsh-orchestrator` и строку `orchestrator`; реальный boot на 127.0.0.1:38991; `/api/orchestrator/state` без cookie → 401, с cookie → 200; `/demo` → run; за 5–6 с run проходит 7 задач, 11 task-ревью + финальный гейт, 4 доработки, `completed`; в реальном Web GUI DSH (Playwright, ru-RU) канвас открывается из sidebar, вкладки/модалка/детали работают, ошибок консоли нет.
 - Jev: реальный сервис не запущен; fallback проверен; клиент проверен моками (auto :8765/:8009, openai :9527, ошибки/мусор, отсутствие утечки ключа на auto-хост).
+- **Live (после установки в Desktop, HMR):** `run-b11d7459` review_only: reviewer `deepseek-account/deepseek-flash` → teamlead `deepseek-account/deepseek-flash`, pass, `completed`; `run-98b12b77` quick_answer: system-analyst `qwen-tailscale/Qwen3.8-Flash-Next...` → reviewer `deepseek-account/deepseek-flash`, pass, `completed`. Первый live `run-e1d29d31` (review_only, alfagen) упал на TRANSPORT/DNS → `blocked` + `needs_human` (корректная эскалация, без auto-pass), затем отменён. Дефолты ролей переключены на доступные провайдеры.
 
 ### C.3. Что НЕ проверено / ограничения M0
 
-- Живой прогон `DshSubagentAdapter` с реальными моделями (alfagen/qwen-station) и реальные ревью-вызовы — не выполнялся; адаптер и промпты готовы, но требуют живой валидации (M1).
+- Live-пайплайны coding/fullstack/bugfix/design/research с реальными моделями не проверялись; проверены только live review_only и quick_answer. `alfagen`/`qwen-station` из этой сети недоступны (DNS), дефолты переключены на deepseek-account/qwen-tailscale.
 - Реальный Jev/Kev/JevStyle: на машине не запущены; URL/режим нужно подтвердить (см. §18). AutoJev 9527 — только явный openai LLM-router.
 - Установка в рабочий `desktop`-профиль не выполнялась (проверено в scratch-профиле на том же runtime); реальный Electron shell не проверялся.
 - Онлайн-поиск скилов (SkillScout), LLM-планировщик тимлида (сейчас план из шаблона playbook'а), SSE, worktree, удалённые воркеры — не реализованы (M1–M3). Импорт по URL и карантин реализованы.

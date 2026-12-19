@@ -152,3 +152,16 @@ final gate with unknown verdict "approved" => pass  (host validates first; not r
 ```
 
 *Report updated by reviewer; final evidence snapshot 2026-12-19 20:50 MSK. Earlier 20:48 draft findings M1–M5 are resolved and tracked in §3.4.*
+
+---
+
+## Lead addendum (post-review, 2026-12-19 21:05 MSK)
+
+This addendum records work done after the reviewer signed off on the 20:50 snapshot; the review body above remains the reviewer's independent snapshot.
+
+- **R1 closed:** `evaluateFinalGate` now explicitly rejects any verdict other than `pass`/`revise`/`reject` and escalates; test added (`final gate: an unknown verdict never falls through to pass`).
+- **R2 closed:** `retry_task`/`replan`/`unblock` clear `task.finishedAt`; retry budget semantics documented (one extra expert attempt, revision budget not reset; clean pass accepted).
+- **R3 closed:** write-scope overlap documented as advisory/M1; DESIGN `./client` export and `engines.dsh` example corrected; README link/claims updated.
+- **R6 closed:** Jev choice confidence now uses the chosen option probability when present, falling back to top probability; test updated. Final count: **33/33 tests** (core 26 + host 7); build/typecheck/verify PASS.
+- **Live mode verified after install into the live `desktop` profile:** plugin linked in `~/.dsh/profiles/desktop`, loaded via HMR without restart; real DSH subagents executed. `run-b11d7459` (review_only: reviewer deepseek-account/deepseek-flash → teamlead deepseek-account/deepseek-flash) completed with an independent pass; `run-98b12b77` (quick_answer: system-analyst qwen-tailscale/Qwen3.8-Flash-Next → reviewer deepseek-account/deepseek-flash) completed with a cross-model independent pass. First live run `run-e1d29d31` (review_only, alfagen) hit DNS/TRANSPORT, was correctly blocked → `needs_human` (no auto-pass), and was cancelled; role defaults were then switched to reachable providers (`deepseek-account` for strong roles, `qwen-tailscale` for experts) and the live runs above succeeded.
+- **Still open / M1:** live coding/fullstack/bugfix/design/research pipelines; real Jev/Kev/JevStyle; service-level unit tests; URL-import SSRF/redirect policy; `alfagen` and LAN `qwen-station` reachability from this network (DNS).

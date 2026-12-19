@@ -2,7 +2,7 @@
 
 > Плагин-оркестратор для DeepSeek Harness: динамические пайплайны, эксперты-субагенты, обязательный независимый ревьюер, Jev-роутинг, библиотека скилов и живая canvas-доска.
 
-**Статус: M0 — scaffold + проверенный demo-контур.** Плагин собирается, устанавливается в DSH, открывается в реальном Web GUI и проводит demo-run через цикл «задача → ревью → доработка → pass → финальный гейт». Живой прогон через реальные DSH-субагенты и реальный Jev в этой сессии **не проверялись** (см. [ограничения](#ограничения-и-что-дальше)).
+**Статус: M0 — scaffold + проверенный demo- и live-контур (quick_answer / review_only).** Плагин собирается, установлен в текущий `desktop`-профиль DSH и подхвачен HMR; открывается в реальном Web GUI, проводит demo-run через цикл «задача → ревью → доработка → pass → финальный гейт». Live-режим проверен реальными DSH-субагентами: `review_only` (reviewer → teamlead, `deepseek-account/deepseek-flash`) и `quick_answer` (system-analyst на `qwen-tailscale` → reviewer на `deepseek-account/deepseek-flash`), оба `completed` с независимым pass-ревью. Live-пайплайны coding/fullstack/bugfix с реальными моделями и реальный Jev **не проверялись** (см. [ограничения](#ограничения-и-что-дальше)).
 
 ![Canvas board](docs/assets/canvas-preview-ru.png)
 
@@ -38,7 +38,7 @@
 - **Canvas:** 6 колонок (Backlog, In Progress, In Review, Changes Requested, Blocked, Done), pipeline strip, статистика, карточки, детали задачи (критерии, артефакт, evidence, findings, checks, история ревью), табы Team / Skills / Settings, New Run, RU/EN, светлая/тёмная тема, polling с last-good snapshot.
 - **Host:** durable state (`$DSH_HOME/orchestrator`), atomic JSON + `events.ndjson`, восстановление прерванных run'ов в `needs_human`, owner-only HTTP-маршруты DSH (`/api/orchestrator/*`), tools `orchestrator_run/status/cancel`.
 - **Demo-режим:** детерминированная симуляция без моделей; задачи реально двигаются по колонкам, ревью находит дефекты и возвращает на доработку. Проверено в реальном DSH.
-- **Live-режим:** `DshSubagentAdapter` (anchor/live agent + `ctx.subagents.startActivation`, `outputSchema` для ревьюера) и `runVerification` (shell-команды + evidence) реализованы; **живой прогон с моделью не проверен** — это M1.
+- **Live-режим:** `DshSubagentAdapter` (anchor/live agent + `ctx.subagents.startActivation`, `outputSchema` для ревьюера) и `runVerification` (shell-команды + evidence) реализованы и **проверены** на реальных субагентах для `review_only` и `quick_answer` (см. [docs/verification.md](docs/verification.md)); coding/fullstack/bugfix live и реальный Jev — ещё нет.
 
 Скриншоты (preview, мок-данные): [доска RU](docs/assets/canvas-preview-ru.png), [EN](docs/assets/canvas-preview.png), [dark](docs/assets/canvas-preview-dark.png), [детали задачи](docs/assets/canvas-preview-detail.png), [команда](docs/assets/canvas-preview-team.png), [скилы](docs/assets/canvas-preview-skills.png), [настройки](docs/assets/canvas-preview-settings.png), [пустое состояние](docs/assets/canvas-preview-empty.png), [mobile](docs/assets/canvas-preview-mobile.png). Реальный DSH: [dsh-real-canvas.png](docs/assets/dsh-real-canvas.png).
 
@@ -106,7 +106,7 @@ bash scripts/install-desktop.sh          # бэкап package.json + link + bund
 # откат: bash scripts/install-desktop.sh restore
 ```
 
-Скрипт проверен на **копии** профиля (link и `pnpm install` проходят); живой Desktop-профиль и реальный Electron shell не проверялись. Альтернатива для распространения — опубликовать пакет в npm/GitHub и установить через раздел Plugins в DSH.
+Скрипт проверен на копии профиля; **в этом окружении он уже применён к рабочему `desktop`-профилю** (2026-12-19, бэкап `~/.dsh/profiles/desktop/package.json.bak-orchestrator-20261219-205613`). Запущенный DSH подхватил плагин через HMR (tools `orchestrator_*` доступны без перезапуска; live-прогоны прошли в этом же процессе). Если пункт Orchestrator не появился в сайдбаре — обновите окно (Cmd+R); при проблемах перезапустите DSH. Альтернатива для распространения — npm/GitHub + раздел Plugins.
 
 ---
 
@@ -149,13 +149,13 @@ bash scripts/install-desktop.sh          # бэкап package.json + link + bund
 
 ## Роли, модели, live-режим
 
-По умолчанию: `teamlead` / `reviewer` / `solution-architect` → `alfagen / VIP-EVC-DeepSeek-V4.1-Flash`; `system-analyst`, `researcher`, `frontend-dev`, `backend-dev`, `tester` → `qwen-station / Qwen3.8-Flash-Next-...` (id из вашего DSH-профиля). Всё меняется в **Команда**:
+По умолчанию (выбраны провайдеры, реально доступные в этом окружении на 2026-12-19): `teamlead` / `reviewer` / `solution-architect` → `deepseek-account / deepseek-flash`; `system-analyst`, `researcher`, `frontend-dev`, `backend-dev`, `tester` → `qwen-tailscale / Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw`. `alfagen` (DNS не резолвился из этой сети) и `qwen-station` (LAN-имя `my-local-ai.local` не резолвилось) остаются в профиле и доступны, когда есть VPN/LAN; их можно выбрать в **Команда**. Всё меняется в **Команда**:
 
 - `dsh` route (провайдер + модель) — обязателен для live-задач с инструментами;
 - `openai`-совместимый URL — для не-инструментальных ролей/внешних ревьюеров (в live-адаптере сейчас не поддерживается для tool-задач: будет понятная ошибка/эскалация);
 - ключи — только через имя env-переменной; в JSON/логах/аудите ключей нет.
 
-**Живой режим** требует: настроенных провайдеров в DSH (как в вашем `desktop`-профиле), рабочей папки и доступных моделей. `DshSubagentAdapter` создаёт anchor-агента (или использует вызывающего агента в tool-режиме) и запускает экспертов/ревьюеров через `ctx.subagents.startActivation`; ревьюер получает `outputSchema` и возвращает структурированный вердикт. **Этот путь ещё не проверен на живой модели** — первый шаг M1.
+**Живой режим** требует настроенных провайдеров в DSH, рабочей папки и доступных моделей. `DshSubagentAdapter` создаёт anchor-агента (или использует вызывающего агента в tool-режиме) и запускает экспертов/ревьюеров через `ctx.subagents.startActivation`; ревьюер получает `outputSchema` и возвращает структурированный вердикт. Проверено на реальных субагентах: `review_only` и `quick_answer` (включая cross-model review `qwen-tailscale` → `deepseek-account`), см. verification. Первый live-прогон через `alfagen` упал на TRANSPORT (DNS/сеть), что подтвердило корректную обработку ошибки: задача → `blocked`, run → `needs_human`, без auto-pass; после смены дефолтов на доступные провайдеры live прошёл.
 
 ---
 
@@ -196,16 +196,16 @@ dsh-orchestrator/
 
 **Не проверено / не реализовано в M0:**
 
-- живой прогон live-режима с реальными моделями и реальные ревью-вызовы (M1);
+- live-пайплайны coding/fullstack/bugfix/design/research с реальными моделями (проверены только live review_only и quick_answer);
 - реальный Jev/Kev/JevStyle (не запущены); AutoJev — только явный openai LLM-router;
-- установка в рабочий Desktop-профиль и реальный Electron shell (проверен scratch web-профиль на том же DSH 0.2.2-rc.3);
+- перезапуск Desktop с новым профилем и реальный Electron shell (плагин установлен в `desktop`-профиль и подхвачен HMR в текущем процессе; после перезапуска не перепроверялось — HMR уже загрузил host и tools);
 - онлайн-поиск скилов (SkillScout), LLM-планировщик тимлида (сейчас план по шаблону playbook'а; Jev выбирает playbook/роли/скилы), SSE, git worktree, удалённые воркеры;
 - встроенные playbook'и не задают shell-команды верификации (`commands: []`); движок умеет их запускать, команды нужно добавить под конкретный репозиторий; ревьюер может запускать проверки инструментами;
 - финальный гейт при `revise/reject` эскалирует человеку (не переоткрывает задачи автоматически); `quick_answer`/`review_only` не имеют отдельного финального гейта (но каждая задача независимо ревьюится); manual-only run не завершается;
 - импорт скилов по URL не проверяет SSRF/redirect-цепочки (owner-only маршрут; лимит 250 КБ, content-length, NUL/HTML-проверки); write scopes — advisory, пересечения не блокируются;
 - `needs_human`-run можно отменить; повторный cancel — no-op; ручное принятие доступно для `blocked`/`changes_requested`.
 
-**Ближайшие шаги (M1):** живой прогон `DshSubagentAdapter` на 5–8 golden-задачах, замер first-pass rate / caught defects / escaped defects / cost; добавить verification-команды и auto-detection; LLM-план тимлида; Jev на Kev/JevStyle; отчёт по метрикам. Затем M2 (SkillScout, SSE, worktree, метрики) и M3 (multi-machine).
+**Ближайшие шаги (M1):** живой golden-набор на 5–8 задачах для coding/fullstack/bugfix/design/research (review_only и quick_answer уже прошли live), замер first-pass rate / caught defects / escaped defects / cost; добавить verification-команды и auto-detection; LLM-план тимлида; Jev на Kev/JevStyle; отчёт по метрикам. Затем M2 (SkillScout, SSE, worktree, метрики) и M3 (multi-machine).
 
 ---
 
