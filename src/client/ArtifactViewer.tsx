@@ -249,7 +249,7 @@ export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapsho
           <div className="orch-modal-head-text">
             <h2 className="orch-modal-title">{t('artifact.title')}</h2>
             <p className="orch-modal-sub">
-              {run.id} · {t('artifact.subtitle', { playbook: state.playbooks.find(playbook => playbook.id === run.playbookId)?.title ?? run.playbookId })}
+              {t('artifact.subtitle', { runId: run.id, playbook: state.playbooks.find(playbook => playbook.id === run.playbookId)?.title ?? run.playbookId })}
             </p>
           </div>
           <button type="button" className="orch-icon-btn" onClick={onClose} aria-label={t('artifact.close')} title={t('artifact.close')} data-autofocus>

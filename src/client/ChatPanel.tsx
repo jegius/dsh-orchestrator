@@ -10,6 +10,8 @@ import { Icon } from './icons.tsx'
 import { clip, formatClock, isActiveRunStatus, playbookFor, runStats } from './model.ts'
 import type { Lang, StringKey, Translate } from './strings.ts'
 import { RunStatusPill } from './ui.tsx'
+import { ChatActions, ChatGenerating } from './ChatArtifactStatus.tsx'
+import { CHAT_ARTIFACT_CSS } from './chat-artifact-styles.ts'
 
 export interface ChatPanelProps {
   state: OrchestratorState
@@ -115,7 +117,7 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
     const revisionRun = latestRevision !== undefined ? findRun(latestRevision.revisionRunId) : undefined
     const viewRun = revisionRun ?? run
     const isRevisionView = revisionRun !== undefined
-    const artifactRun = viewRun.artifact !== undefined ? viewRun : (revisionRun === undefined ? run : undefined)
+    const artifactRun = viewRun.artifact !== undefined ? viewRun : undefined
     const stats = runStats(viewRun)
     const currentTask = viewRun.tasks.find(task => task.status === 'in_progress' || task.status === 'in_review')
     const running = isActiveRunStatus(viewRun.status)
@@ -179,6 +181,7 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
             </div>
           ) : null}
 
+          <ChatGenerating lang={lang} hasArtifact={artifactRun !== undefined} running={running} revision={isRevisionView} />
           {viewRun.status === 'completed' ? (
             <div className="orch-chat-result" data-tone="success">
               <div className="orch-chat-result-head"><Icon name="check" size={13} />{isRevisionView ? t('chat.doneRevision') : t('chat.done')}</div>
@@ -207,22 +210,18 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
             </div>
           ) : null}
 
-          <div className="orch-chat-actions">
-            <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => { onOpenRun(viewRun.id); }}>
-              <Icon name="board" size={12} />
-              {t('chat.openProcess')}
-            </button>
-            {artifactRun !== undefined ? (
-              <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => { onOpenArtifact(artifactRun.id); }}>
-                <Icon name="file" size={12} />
-                {isRevisionView ? t('chat.openArtifactRevision', { n: revisions.length }) : t('chat.openArtifact')}
-              </button>
-            ) : null}
-            <span className="orch-chat-mode-pill" data-mode={run.mode}>
-              <Icon name={run.mode === 'demo' ? 'play' : 'zap'} size={10} />
-              {run.mode === 'demo' ? t('chat.mode.demo') : t('chat.mode.live')}
-            </span>
-          </div>
+          <ChatActions
+            t={t}
+            lang={lang}
+            mode={run.mode}
+            viewRunId={viewRun.id}
+            artifactRun={artifactRun}
+            running={running}
+            isRevisionView={isRevisionView}
+            revisionsCount={revisions.length}
+            onOpenRun={onOpenRun}
+            onOpenArtifact={onOpenArtifact}
+          />
         </div>
       </div>
     )
@@ -230,6 +229,7 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
 
   return (
     <div className="orch-chat">
+      <style>{CHAT_ARTIFACT_CSS}</style>
       <div className="orch-chat-head">
         <div className="orch-chat-head-main">
           <span className="orch-chat-head-avatar" aria-hidden="true"><Icon name="users" size={17} /></span>

@@ -254,3 +254,12 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - **Preset:** `preset-orchestrator` (id `orchestrator` / «Orchestrator Teamlead») in bundle patch: persona + agent-instructions/time/tool-fs/fs-search/bash/pwsh/jobs/ask-user/todo/compaction; verified in temp web UI: menu lists Standard/PTC/Minimal/Creator/Orchestrator Teamlead and selecting it works; boot clean; screenshot docs/assets/dsh-session-preset.png.
 - **Not verified:** live orchestrator_run from an ordinary session in temp (models unavailable); preset visibility in the running Desktop profile requires DSH restart/reload after bundle patch change; nested run prevention is prompt-only.
 - **Checks:** 85/85 tests; lint 701 baseline/0 new; arch 27 baseline/0 new; new files ≤300; bundle/size within budget.
+
+---
+
+## Lead addendum 11 (2026-12-20 00:35 MSK): artifact button disabled + generation loader in chat
+
+- **Bug:** chat rendered an active “Final artifact” button while the run had no artifact (fallback to `run`), click was a no-op because App only opens the viewer with an artifact.
+- **Fix:** `artifactAvailability` (ready/generating/unavailable), `ChatActions`/`ChatGenerating`, local RU/EN strings + CSS; disabled button with spinner and «Итоговый артефакт генерируется…», status line with loader «Идёт генерация итогового артефакта…» (revision variant), tooltip; terminal no-artifact → disabled «Итоговый артефакт недоступен»; ArtifactViewer subtitle fixed.
+- **Verified:** 2 TDD tests for availability; Playwright preview E2E (running: generating+disabled+spinner, disabled click no viewer; completed: enabled → viewer opens; no console errors); screenshot docs/assets/dsh-chat-generating.png; build/verify PASS; ChatPanel kept at baseline 381; new files ≤300/0 lint.
+- **Not verified:** Desktop GUI after HMR (auth token); same components as preview.
