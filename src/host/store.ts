@@ -12,7 +12,7 @@
  * file is skipped with a warning instead of failing plugin startup.
  */
 import { createHash } from 'node:crypto'
-import { mkdir, readdir } from 'node:fs/promises'
+import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type {
   OrchestratorSettings,
@@ -30,7 +30,6 @@ export { defaultStateDir, resolveStateDir } from './store-fs.ts'
 import { roleSlugId } from '../core/role-design.ts'
 import type { ImportedSkillInput, SkillUpsertInput } from './skill-store-types.ts'
 export type { ImportedSkillInput, SkillUpsertInput } from './skill-store-types.ts'
-
 export interface StoreOptions {
   rootDir: string
   packageRoot?: string
@@ -360,6 +359,20 @@ export class StateStore {
     }
     this.activeRunId = run.id
     await this.setActiveRun(run.id)
+  }
+
+  /** Purge a run from memory and disk (used by explicit owner deletion). */
+  async deleteRun(runId: string): Promise<Run | undefined> {
+    this.assertInitialized()
+    const run = this.runs.get(runId)
+    if (run === undefined) return undefined
+    this.runs.delete(runId)
+    await rm(join(this.runsDir, runId), { recursive: true, force: true })
+    if (this.activeRunId === runId) {
+      const next = this.getRuns()[0]
+      await this.setActiveRun(next?.id)
+    }
+    return run
   }
 
   async removeRun(runId: string): Promise<void> {

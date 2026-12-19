@@ -28,7 +28,6 @@ export type RunStatus =
   | 'completed'
   | 'failed'
   | 'cancelled'
-
 export type TaskStatus =
   | 'backlog'
   | 'ready'
@@ -614,6 +613,7 @@ export type RunAction =
   | 'replan'
   | 'unblock'
   | 'reject_task'
+  | 'delete_run'
 
 export interface RunActionInput {
   action: RunAction

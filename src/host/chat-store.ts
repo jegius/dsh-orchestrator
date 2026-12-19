@@ -125,6 +125,19 @@ export class ChatStore {
     return session
   }
 
+  /** Drop every turn linked to a deleted run; keeps empty sessions and rewrites chat.json. */
+  async removeTurnsByRun(runId: string): Promise<boolean> {
+    let changed = false
+    for (const session of this.sessions) {
+      const kept = session.turns.filter(turn => turn.runId !== runId)
+      if (kept.length === session.turns.length) continue
+      session.turns = kept
+      changed = true
+    }
+    if (changed) await this.save()
+    return changed
+  }
+
   async appendTurn(turn: ChatTurn, sessionId?: string): Promise<ChatSession> {
     const targetId = sessionId ?? this.activeId
     const session = this.getSession(targetId)

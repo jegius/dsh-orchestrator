@@ -62,6 +62,19 @@ export class MockChat {
     this.host.state.activeChatSessionId = this.activeId
   }
 
+  /** Drop turns linked to a deleted run; keeps sessions and syncs state. */
+  removeRun(runId: string): boolean {
+    let changed = false
+    for (const session of this.sessions) {
+      const kept = session.turns.filter(turn => turn.runId !== runId)
+      if (kept.length === session.turns.length) continue
+      session.turns = kept
+      changed = true
+    }
+    this.sync()
+    return changed
+  }
+
   async sendChatMessage(input: ChatRequest, signal?: AbortSignal): Promise<ChatResponse> {
     await this.host.wait(signal, 220)
     const message = input.message.trim()

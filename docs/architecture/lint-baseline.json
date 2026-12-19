@@ -182,7 +182,7 @@
   "src/host/service.ts|@typescript-eslint/prefer-nullish-coalescing": 2,
   "src/host/service.ts|@typescript-eslint/prefer-optional-chain": 1,
   "src/host/service.ts|@typescript-eslint/require-await": 1,
-  "src/host/service.ts|@typescript-eslint/restrict-plus-operands": 28,
+  "src/host/service.ts|@typescript-eslint/restrict-plus-operands": 26,
   "src/host/service.ts|@typescript-eslint/use-unknown-in-catch-callback-variable": 2,
   "src/host/service.ts|complexity": 24,
   "src/host/service.ts|max-depth": 5,

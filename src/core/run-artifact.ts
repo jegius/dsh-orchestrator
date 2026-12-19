@@ -1,0 +1,39 @@
+/**
+ * Aggregate the final artifact of a run. A single-task run (quick_answer,
+ * review_only, artifact revision) keeps the full authored content; multi-task
+ * runs concatenate every task's full content under task headings. The summary
+ * stays concise for chat/result snippets — content is never reduced to the
+ * first heading/summary line.
+ */
+import type { Artifact, Run } from './types.ts'
+
+function buildSummary(input: { singleArtifact: Artifact | undefined; finalSummary: string; content: string; doneCount: number; total: number }): string {
+  const { singleArtifact, finalSummary, content, doneCount, total } = input
+  if (singleArtifact !== undefined) {
+    if (singleArtifact.summary.trim() !== '') return singleArtifact.summary
+    return finalSummary.trim() !== '' ? finalSummary : (content.split('\n')[0] ?? '')
+  }
+  return finalSummary + ' (' + String(doneCount) + '/' + String(total) + ' tasks done)'
+}
+
+export function buildRunArtifact(run: Run, finalSummary: string): Artifact {
+  const withArtifact = run.tasks.filter(task => task.artifact !== undefined)
+  const artifacts = withArtifact.flatMap(task => task.artifact === undefined ? [] : [task.artifact])
+  const files = [...new Set(artifacts.flatMap(artifact => artifact.files ?? []))]
+  const links = [...new Set(artifacts.flatMap(artifact => artifact.links ?? []))]
+  const evidence = artifacts.flatMap(artifact => artifact.evidence ?? [])
+  const doneCount = run.tasks.filter(task => task.status === 'done').length
+  const singleArtifact: Artifact | undefined = withArtifact.length === 1 ? artifacts[0] : undefined
+  const content: string = singleArtifact !== undefined
+    ? (singleArtifact.content ?? singleArtifact.summary)
+    : withArtifact.map(task => '# ' + task.title + '\n\n' + (task.artifact?.content ?? task.artifact?.summary ?? '')).join('\n\n')
+  const summary = buildSummary({ singleArtifact, finalSummary, content, doneCount, total: run.tasks.length })
+  return {
+    summary,
+    content,
+    ...(files.length > 0 ? { files } : {}),
+    ...(links.length > 0 ? { links } : {}),
+    ...(evidence.length > 0 ? { evidence } : {}),
+    ...(run.demo ? { demo: true } : {}),
+  }
+}

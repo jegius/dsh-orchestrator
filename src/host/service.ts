@@ -17,7 +17,6 @@ import { fileURLToPath } from 'node:url'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {
-  Artifact,
   ArtifactComment,
   ArtifactRevision,
   ArtifactRevisionStatus,
@@ -117,6 +116,8 @@ import { buildOrchestratorState, playbookSummaries } from './state-view.ts'
 import { createChatSession as createChatSessionOp, selectChatSession as selectChatSessionOp, sendChatMessage as sendChatMessageOp, type ChatDeps } from './chat-service.ts'
 import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
+import { buildRunArtifact } from '../core/run-artifact.ts'
+import { deleteRunRecord } from './run-delete.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
 import { OrchestratorError, badRequest, conflict, limitExceeded, notFound } from './errors.ts'
 import { MAX_REQUEST_CHARS, RevisionPlan, clip, clipText, delay, errorMessage, execFileAsync, extractJsonObject, isActive, isCancelledRun, isPathInside, isTerminal, nowIso, resolveEditorApp } from './service-helpers.ts'
@@ -1059,7 +1060,7 @@ export class OrchestratorService extends Service {
         findings: resolved.review.findings.length,
       })
       if (run.status === 'completed') {
-        run.artifact = run.artifact ?? this.aggregateArtifact(run, resolved.review.summary)
+        run.artifact = run.artifact ?? buildRunArtifact(run, resolved.review.summary)
         this.emit(run, 'run.completed', 'Run completed: ' + clip(resolved.review.summary, 240), undefined, { tasks: run.tasks.length })
         await this.persist(run)
         this.notifyWaiters(run.id)
@@ -1083,27 +1084,13 @@ export class OrchestratorService extends Service {
       this.notifyWaiters(run.id)
       return
     }
-    run.artifact = this.aggregateArtifact(run, 'All tasks passed review. Playbook ' + run.playbookId + ' does not require a separate final gate.')
+    run.artifact = buildRunArtifact(run, 'All tasks passed review. Playbook ' + run.playbookId + ' does not require a separate final gate.')
     run.status = 'completed'
     run.finishedAt = nowIso()
     this.emit(run, 'run.completed', 'Run completed: ' + run.tasks.length + ' tasks passed review', undefined, { tasks: run.tasks.length })
     await this.persist(run)
     this.notifyWaiters(run.id)
     this.releaseRunner(run.id)
-  }
-
-  private aggregateArtifact(run: Run, summary: string): Artifact {
-    const files = [...new Set(run.tasks.flatMap(task => task.artifact?.files ?? []))]
-    const links = [...new Set(run.tasks.flatMap(task => task.artifact?.links ?? []))]
-    const evidence = run.tasks.flatMap(task => task.artifact?.evidence ?? [])
-    return {
-      summary: summary + ' (' + run.tasks.filter(task => task.status === 'done').length + '/' + run.tasks.length + ' tasks done)',
-      content: run.tasks.map(task => '# ' + task.title + '\n' + (task.artifact?.summary ?? '')).join('\n\n'),
-      ...(files.length > 0 ? { files } : {}),
-      ...(links.length > 0 ? { links } : {}),
-      ...(evidence.length > 0 ? { evidence } : {}),
-      ...(run.demo ? { demo: true } : {}),
-    }
   }
 
   private releaseRunner(runId: RunId): void {
@@ -1257,6 +1244,14 @@ export class OrchestratorService extends Service {
     if (!run) throw notFound('Unknown run: ' + runId)
     const action = input.action
     const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
+    if (action === 'delete_run') {
+      if (isActive(run.status)) throw conflict('Cancel the run before deleting it.')
+      const removed = await deleteRunRecord({ store: this.store, chatStore: this.chatStore, releaseRunner: id => { this.releaseRunner(id) } }, runId)
+      if (removed === undefined) throw notFound('Unknown run: ' + runId)
+      this.activeRunId = this.store.getActiveRunId()
+      this.stateRevision += 1
+      return { run: removed, state: this.getState() }
+    }
     if (action === 'cancel') {
       // A needs_human run is still cancellable; only an already-settled outcome is a no-op.
       if (run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled') return { run, state: this.getState() }

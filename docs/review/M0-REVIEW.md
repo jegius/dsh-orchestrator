@@ -298,3 +298,11 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - **Chat sessions:** durable `chat.json` v2 + migration, `ChatStore`/`chat-service`, routes `/chat/sessions` + `/chat/sessions/select`, state `chatSessions`/`activeChatSessionId`, `ChatSessionBar` (selector + New chat), mock preview; new session = empty context, old transcripts restored. TDD `chat-sessions` (4) + preview E2E; screenshot `docs/assets/dsh-chat-sessions.png`.
 - **Loop guard:** raised 80/160/120 → 120/240/120 from real 78-step live run; UI limits + screenshots recaptured; Settings config still P0 backlog. **SSRF hardening WIP rejected** (over-size/untested/lint), stays P1.
 - **Tests:** 114/114; lint 0 new; arch PASS; verify PASS. Pending: third full live bugfix after reviewer/timeout fixes; loop guard Settings; SSRF; reasoning trace; custom role delete.
+
+---
+
+## Lead addendum 16 (2026-12-20 03:10 MSK): full-content final artifact + run cancel/delete
+
+- **Root cause of two-line closure artifact:** `aggregateArtifact` used `task.artifact.summary` (heading) instead of full `content`; `run-8401f407` task had 5 557-char article, final artifact 62 chars. Fixed with `src/core/run-artifact.ts` (`buildRunArtifact`): single task keeps full content, multi-task concatenates full contents; summary remains concise. TDD `run-artifact` (3). 83-min wall time was HMR interruption + manual retry, not pipeline (attempt 2: 33 s author + ~2 min reviewer fallback).
+- **Cancel/delete runs:** `delete_run` action, `StateStore.deleteRun` (purges run dir), `run-delete.ts` (chat turns, revision links, active run, release), `RunLifecycleBar` + `useRunLifecycle` top-bar UI (cancel + delete with inline confirm; active delete disabled). TDD `run-delete` (2); preview E2E cancel → delete → run gone; screenshot `docs/assets/dsh-run-delete.png`.
+- **Tests:** 119/119; lint 0 new; arch PASS. Pending: loop guard Settings, SSRF, reasoning trace, custom role delete, third full live bugfix.

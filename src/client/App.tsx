@@ -22,6 +22,8 @@ import {
 } from './model.ts'
 import { ArtifactViewer } from './ArtifactViewer.tsx'
 import { ChatPanel } from './ChatPanel.tsx'
+import { RunLifecycleBar } from './RunLifecycleBar.tsx'
+import { useRunLifecycle } from './useRunLifecycle.ts'
 import { NewRunModal, type NewRunInput } from './NewRunModal.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
 import { SkillsPanel } from './SkillsPanel.tsx'
@@ -286,26 +288,16 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
     }
   }, [client, selectedRun?.id, commitSnapshot, pushToast, t])
 
-  const cancelRun = useCallback(async (): Promise<boolean> => {
-    const runId = selectedRun?.id
-    if (runId === undefined) return false
-    try {
-      const response = await client.runAction(runId, { action: 'cancel' })
-      commitSnapshot(response.state)
-      setSelectedRunId(response.run.id)
-      // The host may answer with an unchanged run when it already finished
-      // (e.g. the run completed between render and click): report what happened.
-      if (response.run.status === 'cancelled') {
-        pushToast('success', t('run.cancelledToast'))
-        return true
-      }
-      pushToast('info', t('run.cancelNoop'))
-      return false
-    } catch (error: unknown) {
-      pushToast('error', t('run.cancelError', { message: describeError(t, error) }))
-      return false
-    }
-  }, [client, selectedRun?.id, commitSnapshot, pushToast, t])
+  const { cancelRun, deleteRun } = useRunLifecycle({
+    client,
+    selectedRunId: selectedRun?.id,
+    lang,
+    t,
+    commitSnapshot,
+    pushToast,
+    setSelectedRunId,
+    onDeleted: () => { setArtifactOpen(false); setSelectedTaskId(null) },
+  })
 
   const jev = useMemo(() => (state !== null ? jevBadge(state) : null), [state])
   const jevLabelKey: StringKey = jev?.state === 'connected' ? 'jev.connected' : jev?.state === 'fallback' ? 'jev.fallback' : 'jev.unknown'
@@ -447,6 +439,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
                 {selectedRun.mode === 'demo' ? t('run.mode.demo') : t('run.mode.live')}
               </span>
             ) : null}
+            <RunLifecycleBar run={selectedRun} t={t} lang={lang} onCancel={cancelRun} onDelete={deleteRun} />
           </div>
 
           <div className="orch-topbar-actions">

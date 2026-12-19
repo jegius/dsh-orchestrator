@@ -52,6 +52,7 @@ import type { RoleCreateRequest, RoleCreateResponse, RoleDesignStartRequest, Rol
 import { createMockRole, designMockRole } from './mock-role-design.ts'
 import { advanceMockRuns } from './mock-advance.ts'
 import { MockChat, type MockChatHost } from './mock-chat.ts'
+import { deleteMockRun } from './mock-run-delete.ts'
 import type { MockOrchestratorClientOptions } from './mock-options.ts'
 import { decideMockSkillReview, startMockSkillReview } from './mock-skill-review.ts'
 import { waitForSignal } from './mock-wait.ts'
@@ -217,6 +218,9 @@ export class MockOrchestratorClient implements OrchestratorClient {
         this.touch()
         return { run: clone(run), state: this.snapshot() }
       }
+      case 'delete_run': {
+        return deleteMockRun({ state: this.state, chat: this.chat, touch: () => { this.touch() }, snapshot: () => this.snapshot() }, run)
+      }
       case 'retry_task': {
         const task = this.findTask(run, input.taskId)
         if (task.status !== 'blocked' && task.status !== 'failed') {
@@ -375,7 +379,6 @@ export class MockOrchestratorClient implements OrchestratorClient {
     this.touch()
     return { skill: clone(record), state: this.snapshot() }
   }
-
   async importSkill(input: ImportSkillRequest, signal?: AbortSignal): Promise<ImportSkillResponse> {
     await this.wait(signal, 260)
     const url = input.url.trim()
@@ -429,7 +432,6 @@ export class MockOrchestratorClient implements OrchestratorClient {
     this.touch()
     return { skill: clone(record), quarantine, state: this.snapshot() }
   }
-
   async updateSettings(patch: SettingsPatch, signal?: AbortSignal): Promise<SettingsUpdateResponse> {
     await this.wait(signal, 170)
     const current = this.state.settings
@@ -451,11 +453,9 @@ export class MockOrchestratorClient implements OrchestratorClient {
     this.touch()
     return { state: this.snapshot() }
   }
-
   async sendChatMessage(input: ChatRequest, signal?: AbortSignal): Promise<ChatResponse> {
     return this.chat.sendChatMessage(input, signal)
   }
-
   async createChatSession(input: CreateChatSessionRequest = {}, signal?: AbortSignal): Promise<ChatSessionResponse> {
     return this.chat.createChatSession(input, signal)
   }
