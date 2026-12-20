@@ -121,46 +121,25 @@ export function expandPlaybook(playbookOrId: Playbook | PlaybookId, route: Routi
     }
 
     case 'research': {
-      const researchDepth = depth === 'light' ? 'standard' : depth
       return [
         baseSeed(
-          'research',
-          'Gather evidence and terminology',
-          'Gather authoritative evidence for the explanatory research article in **closed-book mode**: do NOT call any tools (no run_code, bash, web_search, web_fetch, read/write) — work from your knowledge of authoritative canonical sources (MDN, ECMAScript spec, javascript.info), cite their canonical URLs, and use precise paraphrases rather than invented quotes. Keep the evidence artifact concise (≤1500 words) and do not write the article yet. (1) Record every factual claim with its source URL, a short quote or precise paraphrase, and the date when the claim is time-sensitive. (2) Build a glossary/term list of every technical term the article must define, each with a plain-language gloss, why the term exists and a tiny example. (3) Collect 2–4 short runnable example snippets and their expected outputs for the article; do NOT execute them now — the synthesis task verifies them with tools. (4) Note common misconceptions, errors and edge cases with sources. Flag contradictions and weak or stale sources explicitly; separate facts from opinions and assumptions; do not write the final article yet.\n\n' + ctx,
+          'synthesis',
+          'Research and write the deep explanatory article',
+          'Research the topic and write a DEEP EXPLANATORY ARTICLE in the language of the request ("подробнейшая разжёвывающая статья"). Work in closed-book mode: do NOT call any tools (no run_code, bash, web_search, web_fetch, read/write); research from your verified knowledge of authoritative canonical sources (MDN, ECMAScript spec, javascript.info) and cite their canonical URLs, using precise paraphrases instead of invented quotes. Start from plain-language intuition before introducing jargon. Define EVERY technical term at first use: a plain-language gloss, why it exists and a tiny concrete example. Build the explanation step by step, from simple to complex, and use analogies where they make the idea click. Include 2–4 short runnable examples or code snippets with exact expected outputs; execute each one mentally and make sure every stated output matches JavaScript semantics (the reviewer checks them). Cover common misconceptions, typical errors and edge cases, and correct them explicitly. End with a concise recap and a complete glossary (EVERY entry includes gloss + why it exists + tiny example), followed by a Sources section with canonical URLs and precise paraphrases (and dates where time-sensitive). No unexplained jargon, no hand-waving and no mere summary; the length and depth must be proportional to the request (typically 20k–45k characters for a concept like JavaScript closures), written in ONE response with no filler.\n\n' + ctx,
           'researcher',
-          'research',
+          'synthesis',
           [],
           taskSkillIds,
           [
-            'Every factual claim has a source URL plus a short quote or precise paraphrase and a date when time-sensitive, or is explicitly marked as an assumption.',
-            'A glossary/term list covers every technical term the article must define, with a plain-language gloss, why it exists and a tiny example.',
-            'At least 2–4 short runnable examples (or code snippets) with expected outputs are collected for the synthesis task, which executes and verifies them with tools.',
-            'Contradictions between sources and weak or stale sources are flagged explicitly.',
-            'Sources are authoritative, relevant and current enough for the claim; facts, opinions and uncertainties are clearly separated.',
-          ],
-          [],
-          RESEARCH_REVIEW_SKILLS,
-          researchDepth,
-          { verification: sourceVerification(), reviewerRoleId: 'researcher-reviewer' },
-        ),
-        baseSeed(
-          'synthesis',
-          'Write the deep explanatory article',
-          'Write a DEEP EXPLANATORY ARTICLE in the language of the request ("подробнейшая разжёвывающая статья"): thorough, patient, plain-language teaching, not a summary. Work in **closed-book mode**: do NOT call any tools (no run_code, bash, web_search, web_fetch, read/write); use the research evidence and your own verified knowledge, write the complete article in ONE response, and aim for a thorough long-form piece (typically 20k–45k characters for a concept like JavaScript closures), with no filler. Start from plain-language intuition before introducing jargon. Define EVERY technical term at first use: a plain-language gloss, why it exists and a tiny concrete example. Build the explanation step by step, from simple to complex, and use analogies where they make the idea click. Include runnable examples or code with exact expected outputs; mentally execute each example and make sure every stated output matches JavaScript semantics (the reviewer checks them). Cover common misconceptions, typical errors and edge cases, and correct them explicitly. End with a concise recap and a complete glossary, followed by a Sources section that cites every factual claim with URL, quote or precise paraphrase, and date when time-sensitive, from the gathered evidence. No unexplained jargon, no hand-waving and no mere summary; the length and depth must be proportional to the request.\n\n' + ctx,
-          'researcher',
-          'synthesis',
-          ['research'],
-          taskSkillIds,
-          [
-            'The article is a structured long-form explanatory piece written in the language of the request, not a mere summary; its length and depth are proportional to the request.',
-            'Every technical term is defined at first use (plain gloss, why it exists, tiny example); no unexplained jargon remains.',
-            'Examples and code are runnable, correct and include exact expected outputs; every stated output matches JavaScript semantics.',
-            'Factual claims are sourced in a Sources section with URL, quote or precise paraphrase, and date where time-sensitive.',
+            'The article is a structured long-form explanatory piece written in the language of the request, not a mere summary; its length and depth are proportional to the request (typically 20k–45k characters for a broad concept).',
+            'Every technical term is defined at first use (plain gloss, why it exists, tiny example); every glossary entry includes gloss + why + tiny example; no unexplained jargon remains.',
+            '2–4 runnable examples/code snippets are included with exact expected outputs, and every stated output matches JavaScript semantics.',
+            'Factual claims are supported in a Sources section with canonical URLs and precise paraphrases (no invented quotes); dates are given where time-sensitive.',
             'Common misconceptions, errors and edge cases are covered and corrected; the article ends with a concise recap and glossary.',
           ],
           [],
           RESEARCH_REVIEW_SKILLS,
-          researchDepth,
+          depth,
           { verification: sourceVerification(), reviewerRoleId: 'researcher-reviewer' },
         ),
       ]

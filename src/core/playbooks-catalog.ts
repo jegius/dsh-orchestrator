@@ -28,9 +28,9 @@ const QUICK_ANSWER: Playbook = {
 const RESEARCH: Playbook = {
   id: 'research',
   title: 'Research',
-  description: 'Produces a thorough, plain-language explanatory research article: sourced evidence, every technical term defined at first use, a step-by-step explanation with analogies and verified examples, misconceptions and edge cases, a recap, glossary and sources.',
-  whenToUse: 'Requests for a thorough, plain-language explanatory article or deep dive on a technical or factual topic, where sourced evidence, clear definitions and verified examples matter more than code changes.',
-  stages: ['research', 'synthesis'],
+  description: 'Researcher investigates a topic and writes a thorough, plain-language explanatory article: every technical term defined at first use, step-by-step explanation with analogies and verified examples, misconceptions and edge cases, a recap, glossary and sources; a researcher-reviewer gate checks definitions, sourcing and examples.',
+  whenToUse: 'Requests for a thorough, plain-language explanatory article or deep dive on a technical or factual topic, where clear definitions, canonical sources and verified examples matter more than code changes.',
+  stages: ['synthesis'],
   reviewDepth: 'strict',
   finalReview: finalPolicy(true, 'researcher-reviewer', FINAL_RESEARCH_SKILLS, 1),
 }

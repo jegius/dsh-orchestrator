@@ -502,13 +502,12 @@ test('run lifecycle: fullstack demo moves tasks through review, revision and fin
   assert.equal(runProgress(run).done, 7)
 })
 
-test('run lifecycle: research uses researchers, revises unsupported claims, passes the final gate', () => {
+test('run lifecycle: research uses the researcher archetype and the researcher-reviewer gate', () => {
   const run = runDemoLifecycle('Research and compare the top three vector databases with sources')
   assert.equal(run.status, 'completed')
   assert.ok(run.tasks.every(task => task.roleId === 'researcher'))
   assert.equal(run.finalReview.reviewerRoleId, 'researcher-reviewer')
   assert.ok(run.tasks.every(task => task.verification?.requireSources === true))
-  assert.ok(run.tasks.some(task => task.reviews.some(review => review.verdict === 'revise')))
   assert.ok(run.tasks.every(task => task.reviews.at(-1)?.verdict === 'pass'))
   assert.equal(run.finalReviewRecord?.verdict, 'pass')
 })

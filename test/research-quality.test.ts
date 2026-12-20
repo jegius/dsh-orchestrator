@@ -89,10 +89,10 @@ await test('researcher-reviewer is an independent reviewer archetype for explana
   assert.match(reviewer.systemPrompt, /independent reviewer/i)
 })
 
-await test('research playbook is a strict two-stage article pipeline gated by researcher-reviewer', () => {
+await test('research playbook is a strict researcher article pipeline gated by researcher-reviewer', () => {
   const playbook = researchPlaybook()
   assert.equal(playbook.id, 'research')
-  assert.deepEqual(playbook.stages, ['research', 'synthesis'])
+  assert.deepEqual(playbook.stages, ['synthesis'])
   assert.equal(playbook.reviewDepth, 'strict')
   assert.equal(playbook.finalReview.required, true)
   assert.equal(playbook.finalReview.reviewerRoleId, 'researcher-reviewer')
@@ -107,42 +107,20 @@ await test('research playbook is a strict two-stage article pipeline gated by re
   assert.match(playbook.whenToUse, /article|deep dive/i)
 })
 
-await test('research seeds keep the two-task DAG, are authored by researcher and reviewed by researcher-reviewer', () => {
+await test('research seed is one closed-book researcher article reviewed by researcher-reviewer with source verification', () => {
   const seeds = researchSeeds()
-  assert.equal(seeds.length, 2)
-  assert.deepEqual(seeds.map(seed => seed.key), ['research', 'synthesis'])
-  for (const seed of seeds) {
-    assert.equal(seed.roleId, 'researcher')
-    assert.equal(seed.review.required, true)
-    assert.equal(seed.review.reviewerRoleId, 'researcher-reviewer')
-    assert.notEqual(seed.roleId, seed.review.reviewerRoleId, 'author and reviewer must be independent')
-    assert.equal(seed.verification?.requireSources, true)
-    assert.ok(seed.review.skillIds.includes('review-research'), seed.key + ' must be reviewed for research quality')
-    assert.ok(seed.review.skillIds.includes('source-verification'), seed.key + ' must verify sources')
-  }
-  const evidence = seedByKey('research')
-  assert.equal(evidence.stage, 'research')
-  assert.deepEqual(evidence.dependsOnKeys, [])
-  const synthesis = seedByKey('synthesis')
-  assert.equal(synthesis.stage, 'synthesis')
-  assert.deepEqual(synthesis.dependsOnKeys, ['research'])
-})
-
-await test('evidence seed requires sourced claims with quotes and dates, a glossary/term list and flagged contradictions', () => {
-  const evidence = seedByKey('research')
-  assert.match(evidence.description, /source URL/i)
-  assert.match(evidence.description, /quote/i)
-  assert.match(evidence.description, /date/i)
-  assert.match(evidence.description, /glossary\/term list/i)
-  assert.match(evidence.description, /contradiction/i)
-  assert.match(evidence.description, /misconception/i)
-  assert.match(evidence.description, /closed-book mode/i)
-  assert.match(evidence.description, /do NOT call any tools/i)
-  assert.match(evidence.description, /do NOT execute them now/i)
-  const criteria = evidence.acceptanceCriteria.join(' ')
-  const requirements = [/source URL/i, /quote/i, /date/i, /glossary\/term list/i, /contradiction/i, /2–4 short runnable examples/i]
-  assert.match(criteria, /synthesis task, which executes and verifies them with tools/i)
-  for (const requirement of requirements) assert.match(criteria, requirement, 'evidence criteria missing ' + String(requirement))
+  assert.equal(seeds.length, 1)
+  assert.deepEqual(seeds.map(seed => seed.key), ['synthesis'])
+  const article = seedByKey('synthesis')
+  assert.equal(article.roleId, 'researcher')
+  assert.equal(article.stage, 'synthesis')
+  assert.deepEqual(article.dependsOnKeys, [])
+  assert.equal(article.review.required, true)
+  assert.equal(article.review.reviewerRoleId, 'researcher-reviewer')
+  assert.notEqual(article.roleId, article.review.reviewerRoleId, 'author and reviewer must be independent')
+  assert.equal(article.verification?.requireSources, true)
+  assert.ok(article.review.skillIds.includes('review-research'), 'article must be reviewed for research quality')
+  assert.ok(article.review.skillIds.includes('source-verification'), 'article must verify sources')
 })
 
 await test('synthesis seed briefs a deep plain-language article with definitions, verified examples, misconceptions and sources', () => {
@@ -161,6 +139,9 @@ await test('synthesis seed briefs a deep plain-language article with definitions
     /expected outputs/i,
     /closed-book mode/i,
     /do NOT call any tools/i,
+    /canonical sources/i,
+    /canonical URLs/i,
+    /EVERY entry includes gloss \+ why it exists \+ tiny example/i,
     /20k–45k characters/i,
     /misconceptions/i,
     /edge cases/i,
