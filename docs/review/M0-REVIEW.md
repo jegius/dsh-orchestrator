@@ -380,3 +380,13 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - Added board "Артефакты (N)" button in run banner, BoardArtifactsModal (final + task artifacts list, full content/files/links/evidence, final → full directory viewer, task → open inspector task), "Открыть в просмотрщике" in task inspector artifact section, and artifact chip on cards with artifacts.
 - Pure model board-artifacts-model (entries/count), hook useBoardArtifacts (anchor by runId/key), modal with dialog focus + capture Escape so inspector stays, wiring through RunBanner/BoardView/TaskDetail/BoardTab/AppPanels, RU/EN strings, CSS.
 - Tests: test/board-artifacts.test.ts (5, incl. SSR), preview E2E /tmp/board-artifacts-e2e.cjs 15/15; regressions green; 168 tests, lint 431/0 new, arch PASS, verify PASS. Screenshot docs/assets/dsh-board-artifacts.png.
+
+---
+
+## Lead addendum 25 (2026-12-21 00:35 MSK): agent reasoning trace from a board task
+
+- User: "ещё добавь возможность открыть рассуждения агентов из задачи на борде".
+- Capture: child-observer extracts reasoning/messages from assistant/message (content blocks or stream chunks), incomplete stream fragments from assistant/attempt, tool calls (name/args/callId) and tool results (text/error/isError) with model/step; run-usage stores per-task agentTrace with stage/role/attempt/round; service passes onTrace via usage sinks; caps 240 entries / 6k entry / 3k args / 90k total; Task.agentTrace in same-line types.ts field; run.json persistence at boundaries.
+- UI: TaskTraceSection in inspector, AgentTraceModal (groups author/reviewer, timeline of reasoning/message/tool call/tool result, details for args/results, badges incomplete/error, truncated/noReasoning notes, focus trap, capture Escape), card chip "рассуждения", RU/EN copy/styles, preview seed trace.
+- Tests: agent-trace (6) + agent-trace-view SSR (5) + preview E2E 13/13; 179 tests total; lint 431/0 new; arch PASS; verify PASS.
+- Live verification: run-dd2d4ddf completed; 29 trace entries (5 reasoning, 2 messages, 11 tool calls, 11 results; author 14 / review 15; DeepSeek flagship reviewer reasoning + Qwen author tool work); trace persisted in run.json. Screenshot docs/assets/dsh-agent-trace.png.
