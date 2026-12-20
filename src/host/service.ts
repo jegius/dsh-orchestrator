@@ -9,56 +9,37 @@
  * coordinates I/O, timeouts, persistence and DSH integration.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {
-  ArtifactComment,
-  ArtifactRevision,
-  ArtifactRevisionStatus,
-  EditorChoice,
-  EvidenceItem,
-  GateDecision,
-  JevConfig,
   JevStatus,
   ModelBinding,
-  OrchestratorSettings,
   OrchestratorState,
-  Playbook,
   Review,
-  ReviewCheck,
   RoleConfig,
-  RoleId,
   RoutingDecision,
   RoutingOverrides,
   Run,
   RunEvent,
   RunId,
   RunMode,
-  SkillId,
   SkillRecord,
-  Task,
-  TaskSeed,
   TaskId,
-  VerificationCommand,
 } from '../core/types.ts'
 import {
   BUILTIN_PLAYBOOKS,
-  DEFAULT_SETTINGS,
   allTasksIndependentlyReviewed,
   applyRoutingOverrides,
   beginTask,
   buildReviewFromPayload,
-  cancelRun,
   createRun as createRunState,
   expandPlaybook,
   findRunnableTasks,
   getPlaybook,
   heuristicRoute,
-  mergeSettings,
   parseReviewText,
   promoteReadyTasks,
   recordFinalReview,
@@ -82,7 +63,6 @@ import type {
   SelectChatSessionRequest,
   CreateRunRequest,
   CreateRunResponse,
-  DshProviderModels,
   ModelCatalogResponse,
   HealthResponse,
   ImportSkillRequest,
@@ -94,7 +74,6 @@ import type {
   RunActionResponse,
   SettingsPatch,
   SettingsUpdateResponse,
-  SkillScoutCandidate,
   SkillScoutRequest,
   SkillScoutResponse,
   SkillUpsertResponse,
@@ -106,148 +85,40 @@ import { StateStore, resolveStateDir } from './store.ts'
 import { JevClient, type JevAttempt } from './jev-client.ts'
 import { DemoAdapter } from './runner.ts'
 import { DshSubagentAdapter } from './runner-dsh.ts'
-import { runSkillScout, type ScoutLlm } from './scout.ts'
-import { createScoutAnalyst } from './llm-analyst.ts'
+import { scoutAnalystOp, scoutSkillsOp } from './scout-ops.ts'
 import { applyRoleDesignRun } from './role-design.ts'
-import { clearLeadModelOverrides, resolveFinalReviewerForRun, resolveReviewerForRun, resolveRoleForRun } from './role-overrides.ts'
+import { resolveFinalReviewerForRun, resolveReviewerForRun, resolveRoleForRun } from './role-overrides.ts'
 import { ChatStore } from './chat-store.ts'
 import { buildOrchestratorState, playbookSummaries } from './state-view.ts'
 import { createChatSession as createChatSessionOp, selectChatSession as selectChatSessionOp, sendChatMessage as sendChatMessageOp, type ChatDeps } from './chat-service.ts'
 import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
 import { buildRunArtifact } from '../core/run-artifact.ts'
-import { deleteRunRecord } from './run-delete.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
-import { ensureArtifactBundle, readBundleFile } from './artifact-bundle.ts'
-import { OrchestratorError, badRequest, conflict, limitExceeded, notFound } from './errors.ts'
-import { MAX_REQUEST_CHARS, RevisionPlan, clip, clipText, delay, errorMessage, execFileAsync, extractJsonObject, isActive, isCancelledRun, isTerminal, nowIso, resolveEditorApp } from './service-helpers.ts'
+import { openArtifactOp, readArtifactOp } from './artifact-ops.ts'
+import { requestArtifactRevisionOp } from './artifact-revision.ts'
+import { syncRevisionStatusOp } from './revision-status.ts'
+import { executeRunAction, type RunActionDeps } from './run-actions.ts'
+import { createRoleOp, updateRoleOp, type RoleOpsDeps } from './role-ops.ts'
+import { approveSkillOp, deleteSkillOp, importSkillOp, upsertSkillOp } from './skill-ops.ts'
+import { fetchModelCatalog, llmDirectoryOf } from './model-catalog.ts'
+import { applySettingsPatch, initialJevStatus, runJevTest, settingsFromConfig } from './settings-ops.ts'
+import type { Config } from './settings-ops.ts'
+import { runVerificationOp } from './verification-ops.ts'
+import { OrchestratorError, badRequest, limitExceeded, notFound } from './errors.ts'
+import { MAX_REQUEST_CHARS, clip, clipText, delay, errorMessage, isActive, isCancelledRun, isTerminal, nowIso } from './service-helpers.ts'
 import { mountRoutes } from './routes.ts'
 import { registerOrchestratorTools } from './tools.ts'
 export const ORCHESTRATOR_VERSION = '0.1.0'
 const ORCHESTRATOR_PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const DEFAULT_DEMO_REQUEST = 'Add CSV export to the report page: an API endpoint, a UI export button, and regression tests (fullstack feature).'
-export interface Config {
-  stateDir?: string
-  execution?: {
-    defaultMode?: RunMode
-    memberProvider?: string
-    maxConcurrentTasks?: number
-    demoDelayMs?: number
-  }
-  review?: Partial<OrchestratorSettings['review']>
-  jev?: Partial<JevConfig>
-  planning?: Partial<OrchestratorSettings['planning']>
-  editor?: Partial<OrchestratorSettings['editor']>
-}
+export type { Config } from './settings-ops.ts'
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Self-validating multi-agent orchestrator service. */
     orchestrator: OrchestratorService
   }
 }
-function settingsFromConfig(config: Config): Partial<OrchestratorSettings> {
-  const execution = {
-    ...(config.execution?.defaultMode !== undefined ? { defaultMode: config.execution.defaultMode } : {}),
-    ...(config.execution?.memberProvider !== undefined ? { memberProvider: config.execution.memberProvider } : {}),
-    ...(config.execution?.maxConcurrentTasks !== undefined ? { maxConcurrentTasks: config.execution.maxConcurrentTasks } : {}),
-    ...(config.execution?.demoDelayMs !== undefined ? { demoDelayMs: config.execution.demoDelayMs } : {}),
-  }
-  return {
-    ...(Object.keys(execution).length > 0 ? { execution: { ...DEFAULT_SETTINGS.execution, ...execution } } : {}),
-    ...(config.review !== undefined ? { review: { ...DEFAULT_SETTINGS.review, ...config.review } } : {}),
-    ...(config.jev !== undefined ? { jev: { ...DEFAULT_SETTINGS.jev, ...config.jev } } : {}),
-    ...(config.planning !== undefined ? { planning: { ...DEFAULT_SETTINGS.planning, ...config.planning } } : {}),
-    ...(config.editor !== undefined ? { editor: { ...DEFAULT_SETTINGS.editor, ...config.editor } } : {}),
-  }
-}
-function initialJevStatus(settings: OrchestratorSettings): JevStatus {
-  return {
-    configured: Boolean(settings.jev.enabled && settings.jev.mode !== 'heuristic'),
-    reachable: false,
-    mode: settings.jev.mode,
-    ...(settings.jev.baseUrl ? { endpoint: settings.jev.baseUrl } : {}),
-    detail: 'not checked yet',
-  }
-}
-
-function assertFiniteInt(name: string, value: unknown, min: number, max: number): void {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) {
-    throw badRequest(name + ' must be an integer between ' + min + ' and ' + max + '.')
-  }
-}
-
-function validateSettingsPatch(patch: SettingsPatch): void {
-  if (patch.execution) {
-    const e = patch.execution
-    if (e.defaultMode !== undefined && e.defaultMode !== 'demo' && e.defaultMode !== 'live') throw badRequest('execution.defaultMode must be demo or live.')
-    if (e.maxConcurrentTasks !== undefined) assertFiniteInt('execution.maxConcurrentTasks', e.maxConcurrentTasks, 1, 16)
-    if (e.demoDelayMs !== undefined) assertFiniteInt('execution.demoDelayMs', e.demoDelayMs, 0, 10_000)
-    if (e.memberProvider !== undefined && (typeof e.memberProvider !== 'string' || e.memberProvider.trim().length === 0)) throw badRequest('execution.memberProvider must be a non-empty string.')
-  }
-  if (patch.editor?.default !== undefined && patch.editor.default !== 'vscode' && patch.editor.default !== 'idea') throw badRequest('editor.default must be vscode or idea.')
-  if (patch.review) {
-    const r = patch.review
-    if (r.maxRevisionsPerTask !== undefined) assertFiniteInt('review.maxRevisionsPerTask', r.maxRevisionsPerTask, 0, 10)
-    if (r.maxRevisionsPerRun !== undefined) assertFiniteInt('review.maxRevisionsPerRun', r.maxRevisionsPerRun, 0, 100)
-    if (r.maxTasksPerRun !== undefined) assertFiniteInt('review.maxTasksPerRun', r.maxTasksPerRun, 1, 200)
-    if (r.reviewerTimeoutMs !== undefined) assertFiniteInt('review.reviewerTimeoutMs', r.reviewerTimeoutMs, 5_000, 3_600_000)
-    if (r.taskTimeoutMs !== undefined) assertFiniteInt('review.taskTimeoutMs', r.taskTimeoutMs, 5_000, 7_200_000)
-  }
-  if (patch.jev) {
-    const j = patch.jev
-    if (j.mode !== undefined && !['auto', 'systemone', 'decide', 'openai', 'heuristic'].includes(j.mode)) throw badRequest('jev.mode must be auto, systemone, decide, openai or heuristic.')
-    if (j.timeoutMs !== undefined) assertFiniteInt('jev.timeoutMs', j.timeoutMs, 200, 60_000)
-    if (j.apiKeyEnv !== undefined && j.apiKeyEnv.trim() !== '' && !/^(JEV|JEVSTYLE|TYPESAFE|AUTOJEV|KEV)_[A-Z0-9_]*$/i.test(j.apiKeyEnv.trim())) {
-      throw badRequest('jev.apiKeyEnv must name a Jev-dedicated environment variable (JEV_*, JEVSTYLE_*, TYPESAFE_*, AUTOJEV_*, KEV_*). Do not reuse model-provider keys.')
-    }
-    if (j.confidenceThreshold !== undefined && (typeof j.confidenceThreshold !== 'number' || !Number.isFinite(j.confidenceThreshold) || j.confidenceThreshold < 0 || j.confidenceThreshold > 1)) {
-        throw badRequest('jev.confidenceThreshold must be between 0 and 1.')
-      }
-    if (j.baseUrl !== undefined && j.baseUrl.trim() !== '') {
-      let parsed: URL
-      try { parsed = new URL(j.baseUrl.trim()) } catch { throw badRequest('jev.baseUrl must be a valid http(s) URL.') }
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw badRequest('jev.baseUrl must use http or https.')
-    }
-  }
-}
-
-function validateModelBinding(binding: ModelBinding): void {
-  if (binding === null || typeof binding !== 'object') throw badRequest('model must be an object.')
-  if (binding.kind === 'dsh') {
-    if (typeof binding.provider !== 'string' || binding.provider.trim() === '') throw badRequest('model.provider is required for a DSH route.')
-    if (typeof binding.model !== 'string' || binding.model.trim() === '') throw badRequest('model.model is required for a DSH route.')
-    return
-  }
-  if (binding.kind === 'openai') {
-    if (typeof binding.baseUrl !== 'string' || binding.baseUrl.trim() === '') throw badRequest('model.baseUrl is required for an OpenAI-compatible route.')
-    let parsed: URL
-    try { parsed = new URL(binding.baseUrl.trim()) } catch { throw badRequest('model.baseUrl must be a valid http(s) URL.') }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw badRequest('model.baseUrl must use http or https.')
-    if (typeof binding.model !== 'string' || binding.model.trim() === '') throw badRequest('model.model is required.')
-    return
-  }
-  throw badRequest('model.kind must be dsh or openai.')
-}
-
-interface LlmStreamChunk {
-  type: string
-  text?: string
-  reason?: { kind?: string; failure?: { message?: string } }
-}
-
-interface LlmDirectory {
-  listProviders(): { id: string; name: string }[]
-  listModels(provider: string): Promise<{ provider: string; id: string; name: string; description?: string }[]>
-  stream?(options: {
-    provider: string
-    model: string
-    messages: { role: 'user'; content: { type: 'text'; text: string }[] }[]
-    maxTokens?: number
-    temperature?: number
-    signal?: AbortSignal
-  }): AsyncIterable<LlmStreamChunk>
-}
-
 export class OrchestratorService extends Service {
   static inject = ['tools', 'agents', 'subagents', 'llm']
 
@@ -397,47 +268,7 @@ export class OrchestratorService extends Service {
     this.assertReady()
     const now = Date.now()
     if (!force && this.modelCatalogCache && now - this.modelCatalogCache.at < 10_000) return this.modelCatalogCache.value
-    const llm = (this.ctx as unknown as { llm?: LlmDirectory }).llm
-    if (!llm || typeof llm.listProviders !== 'function' || typeof llm.listModels !== 'function') {
-      const value: ModelCatalogResponse = { providers: [], fetchedAt: nowIso(), detail: 'DSH LLM service is not available in this profile.' }
-      this.modelCatalogCache = { at: now, value }
-      return value
-    }
-    let routes: { id: string; name: string }[] = []
-    try {
-      routes = llm.listProviders()
-    } catch (error) {
-      const value: ModelCatalogResponse = { providers: [], fetchedAt: nowIso(), detail: 'Could not list DSH providers: ' + errorMessage(error) }
-      this.modelCatalogCache = { at: now, value }
-      return value
-    }
-    const providers: DshProviderModels[] = await Promise.all(routes.map(async (route) => {
-      try {
-        const models = await Promise.race([
-          llm.listModels(route.id),
-          new Promise<never>((_, reject) => setTimeout(() => { reject(new Error('timeout')); }, 5000)),
-        ])
-        return {
-          id: route.id,
-          name: route.name || route.id,
-          models: models.map(model => ({
-            provider: model.provider || route.id,
-            id: model.id,
-            name: model.name || model.id,
-            ...(model.description !== undefined ? { description: model.description } : {}),
-          })),
-        }
-      } catch (error) {
-        return { id: route.id, name: route.name || route.id, models: [], error: errorMessage(error) }
-      }
-    }))
-    const nonEmpty = providers.filter(provider => provider.models.length > 0)
-    const errors = providers.filter(provider => provider.models.length === 0 && provider.error).map(provider => provider.id + ': ' + provider.error)
-    const value: ModelCatalogResponse = {
-      providers: nonEmpty,
-      fetchedAt: nowIso(),
-      ...(nonEmpty.length === 0 ? { detail: 'No DSH models are currently registered' + (errors.length > 0 ? ' (' + errors.join('; ') + ')' : '') } : {}),
-    }
+    const value = await fetchModelCatalog(llmDirectoryOf(this.ctx))
     this.modelCatalogCache = { at: now, value }
     return value
   }
@@ -853,7 +684,7 @@ export class OrchestratorService extends Service {
           onUsage: usage.author.record,
         })
       })
-      const verification = await this.runVerification(run, task, signal)
+      const verification = await runVerificationOp(task, run.cwd, signal)
       if (verification.evidence.length > 0) {
         artifact.evidence = [...(artifact.evidence ?? []), ...verification.evidence]
       }
@@ -1121,82 +952,6 @@ export class OrchestratorService extends Service {
   }
 
   // ---------------------------------------------------------------------
-  // Deterministic verification commands
-  // ---------------------------------------------------------------------
-
-  private async runVerification(run: Run, task: Task, signal: AbortSignal): Promise<{ evidence: EvidenceItem[]; checks: ReviewCheck[] }> {
-    const commands = task.verification?.commands ?? []
-    if (commands.length === 0) return { evidence: [], checks: [] }
-    const cwd = run.cwd ?? task.writeScopes[0] ?? process.cwd()
-    const evidence: EvidenceItem[] = []
-    const checks: ReviewCheck[] = []
-    for (const command of commands) {
-      if (signal.aborted) break
-      const result = await this.runCommand(command, cwd, signal)
-      const label = 'verify:' + command.name
-      evidence.push({
-        kind: 'command',
-        label: command.name,
-        value: clip(result.output, 8000),
-        passed: result.passed,
-      })
-      checks.push({
-        name: label,
-        status: result.passed ? 'passed' : 'failed',
-        required: command.required,
-        command: command.command,
-        evidence: clip(result.output, 1200),
-      })
-    }
-    return { evidence, checks }
-  }
-
-  private runCommand(command: VerificationCommand, cwd: string, parent: AbortSignal): Promise<{ passed: boolean; output: string }> {
-    return new Promise((resolve) => {
-      const timeoutMs = Math.max(1000, Math.min(command.timeoutMs ?? 120_000, 600_000))
-      let output = ''
-      let settled = false
-      let child: ReturnType<typeof spawn>
-      const finish = (passed: boolean): void => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        parent.removeEventListener('abort', onAbort)
-        resolve({ passed, output: output.trim() || (passed ? 'ok (no output)' : 'no output') })
-      }
-      const onAbort = (): void => {
-        try { child?.kill('SIGTERM') } catch { /* ignore */ }
-        output += '\n[aborted]'
-        finish(false)
-      }
-      const timer = setTimeout(() => {
-        try { child?.kill('SIGTERM') } catch { /* ignore */ }
-        output += '\n[timeout after ' + timeoutMs + 'ms]'
-        finish(false)
-      }, timeoutMs)
-      try {
-        child = spawn(command.command, { cwd, shell: true, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] })
-      } catch (error) {
-        output = 'spawn failed: ' + errorMessage(error)
-        finish(false)
-        return
-      }
-      const append = (chunk: Buffer): void => {
-        if (output.length < 16_000) output += chunk.toString('utf8')
-      }
-      child.stdout?.on('data', append)
-      child.stderr?.on('data', append)
-      child.on('error', (error) => { output += '\nspawn error: ' + error.message; finish(false) })
-      child.on('close', (code, sig) => {
-        if (code !== 0 && sig) output += '\n[signal ' + sig + ']'
-        finish(code === 0)
-      })
-      parent.addEventListener('abort', onAbort, { once: true })
-      if (parent.aborted) onAbort()
-    })
-  }
-
-  // ---------------------------------------------------------------------
   // Waiting and actions
   // ---------------------------------------------------------------------
 
@@ -1249,143 +1004,25 @@ export class OrchestratorService extends Service {
 
   async runAction(runId: RunId, input: RunActionRequest): Promise<RunActionResponse> {
     this.assertReady()
-    if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
-    const run = this.store.getRun(runId)
-    if (!run) throw notFound('Unknown run: ' + runId)
-    const action = input.action
-    const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
-    if (action === 'delete_run') {
-      if (isActive(run.status)) throw conflict('Cancel the run before deleting it.')
-      const removed = await deleteRunRecord({ store: this.store, chatStore: this.chatStore, releaseRunner: id => { this.releaseRunner(id) } }, runId)
-      if (removed === undefined) throw notFound('Unknown run: ' + runId)
-      this.activeRunId = this.store.getActiveRunId()
-      this.stateRevision += 1
-      return { run: removed, state: this.getState() }
+    const run = await executeRunAction(this.runActionDeps(), runId, input)
+    return { run, state: this.getState() }
+  }
+
+  private runActionDeps(): RunActionDeps {
+    return {
+      store: this.store,
+      chatStore: this.chatStore,
+      drivers: this.drivers,
+      emit: this.emit.bind(this),
+      persist: this.persist.bind(this),
+      releaseRunner: this.releaseRunner.bind(this),
+      blockTask: this.blockTask.bind(this),
+      syncRevisionStatus: this.syncRevisionStatus.bind(this),
+      drive: this.drive.bind(this),
+      notifyWaiters: this.notifyWaiters.bind(this),
+      setActiveRunId: (activeRunId: RunId | undefined): void => { this.activeRunId = activeRunId },
+      bumpRevision: (): void => { this.stateRevision += 1 },
     }
-    if (action === 'cancel') {
-      // A needs_human run is still cancellable; only an already-settled outcome is a no-op.
-      if (run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled') return { run, state: this.getState() }
-      const controller = this.drivers.get(runId)
-      controller?.abort(new Error('cancelled by user'))
-      cancelRun(run, reason || 'Cancelled by user.', nowIso())
-      await this.syncRevisionStatus(run)
-      for (const task of run.tasks) {
-        if (task.status !== 'done' && task.status !== 'cancelled' && task.status !== 'blocked' && task.status !== 'failed') {
-          task.status = 'cancelled'
-          task.updatedAt = nowIso()
-        }
-      }
-      run.status = 'cancelled'
-      run.finishedAt = run.finishedAt ?? nowIso()
-      run.statusReason = reason || 'Cancelled by user.'
-      this.emit(run, 'run.cancelled', run.statusReason)
-      await this.persist(run)
-      this.releaseRunner(runId)
-      this.notifyWaiters(runId)
-      return { run, state: this.getState() }
-    }
-    if (action === 'retry_task') {
-      const taskId = input.taskId
-      if (!taskId) throw badRequest('taskId is required for retry_task.')
-      const task = run.tasks.find(candidate => candidate.id === taskId)
-      if (!task) throw notFound('Unknown task: ' + taskId)
-      if (task.status === 'done') throw conflict('Task ' + task.key + ' is already done.')
-      if (task.status === 'in_progress' || task.status === 'in_review') throw conflict('Task ' + task.key + ' is currently running.')
-      const previous = task.status
-      task.status = 'ready'
-      task.blockedReason = undefined
-      task.error = undefined
-      if (isTerminal(run.status) && run.status !== 'cancelled' && run.status !== 'failed') {
-        run.status = 'running'
-        run.finishedAt = undefined
-        run.statusReason = undefined
-      }
-      this.emit(run, 'task.retry', 'Manual retry of ' + task.key + ' (previous status: ' + previous + ')', taskId, { reason: reason || null })
-      await this.persist(run)
-      this.drive(runId)
-      return { run, state: this.getState() }
-    }
-    if (action === 'replan' || action === 'unblock') {
-      const targets = action === 'replan'
-        ? run.tasks.filter(task => task.status === 'blocked' || task.status === 'failed' || task.status === 'changes_requested')
-        : run.tasks.filter(task => input.taskId ? task.id === input.taskId : (task.status === 'blocked' || task.status === 'failed'))
-      if (targets.length === 0) throw conflict('No blocked tasks to replan.')
-      for (const task of targets) {
-        task.status = 'ready'
-        task.blockedReason = undefined
-        task.error = undefined
-        task.finishedAt = undefined
-        task.updatedAt = nowIso()
-      }
-      run.status = 'running'
-      run.finishedAt = undefined
-      run.statusReason = undefined
-      this.emit(run, 'run.replanned', 'Manual replan: ' + targets.length + ' task(s) returned to the queue' + (reason ? ' (' + reason + ')' : ''), undefined, { tasks: targets.map(task => task.key) })
-      await this.persist(run)
-      this.drive(runId)
-      return { run, state: this.getState() }
-    }
-    if (action === 'manual_accept') {
-      if (run.status === 'cancelled' || run.status === 'failed' || run.status === 'completed') throw conflict('Run is already ' + run.status + '; manual acceptance is not available.')
-      const taskId = input.taskId
-      if (!taskId) throw badRequest('taskId is required for manual_accept.')
-      if (reason.length === 0) throw badRequest('A reason is required for manual_accept.')
-      const task = run.tasks.find(candidate => candidate.id === taskId)
-      if (!task) throw notFound('Unknown task: ' + taskId)
-      if (task.status === 'done') throw conflict('Task ' + task.key + ' is already done.')
-      if (task.status === 'in_progress' || task.status === 'in_review') throw conflict('Task ' + task.key + ' is currently running; wait for it to settle before manual acceptance.')
-      const now = nowIso()
-      const review: Review = {
-        id: 'manual-' + randomUUID().slice(0, 8),
-        taskId,
-        round: task.reviews.length + 1,
-        reviewerRoleId: 'owner',
-        reviewerModel: 'human',
-        verdict: 'pass',
-        summary: 'Manual acceptance by owner: ' + clip(reason, 500),
-        findings: [],
-        checks: [{ name: 'manual-acceptance', status: 'passed', required: false, evidence: reason }],
-        criteria: task.acceptanceCriteria.map(criterion => ({ criterion, status: 'met' as const, evidence: 'Accepted manually by owner: ' + reason })),
-        confidence: 1,
-        source: 'manual',
-        createdAt: now,
-      }
-      let decision: GateDecision
-      try {
-        decision = recordReview(run, taskId, review, { maxRevisions: 0, manual: true }, now)
-      } catch (error) {
-        throw conflict('Could not record manual acceptance: ' + errorMessage(error))
-      }
-      if (decision.outcome !== 'pass') {
-        throw conflict('Manual acceptance was not applied: ' + decision.reasons.join('; '))
-      }
-      this.emit(run, 'task.manual_accept', 'Manual acceptance of ' + task.key + ': ' + clip(reason, 200), taskId, { reason })
-      if (run.status === 'needs_human') {
-        run.status = 'running'
-        run.finishedAt = undefined
-        run.statusReason = undefined
-      }
-      await this.persist(run)
-      if (isActive(run.status)) this.drive(runId)
-      return { run, state: this.getState() }
-    }
-    if (action === 'reject_task') {
-      const taskId = input.taskId
-      if (!taskId) throw badRequest('taskId is required for reject_task.')
-      const task = run.tasks.find(candidate => candidate.id === taskId)
-      if (!task) throw notFound('Unknown task: ' + taskId)
-      await this.blockTask(run, taskId, 'Rejected by owner' + (reason ? ': ' + reason : '.'))
-      if (isActive(run.status)) {
-        run.status = 'needs_human'
-        run.statusReason = 'Owner rejected task ' + task.key + (reason ? ': ' + reason : '.')
-        run.finishedAt = nowIso()
-        this.emit(run, 'run.needs_human', run.statusReason)
-        await this.persist(run)
-        this.notifyWaiters(runId)
-      }
-      return { run, state: this.getState() }
-    }
-    throw badRequest('Unsupported action: ' + String(action))
   }
 
   // ---------------------------------------------------------------------
@@ -1402,146 +1039,32 @@ export class OrchestratorService extends Service {
   /** Persist a role created manually or by the teamlead role_design pipeline. */
   async createRole(input: RoleCreateRequest): Promise<RoleCreateResponse> {
     this.assertReady()
-    const role = await this.store.addRole({
-      title: input.title,
-      description: input.description,
-      kind: input.kind,
-      systemPrompt: input.systemPrompt,
-      model: { kind: 'dsh', provider: input.model.provider, model: input.model.model },
-      ...(input.fallbackModel !== undefined ? { fallbackModel: { kind: 'dsh', provider: input.fallbackModel.provider, model: input.fallbackModel.model } } : {}),
-      skillIds: input.skillIds,
-      ...(input.reviewSkillIds !== undefined ? { reviewSkillIds: input.reviewSkillIds } : {}),
-      ...(input.competencies !== undefined ? { competencies: input.competencies } : {}),
-      ...(input.originRunId !== undefined ? { originRunId: input.originRunId } : {}),
-      canReview: input.canReview,
-      ...(input.accent !== undefined ? { accent: input.accent } : {}),
-      custom: true,
-      enabled: input.enabled ?? true,
-    })
+    const role = await createRoleOp(this.store, input)
     this.stateRevision += 1
     return { role, state: this.getState() }
   }
 
   async updateRole(roleId: string, patch: Omit<UpdateRoleRequest, 'roleId'>): Promise<RoleUpdateResponse> {
     this.assertReady()
-    if (typeof roleId !== 'string' || roleId.length === 0) throw badRequest('roleId is required.')
-    if (patch === null || typeof patch !== 'object') throw badRequest('Expected a JSON object.')
-    if (patch.model !== undefined) validateModelBinding(patch.model)
-    if (patch.skillIds !== undefined && (!Array.isArray(patch.skillIds) || patch.skillIds.some(id => typeof id !== 'string'))) throw badRequest('skillIds must be an array of skill ids.')
-    if (patch.reviewSkillIds !== undefined && (!Array.isArray(patch.reviewSkillIds) || patch.reviewSkillIds.some(id => typeof id !== 'string'))) throw badRequest('reviewSkillIds must be an array of skill ids.')
-    if (roleId === 'reviewer') {
-      if (patch.enabled === false) throw badRequest('The independent reviewer role cannot be disabled: every task requires an independent review gate.')
-      if (patch.canReview === false) throw badRequest('The independent reviewer role must keep canReview=true: every task requires an independent review gate.')
-      if (patch.reviewSkillIds !== undefined && patch.reviewSkillIds.length === 0) throw badRequest('The independent reviewer role must keep at least one review skill.')
-    }
-    const allowed: (keyof Omit<UpdateRoleRequest, 'roleId'>)[] = ['title', 'description', 'systemPrompt', 'model', 'skillIds', 'reviewSkillIds', 'canReview', 'accent', 'enabled']
-    const clean: Partial<RoleConfig> = {}
-    for (const key of allowed) {
-      const value = (patch as unknown as Record<string, unknown>)[key]
-      if (value === undefined) continue
-      switch (key) {
-      case 'enabled': 
-      case 'canReview': {
-        if (typeof value !== 'boolean') throw badRequest(key + ' must be a boolean.')
-      
-      break;
-      }
-      case 'model': {
-        // validated above
-      
-      break;
-      }
-      case 'skillIds': 
-      case 'reviewSkillIds': {
-        // validated above
-      
-      break;
-      }
-      default: if (typeof value !== 'string') {
-        throw badRequest(key + ' has an invalid type.')
-      }
-      }
-      ;(clean as Record<string, unknown>)[key] = value
-    }
-    const role = await this.store.updateRole(roleId, clean)
-    if (roleId === 'teamlead' && patch.model !== undefined) {
-      const changedRuns = clearLeadModelOverrides(this.store.getRuns(), roleId)
-      for (const run of changedRuns) this.emit(run, 'run.model_policy', 'Team model updated; per-run lead model override cleared — run now uses current team models', undefined, { roleId })
-      await Promise.all(changedRuns.map(run => this.persist(run)))
-    }
+    const role = await updateRoleOp(this.roleOpsDeps(), roleId, patch)
     this.stateRevision += 1
     return { role, state: this.getState() }
   }
 
+  private roleOpsDeps(): RoleOpsDeps {
+    return { store: this.store, emit: this.emit.bind(this), persist: this.persist.bind(this) }
+  }
+
   async upsertSkill(input: UpsertSkillRequest): Promise<SkillUpsertResponse> {
     this.assertReady()
-    if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
-    if (typeof input.name !== 'string' || input.name.trim() === '') throw badRequest('Skill name is required.')
-    if (typeof input.content !== 'string' || input.content.trim() === '') throw badRequest('Skill content is required.')
-    if (input.description !== undefined && typeof input.description !== 'string') throw badRequest('Skill description must be a string.')
-    if (input.roles !== undefined && (!Array.isArray(input.roles) || input.roles.some(role => typeof role !== 'string'))) throw badRequest('Skill roles must be an array of role ids.')
-    if (input.tags !== undefined && (!Array.isArray(input.tags) || input.tags.some(tag => typeof tag !== 'string'))) throw badRequest('Skill tags must be an array of strings.')
-    const skill = await this.store.upsertSkill({
-      ...(typeof input.id === 'string' && input.id.trim() !== '' ? { id: input.id.trim() } : {}),
-      name: input.name.trim(),
-      description: typeof input.description === 'string' ? input.description.trim() : '',
-      content: input.content,
-      ...(input.roles !== undefined ? { roles: input.roles } : {}),
-      ...(input.tags !== undefined ? { tags: input.tags } : {}),
-      ...(typeof input.version === 'string' && input.version.trim() !== '' ? { version: input.version.trim() } : {}),
-      ...(typeof input.license === 'string' && input.license.trim() !== '' ? { license: input.license.trim() } : {}),
-    })
+    const skill = await upsertSkillOp(this.store, input)
     this.stateRevision += 1
     return { skill, state: this.getState() }
   }
 
   async importSkill(input: ImportSkillRequest): Promise<ImportSkillResponse> {
     this.assertReady()
-    if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
-    if (typeof input.url !== 'string' || input.url.trim() === '') throw badRequest('URL is required.')
-    let url: URL
-    try {
-      url = new URL(input.url.trim())
-    } catch {
-      throw badRequest('URL is not valid.')
-    }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw badRequest('Only http(s) URLs can be imported.')
-    let response: Response
-    try {
-      response = await fetch(url, {
-        method: 'GET',
-        redirect: 'follow',
-        headers: { accept: 'text/markdown, text/plain;q=0.9, */*;q=0.1' },
-        signal: AbortSignal.timeout(15_000),
-      })
-    } catch (error) {
-      throw badRequest('Could not fetch skill URL: ' + errorMessage(error))
-    }
-    if (!response.ok) throw badRequest('Skill URL returned HTTP ' + response.status + '.')
-    const declaredLength = Number(response.headers.get('content-length') ?? '')
-    if (Number.isFinite(declaredLength) && declaredLength > 250_000) throw badRequest('Imported skill exceeds 250000 bytes (content-length).')
-    const contentType = response.headers.get('content-type') ?? ''
-    // Many raw-file hosts (including simple static servers) serve .md as
-    // application/octet-stream; accept that only if the body is actually text.
-    if (contentType !== '' && !/(text\/|markdown|plain|octet-stream)/i.test(contentType)) {
-      throw badRequest('URL did not return text (content-type: ' + contentType + '). Use a raw SKILL.md or README URL.')
-    }
-    let raw: string
-    try {
-      raw = await response.text()
-    } catch (error) {
-      throw badRequest('Could not read skill body: ' + errorMessage(error))
-    }
-    if (raw.length > 250_000) throw badRequest('Imported skill exceeds 250000 characters.')
-    if (raw.includes('\u0000')) throw badRequest('URL returned binary data, not a text SKILL.md.')
-    if (/<html[\s>]|<!doctype html/i.test(raw.slice(0, 4096))) throw badRequest('URL returned HTML, not a raw SKILL.md/README file. Use the raw file URL.')
-    const imported = await this.store.importSkill({
-      url: url.toString(),
-      raw,
-      ...(input.roleIds !== undefined ? { roleIds: input.roleIds } : {}),
-      ...(input.tags !== undefined ? { tags: input.tags } : {}),
-      ...(input.activate !== undefined ? { activate: input.activate } : {}),
-    })
+    const imported = await importSkillOp(this.store, input)
     this.stateRevision += 1
     return { ...imported, state: this.getState() }
   }
@@ -1549,11 +1072,7 @@ export class OrchestratorService extends Service {
   /** Explicit owner approval of a user/imported skill after teamlead review. */
   async approveSkill(skillId: string): Promise<{ state: OrchestratorState }> {
     this.assertReady()
-    if (typeof skillId !== 'string' || skillId.trim() === '') throw badRequest('skillId is required.')
-    const skill = this.store.getSkill(skillId.trim())
-    if (!skill) throw notFound('Unknown skill: ' + skillId)
-    if (skill.builtin === true || skill.source === 'builtin') throw badRequest('Built-in skills are read-only.')
-    await this.store.setSkillTrust(skill.id, 'community')
+    await approveSkillOp(this.store, skillId)
     this.stateRevision += 1
     return { state: this.getState() }
   }
@@ -1561,12 +1080,7 @@ export class OrchestratorService extends Service {
   /** Delete a user/imported skill; built-in skills are never removable. */
   async deleteSkill(skillId: string): Promise<{ state: OrchestratorState }> {
     this.assertReady()
-    if (typeof skillId !== 'string' || skillId.trim() === '') throw badRequest('skillId is required.')
-    const skill = this.store.getSkill(skillId.trim())
-    if (!skill) throw notFound('Unknown skill: ' + skillId)
-    if (skill.builtin === true || skill.source === 'builtin') throw badRequest('Built-in skills are read-only.')
-    const removed = await this.store.removeSkill(skill.id)
-    if (!removed) throw notFound('Unknown skill: ' + skillId)
+    await deleteSkillOp(this.store, skillId)
     this.stateRevision += 1
     return { state: this.getState() }
   }
@@ -1614,436 +1128,55 @@ export class OrchestratorService extends Service {
   /** Read README or another text file of the final artifact (falls back to artifact text). */
   async readArtifact(input: ArtifactReadRequest): Promise<ArtifactReadResponse> {
     this.assertReady()
-    if (input === null || typeof input !== 'object' || typeof input.runId !== 'string' || input.runId.trim() === '') throw badRequest('runId is required.')
-    const run = this.store.getRun(input.runId)
-    if (!run) throw notFound('Unknown run: ' + input.runId)
-    if (run.artifact === undefined) throw badRequest('Run has no final artifact yet.')
-    if (input.file !== undefined && (typeof input.file !== 'string' || input.file.trim() === '')) throw badRequest('file must be a non-empty string.')
-    const bundle = await ensureArtifactBundle(this.store.getRootDir(), run)
-    const result = await readBundleFile(bundle, input.file)
-    if (!result.ok) {
-      if (result.reason === 'not_found') throw notFound('Artifact file not found: ' + (input.file ?? bundle.mainFile))
-      if (result.reason === 'binary') throw badRequest('Artifact file is binary, not a text/README file.')
-      throw badRequest('Invalid artifact file path.')
-    }
-    const file = result.file
-    return {
-      runId: run.id, title: file.title, kind: file.kind, file: file.rel, content: file.content, truncated: file.truncated,
-      files: bundle.files, revisions: run.artifactRevisions ?? [], root: bundle.root, rootName: bundle.rootName, mainFile: bundle.mainFile, tree: bundle.tree,
-    }
+    return readArtifactOp(this.store, input)
   }
 
   /** Open the artifact README/file in VS Code or IntelliJ IDEA (default from settings). */
   async openArtifact(input: ArtifactOpenRequest): Promise<ArtifactOpenResponse> {
     this.assertReady()
-    if (input === null || typeof input !== 'object' || typeof input.runId !== 'string' || input.runId.trim() === '') throw badRequest('runId is required.')
-    const run = this.store.getRun(input.runId)
-    if (!run) throw notFound('Unknown run: ' + input.runId)
-    const artifact = run.artifact
-    if (!artifact) throw badRequest('Run has no final artifact yet.')
-    const editor: EditorChoice = input.editor ?? this.store.getSettings().editor.default
-    if (editor !== 'vscode' && editor !== 'idea') throw badRequest('editor must be vscode or idea.')
-    if (input.file !== undefined && (typeof input.file !== 'string' || input.file.trim() === '')) throw badRequest('file must be a non-empty string.')
-    const app = resolveEditorApp(editor)
-    if (app === undefined) {
-      throw badRequest('Editor ' + editor + ' was not found in /Applications or ~/Applications. Install it or choose another default editor in Settings.')
-    }
-    const bundle = await ensureArtifactBundle(this.store.getRootDir(), run)
-    let target = bundle.root
-    if (input.file !== undefined) {
-      const result = await readBundleFile(bundle, input.file)
-      if (!result.ok) throw notFound('Artifact file not found: ' + input.file)
-      target = result.file.abs
-    }
-    const materialized = true
-    if (input.dryRun === true) {
-      return { runId: run.id, editor, app, path: target, opened: false, materialized }
-    }
-    try {
-      await execFileAsync('open', ['-a', app, target], { timeout: 5_000 })
-    } catch (error) {
-      throw new OrchestratorError('internal', 'Could not open ' + app + ': ' + errorMessage(error), 500)
-    }
-    return { runId: run.id, editor, app, path: target, opened: true, materialized }
-  }
-
-  private revisionTaskDescription(source: Run, comments: readonly ArtifactComment[], note: string | undefined, plan: RevisionPlan): string {
-    const lines: string[] = []
-    lines.push('You are revising the final artifact of run ' + source.id + ' according to pinpoint owner comments.')
-    lines.push('')
-    lines.push('Original request:')
-    lines.push(source.request)
-    lines.push('')
-    lines.push('Previous final artifact summary:')
-    lines.push(source.artifact?.summary ?? '(none)')
-    if ((source.artifact?.content ?? '').trim() !== '') {
-      lines.push('')
-      lines.push('Previous final artifact content (excerpt):')
-      lines.push(clipText((source.artifact?.content ?? '').trim(), 4000))
-    }
-    lines.push('')
-    lines.push('Owner comments to address:')
-    comments.forEach((comment, index) => {
-      const where = [comment.file, comment.line !== undefined ? 'line ' + comment.line : undefined].filter(Boolean).join(': ')
-      lines.push((index + 1) + '. ' + (where !== '' ? '[' + where + '] ' : '') + comment.text)
-      if (comment.quote !== undefined && comment.quote.trim() !== '') lines.push('   Quoted text: "' + clipText(comment.quote.trim(), 600) + '"')
-    })
-    if (note !== undefined && note.trim() !== '') {
-      lines.push('')
-      lines.push('Owner note: ' + clipText(note.trim(), 1500))
-    }
-    lines.push('')
-    lines.push('Teamlead plan: role ' + plan.roleId + '; skills ' + (plan.skillIds.length > 0 ? plan.skillIds.join(', ') : '(role defaults)') + '. ' + plan.rationale)
-    lines.push('')
-    lines.push('Apply every comment to the artifact, keep the accepted parts intact, and report what changed with evidence. Address each numbered comment explicitly; if a comment is rejected, explain why.')
-    return lines.join('\n')
-  }
-
-  private async planRevision(source: Run, comments: readonly ArtifactComment[], note: string | undefined, catalog: RouterCatalog): Promise<RevisionPlan> {
-    const roles = this.store.getRoles().filter(role => role.enabled && role.kind !== 'reviewer' && role.id !== 'teamlead')
-    const selectable = catalog.skills.filter(skill => skill.trust !== 'quarantined' && !skill.id.startsWith('review-'))
-    const sourceAuthorRoles = new Set(source.tasks.map(task => task.roleId))
-    const text = [
-      source.request,
-      source.artifact?.summary ?? '',
-      clipText(source.artifact?.content ?? '', 4000),
-      note ?? '',
-      ...comments.map(comment => [comment.file ?? '', comment.line !== undefined ? String(comment.line) : '', comment.quote ?? '', comment.text].join(' ')),
-    ].join('\n').toLowerCase()
-    const tokens = [...new Set(text.match(/[a-zа-яё0-9]+/gi) ?? [])].filter(token => token.length >= 3)
-    const scoreText = (haystack: string, weight: number): number => {
-      const lower = haystack.toLowerCase()
-      let score = 0
-      for (const token of tokens) if (lower.includes(token)) score += weight
-      return score
-    }
-    const roleScores = roles.map(role => {
-      let score = scoreText(role.title + ' ' + role.description, 1)
-      for (const skillId of role.skillIds) {
-        const skill = selectable.find(item => item.id === skillId)
-        if (skill) score += scoreText(skill.name + ' ' + skill.description + ' ' + skill.tags.join(' '), 0.5)
-      }
-      if (sourceAuthorRoles.has(role.id)) score += 1.2
-      if ((source.playbookId === 'coding' || source.playbookId === 'fullstack' || source.playbookId === 'bugfix') && (role.id === 'backend-dev' || role.id === 'frontend-dev' || role.id === 'tester')) score += 0.5
-      if (source.playbookId === 'research' && role.id === 'researcher') score += 0.8
-      if (source.playbookId === 'design' && role.id === 'solution-architect') score += 0.8
-      return { role, score }
-    }).sort((a, b) => b.score - a.score || a.role.id.localeCompare(b.role.id))
-    const chosenRole = roleScores[0]?.role ?? roles[0] ?? this.store.getRole('backend-dev') ?? this.store.getRoles()[0]!
-    const skillScores = selectable.map(skill => {
-      let score = scoreText(skill.name + ' ' + skill.description + ' ' + skill.tags.join(' '), 1)
-      if (chosenRole.skillIds.includes(skill.id)) score += 1.5
-      if (source.tasks.some(task => task.skillIds.includes(skill.id))) score += 0.5
-      if (skill.roles.includes(chosenRole.id)) score += 0.5
-      return { skill, score }
-    }).sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id))
-    const heuristicSkills = [...new Set([
-      ...chosenRole.skillIds.filter(id => selectable.some(skill => skill.id === id)),
-      ...skillScores.filter(item => item.score > 1).slice(0, 3).map(item => item.skill.id),
-    ])].slice(0, 4)
-    const commentCriteria = comments.map((comment, index) => 'Revision comment ' + (index + 1) + ' addressed: ' + clipText(comment.text, 110))
-    const baseCriteria = [
-      'All revision comments are addressed or explicitly explained in the updated artifact',
-      'Updated artifact stays consistent with the original request',
-    ]
-    let plan: RevisionPlan = {
-      roleId: chosenRole.id,
-      skillIds: heuristicSkills,
-      title: 'Revise final artifact: ' + clipText(source.request, 56),
-      acceptanceCriteria: [...new Set([...commentCriteria, ...baseCriteria])].slice(0, 16),
-      rationale: 'Selected ' + chosenRole.id + ' with ' + (heuristicSkills.length > 0 ? heuristicSkills.join(', ') : 'role defaults') + ' by matching the comments and the source playbook (' + source.playbookId + ').',
-      source: 'heuristic',
-    }
-    if (source.mode === 'live') {
-      const llm = await this.scoutAnalyst().catch(() => undefined)
-      if (llm !== undefined) {
-        const prompt = [
-          'You are the team lead of an engineering team. The owner reviewed the final artifact and left pinpoint comments.',
-          'Pick exactly ONE expert subagent role and 1-4 skills that best fit the revision. Do not choose teamlead or reviewer.',
-          'Return ONLY valid JSON: {"roleId":"...","skillIds":["..."],"title":"short task title","acceptanceCriteria":["criterion 1","criterion 2"],"rationale":"why this role and these skills"}.',
-          '',
-          'Original request: ' + clipText(source.request, 1200),
-          'Source playbook: ' + source.playbookId,
-          'Artifact summary: ' + clipText(source.artifact?.summary ?? '', 600),
-          'Artifact content excerpt: ' + clipText(source.artifact?.content ?? '', 1600),
-          'Comments:',
-          ...comments.map((comment, index) => (index + 1) + '. ' + (comment.quote !== undefined ? '"' + clipText(comment.quote, 240) + '" — ' : '') + comment.text),
-          ...(note !== undefined && note.trim() !== '' ? ['Owner note: ' + clipText(note.trim(), 800)] : []),
-          '',
-          'Available roles: ' + JSON.stringify(roles.map(role => ({ id: role.id, title: role.title, description: clipText(role.description, 140) }))),
-          'Available skills: ' + JSON.stringify(selectable.slice(0, 40).map(skill => ({ id: skill.id, name: skill.name, description: clipText(skill.description, 120), roles: skill.roles, tags: skill.tags.slice(0, 6) }))),
-        ].join('\n')
-        try {
-          const answer = await llm.complete(prompt)
-          const parsed = extractJsonObject(answer)
-          const roleId = typeof parsed?.['roleId'] === 'string' ? parsed['roleId'] : ''
-          const roleOk = roles.find(role => role.id === roleId)
-          const skillIds = Array.isArray(parsed?.['skillIds'])
-            ? (parsed['skillIds'] as unknown[]).filter((id): id is string => typeof id === 'string' && selectable.some(skill => skill.id === id)).slice(0, 4)
-            : []
-          if (roleOk && (skillIds.length > 0 || Array.isArray(parsed?.['skillIds']))) {
-            const llmCriteria = Array.isArray(parsed?.['acceptanceCriteria'])
-              ? (parsed['acceptanceCriteria'] as unknown[]).filter((item): item is string => typeof item === 'string' && item.trim() !== '').map(item => clipText(item.trim(), 140)).slice(0, 3)
-              : []
-            plan = {
-              roleId: roleOk.id,
-              skillIds: skillIds.length > 0 ? skillIds : heuristicSkills,
-              title: typeof parsed?.['title'] === 'string' && parsed['title'].trim() !== '' ? clipText(parsed['title'].trim(), 120) : plan.title,
-              acceptanceCriteria: [...new Set([...commentCriteria, ...baseCriteria, ...llmCriteria])].slice(0, 16),
-              rationale: (typeof parsed?.['rationale'] === 'string' && parsed['rationale'].trim() !== '' ? clipText(parsed['rationale'].trim(), 360) + ' ' : '') + '(teamlead planner: ' + llm.provider + '/' + llm.model + ')',
-              source: 'teamlead-llm',
-            }
-          }
-        } catch {
-          // Teamlead planner unavailable: keep the deterministic plan above.
-        }
-      }
-    }
-    return plan
+    return openArtifactOp(this.store, input)
   }
 
   /** Send pinpoint artifact comments back to the teamlead, who picks a subagent + skills and starts a revision run. */
   async requestArtifactRevision(input: ArtifactRevisionRequest): Promise<ArtifactRevisionResponse> {
     this.assertReady()
-    if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
-    if (typeof input.runId !== 'string' || input.runId.trim() === '') throw badRequest('runId is required.')
-    const source = this.store.getRun(input.runId)
-    if (!source) throw notFound('Unknown run: ' + input.runId)
-    if (!source.artifact) throw badRequest('Run has no final artifact to revise.')
-    if (isActive(source.status)) throw conflict('Run is still active; wait until the final artifact is ready.')
-    if (source.status !== 'completed' && source.status !== 'needs_human') throw badRequest('Only a completed or escalated run can be sent for revision (current status: ' + source.status + ').')
-    if (!Array.isArray(input.comments) || input.comments.length === 0) throw badRequest('At least one pinpoint comment is required.')
-    if (input.comments.length > 12) throw badRequest('At most 12 comments can be sent in one revision request.')
-    if (input.note !== undefined && (typeof input.note !== 'string' || input.note.length > 4000)) throw badRequest('note must be a string up to 4000 characters.')
-    const now = nowIso()
-    const comments: ArtifactComment[] = input.comments.map((raw, index) => {
-      if (raw === null || typeof raw !== 'object') throw badRequest('comments[' + index + '] must be an object.')
-      const text = typeof raw.text === 'string' ? raw.text.trim() : ''
-      if (text.length === 0 || text.length > 2000) throw badRequest('comments[' + index + '].text must be 1..2000 characters.')
-      const quote = typeof raw.quote === 'string' ? raw.quote.trim() : ''
-      if (quote.length > 1000) throw badRequest('comments[' + index + '].quote is too long (max 1000 characters).')
-      let line: number | undefined
-      if (raw.line !== undefined) {
-        if (typeof raw.line !== 'number' || !Number.isInteger(raw.line) || raw.line < 1 || raw.line > 1_000_000) throw badRequest('comments[' + index + '].line must be a positive integer.')
-        line = raw.line
-      }
-      const file = typeof raw.file === 'string' && raw.file.trim() !== '' ? clipText(raw.file.trim(), 300) : undefined
-      return {
-        id: 'c-' + randomUUID().slice(0, 8),
-        text,
-        ...(quote !== '' ? { quote } : {}),
-        ...(line !== undefined ? { line } : {}),
-        ...(file !== undefined ? { file } : {}),
-        createdAt: now,
-      }
-    })
-    const note = typeof input.note === 'string' && input.note.trim() !== '' ? input.note.trim() : undefined
-    const catalog = this.catalog()
-    const plan = await this.planRevision(source, comments, note, catalog)
-    const settings = this.store.getSettings()
-    const sourcePlaybook = getPlaybook(source.playbookId) ?? getPlaybook('coding')!
-    const reviewSkills = [...new Set([...sourcePlaybook.finalReview.skillIds, 'review-core', 'review-final', 'delivery'])] as SkillId[]
-    const basePlaybook: Playbook = {
-      ...sourcePlaybook,
-      finalReview: { ...sourcePlaybook.finalReview, required: true, reviewerRoleId: 'teamlead', skillIds: reviewSkills },
-    }
-    const revisionId = 'rev-' + randomUUID().slice(0, 8)
-    const runId = 'run-' + randomUUID().slice(0, 8)
-    const mode = source.mode
-    const cwd = source.cwd ?? (mode === 'live' ? this.defaultCwd() : undefined)
-    if (mode === 'live' && cwd === undefined) throw badRequest('No working directory is available for a live revision run.')
-    const routing: RoutingDecision = {
-      source: 'user',
-      playbookId: basePlaybook.id,
-      roleIds: [plan.roleId, 'reviewer'],
-      expertRoleId: plan.roleId,
-      skillIds: plan.skillIds,
-      reviewDepth: 'strict',
-      confidence: 1,
-      fallbackReason: 'revision-request',
-      catalogRevision: this.catalogRevision(catalog),
-      rationale: 'Owner revision request; teamlead selected ' + plan.roleId + ' with ' + (plan.skillIds.length > 0 ? plan.skillIds.join(', ') : 'role defaults') + ' (' + plan.source + ')',
-    }
-    const taskSeed: TaskSeed = {
-      key: 'revision',
-      title: plan.title,
-      description: this.revisionTaskDescription(source, comments, note, plan),
-      roleId: plan.roleId,
-      // A revision task is a text/artifact edit, not a code-diff task; 'revision'
-      // keeps the code-evidence gate from misfiring on prose-only artifacts while
-      // review + final gate still apply.
-      stage: 'revision',
-      dependsOnKeys: [],
-      skillIds: plan.skillIds,
-      acceptanceCriteria: plan.acceptanceCriteria,
-      writeScopes: source.artifact?.files ?? [],
-      review: { required: true, depth: 'strict', reviewerRoleId: 'reviewer', skillIds: ['review-core', 'review-code'] as SkillId[] },
-      producesCode: false,
-    }
-    let run: Run
-    try {
-      run = createRunState({
-        id: runId,
-        request: source.request,
-        ...(cwd !== undefined ? { cwd } : {}),
-        mode,
-        demo: mode === 'demo',
-        playbook: basePlaybook,
-        routing,
-        tasks: [taskSeed],
-        limits: { ...settings.review },
-        now,
-      })
-    } catch (error) {
-      throw new OrchestratorError('internal', 'Could not create revision run: ' + errorMessage(error), 500)
-    }
-    run.status = 'running'
-    run.startedAt = now
-    run.revisionOf = source.id
-    const revision: ArtifactRevision = {
-      id: revisionId,
-      sourceRunId: source.id,
-      revisionRunId: run.id,
-      comments,
-      ...(note !== undefined ? { note } : {}),
-      createdAt: now,
-      status: 'running',
-      planSource: plan.source,
-      plannedRoleId: plan.roleId,
-      plannedSkillIds: plan.skillIds,
-      planRationale: plan.rationale,
-      taskTitle: plan.title,
-    }
-    source.artifactRevisions = [...(source.artifactRevisions ?? []), revision]
-    this.emit(source, 'artifact.revision_requested', 'Revision ' + revisionId + ' requested: ' + comments.length + ' comment(s); teamlead selected ' + plan.roleId + ' (' + plan.source + ') → ' + run.id, undefined, {
-      revisionId,
-      revisionRunId: run.id,
-      comments: comments.length,
-      roleId: plan.roleId,
-      skillIds: plan.skillIds,
-      planSource: plan.source,
-    })
-    await this.persist(source)
-    this.emit(run, 'route.decided', 'Revision: teamlead selected ' + plan.roleId + ' with ' + (plan.skillIds.length > 0 ? plan.skillIds.join(', ') : 'role defaults') + ' (' + plan.source + ')', undefined, {
-      source: plan.source,
-      playbookId: basePlaybook.id,
-      roleIds: routing.roleIds,
-      skillIds: plan.skillIds,
-      revisionOf: source.id,
-      revisionId,
-    })
-    this.emit(run, 'run.started', 'Revision run started in ' + mode + ' mode', undefined, { mode, revisionOf: source.id, revisionId })
-    await this.persist(run)
-    this.activeRunId = run.id
-    await this.store.setActiveRun(run.id)
+    const result = await requestArtifactRevisionOp({
+      store: this.store,
+      emit: this.emit.bind(this),
+      persist: this.persist.bind(this),
+      catalog: this.catalog.bind(this),
+      catalogRevision: this.catalogRevision.bind(this),
+      defaultCwd: this.defaultCwd.bind(this),
+      analyst: () => scoutAnalystOp(this.ctx, this.listModels.bind(this)),
+    }, input)
+    this.activeRunId = result.run.id
+    await this.store.setActiveRun(result.run.id)
     this.stateRevision += 1
-    this.drive(run.id)
-    return { revision, run, sourceRun: source, state: this.getState() }
+    this.drive(result.run.id)
+    return { ...result, state: this.getState() }
   }
 
   /** Propagate the revision run's terminal status back to the source run's revision record. */
   private async syncRevisionStatus(run: Run): Promise<void> {
-    if (run.revisionOf === undefined) return
-    const source = this.store.getRun(run.revisionOf)
-    if (!source?.artifactRevisions) return
-    const record = source.artifactRevisions.find(item => item.revisionRunId === run.id)
-    if (!record) return
-    const status: ArtifactRevisionStatus = run.status === 'completed' ? 'completed' : run.status === 'needs_human' ? 'needs_human' : run.status === 'failed' ? 'failed' : run.status === 'cancelled' ? 'cancelled' : 'running'
-    if (record.status === status) return
-    record.status = status
-    this.emit(source, 'artifact.revision_updated', 'Revision ' + record.id + ' is ' + status + ' (' + run.id + ')', undefined, { revisionId: record.id, revisionRunId: run.id, status })
-    await this.persist(source)
-    this.stateRevision += 1
-  }
-
-  /** Choose a reachable model for Skill Scout analysis (prefer the cheap fallback route). */
-  private async scoutAnalyst(): Promise<ScoutLlm | undefined> {
-    const llm = (this.ctx as unknown as { llm?: LlmDirectory }).llm
-    const catalog = await this.listModels().catch(() => undefined)
-    return createScoutAnalyst(llm, catalog)
+    await syncRevisionStatusOp({
+      store: this.store,
+      emit: this.emit.bind(this),
+      persist: this.persist.bind(this),
+      bumpRevision: () => { this.stateRevision += 1 },
+    }, run)
   }
 
   /** Search the internet for skills, analyze candidates and import the best into quarantine. */
   async scoutSkills(input: SkillScoutRequest): Promise<SkillScoutResponse> {
     this.assertReady()
-    if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
-    if (typeof input.query !== 'string' || input.query.trim().length < 3) throw badRequest('query must be at least 3 characters.')
-    if (input.query.length > 240) throw badRequest('query must be at most 240 characters.')
-    const knownRoles = new Set(this.store.getRoles().map(role => role.id))
-    const roles = Array.isArray(input.roles)
-      ? input.roles.filter((role): role is RoleId => typeof role === 'string' && knownRoles.has(role))
-      : []
-    const limit = typeof input.limit === 'number' && Number.isFinite(input.limit) ? Math.min(5, Math.max(1, Math.trunc(input.limit))) : 3
-    const query = input.query.trim()
-    const llm = await this.scoutAnalyst()
-    const result = await runSkillScout({ query, roles, limit, ...(llm !== undefined ? { llm } : {}) })
-    const existing = this.store.getSkills(true)
-    const existingUrls = new Set(existing.map(skill => skill.sourceUrl).filter((url): url is string => typeof url === 'string'))
-    const candidates: SkillScoutCandidate[] = []
-    let imported = 0
-    for (const candidate of result.candidates) {
-      let status: SkillScoutCandidate['status']
-      let skillId: string | undefined
-      let error: string | undefined
-      // Import the best safe candidates up to the requested limit. If a top
-      // candidate was already imported earlier, backfill from the next safe one.
-      if (candidate.risk.length > 0) {
-        status = 'rejected'
-      } else if (imported >= limit) {
-        status = 'skipped'
-      } else if (existingUrls.has(candidate.url)) {
-        status = 'skipped'
-        error = 'already imported'
-      } else {
-        try {
-          const recorded = await this.store.importSkill({
-            url: candidate.url,
-            raw: candidate.raw,
-            name: candidate.name,
-            description: candidate.description,
-            roleIds: candidate.roles,
-            tags: candidate.tags,
-          })
-          imported += 1
-          status = 'imported'
-          skillId = recorded.skill.id
-          existingUrls.add(candidate.url)
-        } catch (err) {
-          status = 'error'
-          error = errorMessage(err)
-        }
-      }
-      candidates.push({
-        url: candidate.url,
-        repo: candidate.repo,
-        name: candidate.name,
-        description: candidate.description,
-        stars: candidate.stars,
-        score: Math.round(candidate.score * 100) / 100,
-        why: candidate.why,
-        tags: candidate.tags,
-        roles: candidate.roles,
-        status,
-        ...(skillId !== undefined ? { skillId } : {}),
-        ...(error !== undefined ? { error } : {}),
-        ...(candidate.risk.length > 0 ? { risk: candidate.risk } : {}),
-      })
-    }
+    const result = await scoutSkillsOp({ store: this.store, analyst: () => scoutAnalystOp(this.ctx, this.listModels.bind(this)) }, input)
     this.stateRevision += 1
-    const rejected = candidates.filter(candidate => candidate.status === 'rejected').length
-    const report = 'Skill Scout: ' + result.candidates.length + ' candidate(s) found on GitHub; analysis=' + result.analysis +
-      '; imported ' + imported + ' into quarantine' + (rejected > 0 ? '; rejected ' + rejected + ' by safety checks' : '') +
-      (result.notes.length > 0 ? ' (' + result.notes.slice(0, 3).join('; ') + ')' : '')
-    return { query, analysis: result.analysis, candidates, imported, report, state: this.getState() }
+    return { ...result, state: this.getState() }
   }
 
   async updateSettings(patch: SettingsPatch): Promise<SettingsUpdateResponse> {
     this.assertReady()
-    if (patch === null || typeof patch !== 'object') throw badRequest('Expected a JSON object.')
-    validateSettingsPatch(patch)
-    const current = this.store.getSettings()
-    const merged = mergeSettings(current, patch)
-    await this.store.updateSettings(merged)
+    await applySettingsPatch(this.store, patch)
     this.stateRevision += 1
     void this.refreshJevStatus()
     return { state: this.getState() }
@@ -2051,26 +1184,10 @@ export class OrchestratorService extends Service {
 
   async testJev(input: JevTestRequest = {}): Promise<JevTestResponse> {
     this.assertReady()
-    const current = this.store.getSettings().jev
-    if (input.baseUrl !== undefined && input.baseUrl.trim() !== '') {
-      try {
-        const parsed = new URL(input.baseUrl.trim())
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('bad protocol')
-      } catch {
-        throw badRequest('baseUrl must be a valid http(s) URL.')
-      }
-    }
-    if (input.mode !== undefined && !['auto', 'systemone', 'decide', 'openai', 'heuristic'].includes(input.mode)) throw badRequest('mode must be auto, systemone, decide, openai or heuristic.')
-    const merged: JevConfig = {
-      ...current,
-      ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl.trim() } : {}),
-      ...(input.mode !== undefined ? { mode: input.mode } : {}),
-    }
-    const client = new JevClient({ config: () => merged, env: process.env })
-    const status = await client.check()
+    const status = await runJevTest(this.store, input)
     this.applyJevStatus(status)
     return { status, state: this.getState() }
   }
 }
 
-export type { Config as OrchestratorConfig }
+export type { Config as OrchestratorConfig } from './settings-ops.ts'

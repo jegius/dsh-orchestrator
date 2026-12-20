@@ -25,7 +25,7 @@
 - **Всё наблюдаемо.** Задачи, ревью, находки, проверки, доказательства, решения роутера и эскалации видны на доске и сохраняются на диске.
 - **Готовность к нескольким машинам.** Control plane (состояние, доска, Jev, скилы) отделён от execution plane; задачи/lease/артефакты спроектированы так, чтобы позже добавить удалённых воркеров без переписывания ядра.
 
-Подробный разбор требований, корректировки и архитектура — в [docs/DESIGN.md](docs/DESIGN.md). Исследования: [DSH plugin contract](docs/research/dsh-plugin-contract.md), [Jev integration](docs/research/jev-integration.md).
+Подробный разбор требований, корректировки и архитектура — в [docs/DESIGN.md](docs/DESIGN.md); архитектурное ревью и декомпозиция 2026-12-20 — в [docs/architecture/REFACTOR-REVIEW.md](docs/architecture/REFACTOR-REVIEW.md). Исследования: [DSH plugin contract](docs/research/dsh-plugin-contract.md), [Jev integration](docs/research/jev-integration.md).
 
 ---
 

@@ -62,7 +62,7 @@
 
 ### host (DSH/Node)
 - `index.ts` — Cordis Service `OrchestratorService`, inject tools/agents/subagents/llm; регистрация tools и HMR-safe mount/unmount.
-- `service.ts` — фасад сервиса: состояние, run lifecycle, chat, artifact/revision, skills/scout, settings/roles; **сейчас 2200+ строк — главный кандидат на декомпозицию** (см. §9).
+- `service.ts` — тонкий фасад `OrchestratorService`: состояние, recovery, создание run, drive/process/finalize, делегирование подсистемам. Вынесенные доменные модули: `artifact-ops.ts` + `artifact-revision.ts`/`revision-plan.ts`/`revision-status.ts` (чтение/открытие артефакта, ревизии, план/статус), `verification-ops.ts` (команды/checks), `run-actions.ts` (cancel/retry/replan/manual/delete), `settings-ops.ts`, `model-catalog.ts` (каталог DSH-моделей), `ops-types.ts` (интерфейсы зависимостей), плюс ранее вынесенные `chat-service.ts`, `chat-store.ts`, `artifact-bundle.ts`, `run-delete.ts`, `role-design.ts`, `tool-pr.ts`.
 - `routes.ts` — точные owner-only маршруты DSH (`API_ROUTES`), валидация body, маппинг ошибок; динамических сегментов нет.
 - `store.ts` — durable state: settings/roles/skills/chat/active-run/runs/events; атомарные записи, восстановление, лимиты.
 - `runner.ts` — интерфейс адаптера задач + DemoAdapter; `runner-dsh.ts` — live DSH-субагенты, `modelCandidates` fallback.
@@ -73,18 +73,17 @@
 
 ### client (React)
 - `index.tsx` — entrypoint: слоты `main` + `sidebar.panellist`, inject `slots`.
-- `App.tsx` — shell: poll, выбор run, табы (Чат/Доска/Команда/Скилы/Настройки), модалки, toasts.
-- `ChatPanel.tsx` — чат с тимлидом (plan/progress/result/revision sub-state, composer, existing-run card).
-- `Board.tsx` — баннер run, финальный гейт, pipeline, 6 колонок, карточки, empty state.
-- `TaskDetail.tsx` — инспектор задачи (dialog, focus trap, артефакт/ревью/действия).
-- `TeamPanel.tsx`, `SkillsPanel.tsx`, `SettingsPanel.tsx` — редакторы ролей/скилов/настроек.
-- `ArtifactViewer.tsx` — README/файл, редактор VS Code/IDEA, точечные комментарии, revision.
-- `NewRunModal.tsx` — создание run (demo/live, playbook, cwd).
-- `ui.tsx`, `icons.tsx`, `model.ts` — примитивы, иконки, селекторы/форматтеры (чистые функции).
-- `api.ts` — HTTP-клиент + парсеры ответов; `strings.ts` — RU/EN; `styles.ts` — дизайн-токены и CSS.
+- `App.tsx` — **composition root**: только сборка shell из hooks и чистых view. Бизнес-логика — в hooks: `useAppPolling` (snapshot, adaptive poll 1s/4s, sequence guard), `useAppToasts`, `useRunSelection` (run/task-якоря, focus-restore), `useAppNavigation` (tabs/overlays/клавиатура), `useRunLauncher` (new run/demo), `useTaskActions` (retry/manual accept), `useRunLifecycle` (cancel/delete). Чистые view: `AppHeader`/`AppTopbar`/`AppBrand`/`RunPicker`/`AppTopbarActions`/`AppTabs`, `AppPanels`/`ChatTab`/`BoardTab`, `AppOverlays`, `AppToasts`, `AppBoot`.
+- `ChatPanel.tsx` — composition; `chat/` — `useChatController` (draft/mode/send), `useChatScroll` (pinning), `chat-selectors` (pure overview + lead/revision view), `ChatThread`, `ChatLeadMessage`, `ChatLeadParts`, `ChatEmptyState`, `ChatComposer`, `ChatSessionBar`/`ChatSessionPicker`.
+- `TeamPanel.tsx`, `SkillsPanel.tsx`, `SettingsPanel.tsx` — composition из hooks (`useTeam*`, `useSkills*`, `useSettings*`) и чистых секций/карточек (`Team*`, `Skills*`, `Settings*`); pure draft/validation — в `*-draft.ts`/`*-model.ts`.
+- `Board.tsx` — composition; `board-*` (pure derivations/columns/task view) + `useBoardView` + `BoardPipelineStrip`/`BoardRunBanner`/`BoardFinalGate`/`BoardTaskCard`/`BoardColumn`/`BoardEmptyState`; `TaskDetail.tsx` — composition; `useTaskDetail` + `task-detail-*` (model/sections); `NewRunModal`, `AddMemberModal`, `MemberManualForm`/`MemberDesignPanel`, `SkillLibraryList`/`SkillReviewPanel`, `TaskUsagePanel`, `RunLifecycleBar`.
+- `ArtifactViewer.tsx` — composition; `ArtifactTree`, `ArtifactEditor`, `artifact-viewer-hooks/model/comments/strings/styles`.
+- `ui.tsx`, `icons.tsx`, `ui-overrides-styles.ts` — примитивы/иконки/локальные оверрайды.
+- `model.ts` → `model/` (pure селекторы/форматтеры), `strings.ts` → `strings/` (RU/EN по доменам), `styles.ts` → `styles/` (CSS по секциям) — тонкие агрегаторы с прежним публичным API; импорты `./model.ts`/`./strings.ts`/`./styles.ts` не меняются.
+- `api.ts` + `api-*.ts` — HTTP-клиент, парсеры и типы ошибок.
 
 ### preview / test / scripts / skills / docs
-- `preview/` — standalone стенд на mock-клиенте (без host); `scripts/build-preview.mjs` собирает `preview/dist`.
+- `preview/` — standalone стенд на mock-клиенте (без host): `mock-client.ts`, `mock-artifact.ts`, `mock-chat.ts`, `data/` (seed-данные по доменам, агрегатор `mock-data.ts`); `scripts/build-preview.mjs` собирает `preview/dist`.
 - `test/` — `core.test.ts`, `host.test.ts`, `scout.test.ts`; node:test + tsx; без сети/LLM.
 - `scripts/` — `build-client.mjs`, `verify.mjs`, `check-architecture.mjs`, `lint.mjs`, `serve-preview.mjs`, `install-desktop.sh`.
 - `skills/` — 15 встроенных SKILL.md (экспертные + review + delivery); `skills/frontend` и `skills/backend` содержат проектные правила разработки.
@@ -161,10 +160,11 @@
 
 ## 9. Технический долг и декомпозиция (baseline)
 
-Текущий код унаследовал крупные модули; правило 300 строк применяется к новому/изменяемому коду, а legacy-долг зафиксирован и может только уменьшаться:
-- `docs/architecture/file-size-baseline.json` — файлы >300 строк (27 шт. после декомпозиции playbooks/api/SkillsPanel/mock-client; крупнейшие: styles.ts, service.ts, preview/mock-data.ts, strings.ts, model.ts).
-- `docs/architecture/lint-baseline.json` — 701 legacy-находка (238 file/rule-бакетов; было 727/243) строгого ESLint; новые находки запрещены, baseline может только уменьшаться.
-- План декомпозиции (M1): (1) styles → CSS-модули; (2) strings → i18n-модули; (3) service → доменные модули (runs/chat/artifacts/skills/scout/settings) + тонкий фасад; (4) UI-панели → подкомпоненты/хуки; (5) model/types/playbooks/review/router → доменные файлы; (6) tests/preview → фикстуры/сценарии; (7) burn-down lint по правилам (restrict-plus-operands, non-null, explicit-return, complexity).
+После архитектурного рефакторинга 2026-12-20 (отчёт: `docs/architecture/REFACTOR-REVIEW.md`) долг существенно сокращён и зафиксирован ratchet-baseline:
+- `docs/architecture/file-size-baseline.json` — **13 файлов / 7 720 строк** >300 (было 25 / 22 438): `service.ts` 1193, `test/core.test.ts` 757, `jev-client.ts` 694, `preview/mock-client.ts` 670, `core/types.ts` 636, `core/playbooks.ts` 584, `core/review.ts` 563, `core/router.ts` 515, `test/host.test.ts` 470, `core/run.ts` 463, `scout.ts` 447, `store.ts` 402, `core/protocol.ts` 326. Клиентских legacy-файлов >300 **нет**.
+- `docs/architecture/lint-baseline.json` — **431 находка / 140 бакетов** (было 662 / 220; сожжено 80 бакетов); новые находки запрещены, baseline может только уменьшаться.
+- Декомпозировано: `styles.ts` → `styles/` (26), `strings.ts` → `strings/` (12), `model.ts` → `model/` (8), `preview/mock-data.ts` → `preview/data/` (21), `ui.tsx` → `ui-pills/ui-review/ui-cancel`; `App/Chat/Team/Skills/Settings/Board/TaskDetail` → hooks + pure views; `service.ts` → 12 доменных host-модулей.
+- Остаточный план (M1): (1) `jev-client` → транспорт/парсинг/кандидаты; `scout` → GitHub/LLM/risk; `store` → репозитории; `mock-client` → доменные мутации; (2) `test/core.test.ts`, `test/host.test.ts` → `test/core/*`, `test/host/*` по доменам; (3) `core/types/playbooks/review/router/run/protocol` → доменные файлы + реэкспорт; (4) дальнейший burn-down lint по правилам (restrict-plus-operands, explicit-return, complexity, no-array-index-key); (5) arch-guard на запрет `./api.ts`/async-состояний в презентационных компонентах (после стабилизации структуры).
 - Любая декомпозиция: тесты зелёные до/после, поведение не меняется, public API сохраняется (реэкспорт), baseline обновляется `pnpm arch:baseline`/`pnpm lint:baseline` только в сторону уменьшения.
 
 ## 10. Тестирование (архитектурно)
@@ -191,13 +191,14 @@
 | A9 | Редактор по умолчанию (VS Code/IDEA) в настройках; open через macOS `open -a` | безопасный dryRun; path confinement; без запуска приложений в тестах |
 | A10 | ROOT `tsconfig.json` — solution для IDE; build/client — отдельные конфиги | IDE видит все файлы с DOM/JSX/strictest; host остаётся без DOM; 0 ошибок TS |
 | A11 | Строгий toolchain: ESLint 9 + typescript-eslint 8 + unicorn 60 + react/hooks/a11y + ratchet-baseline; bench; rules-тесты | только devDependencies (runtime-зависимости не менялись); новые правила сразу enforced, legacy-долг видим и уменьшается; альтернатива «сразу всё переписать» отклонена из-за риска регрессий |
+| A12 | **Client: container / hook / selector / pure view.** Бизнес-логика (state, effects, API, async, валидация) — только в hooks (`use*`) и чистых селекторах; компоненты — чистый рендер по props; derived-состояние выводится якорями/селекторами без setState-синхронизации в эффектах; refs принадлежат view и передаются в hooks. Legacy-панели/ассеты декомпозированы по ответственности (см. `docs/architecture/REFACTOR-REVIEW.md`) | тестируемость логики без DOM, меньше регрессий при UI-правках; DOM/экспорты/поведение сохранены; baseline только уменьшается |
 
 Новое архитектурное решение → добавить строку в таблицу + обновить `docs/DESIGN.md` при необходимости. Изменение границ слоёв → обновить `scripts/check-architecture.mjs` и `eslint.config.mjs` в том же PR.
 
 ## 12. Definition of Done (архитектурная часть)
 
 - Слой и владелец данных определены; импорты не нарушают матрицу; новых циклов нет.
-- Файлы ≤300 строк; новые модули — по ответственности; public API сохранён.
+- Файлы ≤300 строк; новые модули — по ответственности; public API сохранён. Client: бизнес-логика в hooks/селекторах, компонент — чистый рендер (без `client.*`/async-состояний/доменных вычислений в JSX), DOM-селекторы/ARIA/тексты сохранены.
 - Тесты (red→green) на поведение и негативные кейсы; `pnpm verify` зелёный; `pnpm lint` без новых находок; `pnpm arch` PASS.
 - Производительность: сложность и бюджеты проверены; нет неограниченных коллекций/циклов; горячий путь не ухудшен.
 - Документация/ADR/строки RU+EN/скриншоты (для UI) обновлены; baseline не вырос.

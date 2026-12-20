@@ -340,3 +340,13 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - Full article about JavaScript closures was written by the researcher subagent (71 959 bytes, 552 lines, 26 code fences, full glossary + 15 sources; examples executed in Node) and saved to workspace; preserved as `docs/articles/javascript-closures.md` + `docs/articles/javascript-closures-evidence.md`.
 - Why no completed live run: Qwen and Jev endpoints were unreachable; DeepSeek fallback (researcher) used 17–55 tool calls and wrote long article; the final artifact text was truncated mid-sentence/mid-code (25 988 / 39 843 chars) and the reviewer correctly returned `revise`; attempts then exceeded the 10-min tool-call window (task timeout 900 s). Fixes identified: capture expert-written files into the artifact bundle, per-task tool budget/background run >10 min, re-run when Qwen/Jev are back.
 - Tests: 140 pass (research-quality 6); lint 662 baseline / 0 new; arch 25 legacy; `pnpm verify` PASS; bundle 778.4 KB.
+
+---
+
+## Lead addendum 21 (2026-12-20 22:50 MSK): architectural review + render/business split + decomposition
+
+- Review: `docs/architecture/REFACTOR-REVIEW.md` (F1 render+business mixed, F2 service god-object, F3 god assets, F4 domain derivations in components, F5 ui/tests; positives: clean layers, pure core, ArtifactViewer reference).
+- Client: App/Chat/Team/Skills/Settings/Board/TaskDetail/ui decomposed into hooks (27 modules), pure selectors/drafts and presentational components; all client files <=300 (largest 296); 0 client legacy >300. Derived state via anchors, no setState-sync effects; refs owned by views.
+- Host: service.ts 2076 -> 1193 + 12 modules (artifact/revision/run-actions/role-skill/settings/catalog/verification/scout); public API unchanged.
+- Assets: styles/strings/model/mock-data/ui split into domain modules with byte/identity-verified behavior (CSS byte-equal; 0 export/value diffs; mock simulation diffs 0).
+- Verification: 143/143 tests (+4 chat selector tests), lint 431 baseline/0 new (was 662; 80 buckets burned), file baseline 25 -> 13 files (22 438 -> 7 720 lines), arch PASS, `pnpm verify` PASS; preview E2E: smoke 16/16 + ui-panels 79/79 + skills 35/35 + extra 20/20 + artifact 47/47 + board 20/20, 0 errors; DOM snapshots Team/Settings/Skills 37/37 + 18/18 and Board/TaskDetail 24/24 + 9/9 identical; bundle 818.4 KB; remaining debt: jev-client/scout/store/mock-client, core files, tests split.

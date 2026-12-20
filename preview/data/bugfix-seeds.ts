@@ -1,0 +1,126 @@
+/**
+ * Bugfix run task seeds.
+ */
+import { artifact, evidenceCommand, evidenceFile } from './builders.ts'
+import { tzFixReview1, tzFixReview2, tzRegressionReview, tzReproduceReview, tzRootCauseReview } from './bugfix-reviews.ts'
+import type { RunContext } from './shared.ts'
+import type { SeedTask } from './tasks.ts'
+
+export function reproduceSeed(ctx: RunContext): SeedTask {
+  return {
+    key: 'reproduce',
+    title: 'Reproduce timezone drift',
+    description: 'Reproduce the reported drift: the March 2026 billing report totals differ from the ledger by one day for orders created near midnight UTC.',
+    roleId: 'system-analyst',
+    stage: 'reproduce',
+    status: 'done',
+    skills: ['requirements', 'testing'],
+    criteria: ['March 2026 totals are compared against the ledger with concrete rows', 'The drift is traced to a specific date boundary'],
+    scopes: ['docs/bugs/tz-drift.md'],
+    attempts: 1,
+    reviewRound: 1,
+    artifact: artifact(
+      'Reproduced the drift with three March 2026 orders created between 23:30 and 00:15 UTC; the report groups them by local time instead of UTC.',
+      'Reproduction\n- Ledger total March 2026: 128,450.00\n- Report total: 127,980.00 (order #4821 missing)\n- Order #4821 created 2026-03-01T00:12:00Z; local timezone is UTC+3, so it lands in February.',
+      ['docs/bugs/tz-drift.md'],
+      { evidence: [evidenceCommand('repro script', 'node scripts/repro-tz.mjs → diff -470.00'), evidenceFile('notes', 'docs/bugs/tz-drift.md')] },
+    ),
+    reviews: [tzReproduceReview(ctx)],
+    latestReviewId: 'rev-tz-rep-1',
+    createdAt: ctx.minutes(171),
+    startedAt: ctx.minutes(171),
+    finishedAt: ctx.minutes(168),
+    updatedAt: ctx.minutes(168),
+  }
+}
+
+export function rootCauseSeed(ctx: RunContext): SeedTask {
+  return {
+    key: 'root-cause',
+    title: 'Root cause: local-time bucket keys',
+    description: 'Trace the aggregation path and identify why the month bucket uses local time instead of the billing timezone (UTC).',
+    roleId: 'backend-dev',
+    stage: 'root-cause',
+    status: 'done',
+    deps: ['reproduce'],
+    skills: ['backend'],
+    criteria: ['The faulty timezone conversion is identified with file and line', 'The fix scope is limited to the billing report module'],
+    scopes: ['apps/api/src/billing/report.ts'],
+    attempts: 1,
+    reviewRound: 1,
+    artifact: artifact(
+      'Root cause: report.ts buckets orders with Date#getMonth() (local time) after a UTC parse. Switching to a UTC month key fixes the boundary; no schema change is needed.',
+      'apps/api/src/billing/report.ts:54\nconst month = new Date(order.createdAt).getMonth() // local timezone\n\nFix: bucket by UTC year-month derived from the ISO timestamp; keep the existing query and totals unchanged.',
+      ['apps/api/src/billing/report.ts'],
+      { evidence: [evidenceCommand('inspection', 'rg "getMonth\\(|getFullYear\\(" apps/api/src/billing → 2 hits in report.ts')] },
+    ),
+    reviews: [tzRootCauseReview(ctx)],
+    latestReviewId: 'rev-tz-rc-1',
+    createdAt: ctx.minutes(167.5),
+    startedAt: ctx.minutes(167.5),
+    finishedAt: ctx.minutes(162),
+    updatedAt: ctx.minutes(162),
+  }
+}
+
+export function fixSeed(ctx: RunContext): SeedTask {
+  return {
+    key: 'fix',
+    title: 'Fix UTC month bucketing',
+    description: 'Replace the local-time month bucket with a UTC-safe key and add a regression test covering the 00:12 UTC order. Keep the change minimal.',
+    roleId: 'backend-dev',
+    stage: 'fix',
+    status: 'done',
+    deps: ['root-cause'],
+    skills: ['backend', 'testing'],
+    criteria: ['Month buckets are computed in UTC', 'March 2026 report total matches the ledger'],
+    scopes: ['apps/api/src/billing/report.ts', 'apps/api/test/billing.report.test.ts'],
+    attempts: 2,
+    reviewRound: 2,
+    artifact: artifact(
+      'Replaced local getMonth() with a UTC year-month key and added a regression test for order #4821. Second attempt also covers the DST boundary case flagged in round 1.',
+      '// apps/api/src/billing/report.ts\nconst month = order.createdAt.slice(0, 7) // UTC YYYY-MM\n\n// apps/api/test/billing.report.test.ts\nit("keeps orders just after midnight UTC in the correct month", () => { ... })\nit("handles the DST boundary without shifting the month", () => { ... })',
+      ['apps/api/src/billing/report.ts', 'apps/api/test/billing.report.test.ts'],
+      { evidence: [evidenceCommand('billing tests', 'pnpm --filter api test -- billing.report → 4 passed'), evidenceCommand('ledger check', 'node scripts/check-ledger.mjs → March 2026: 128,450.00 (match)')] },
+    ),
+    reviews: [
+      tzFixReview1(ctx),
+      tzFixReview2(ctx),
+    ],
+    latestReviewId: 'rev-tz-fix-2',
+    revisionFeedback: 'Cover the DST boundary with a regression test and assert the UTC month key.',
+    createdAt: ctx.minutes(161.5),
+    startedAt: ctx.minutes(161.5),
+    finishedAt: ctx.minutes(142),
+    updatedAt: ctx.minutes(142),
+  }
+}
+
+export function regressionSeed(ctx: RunContext): SeedTask {
+  return {
+    key: 'regression',
+    title: 'Regression test & ledger verification',
+    description: 'Add an end-to-end regression that reproduces the original drift and fails on the old bucketing code. Re-run the ledger comparison for January–March 2026.',
+    roleId: 'tester',
+    stage: 'regression',
+    status: 'done',
+    deps: ['fix'],
+    skills: ['testing'],
+    criteria: ['Regression test fails on the old implementation and passes now', 'January–March 2026 totals match the ledger'],
+    scopes: ['apps/api/test/billing.report.regression.test.ts'],
+    attempts: 1,
+    reviewRound: 1,
+    artifact: artifact(
+      'Added a regression that pins order #4821 to March 2026 and re-ran the ledger comparison for Q1 2026: all three months match.',
+      'Regression\n- billing.report.regression.test.ts reproduces the old failure when getMonth() is restored.\n- Ledger check: Jan 104,210.00; Feb 118,770.00; Mar 128,450.00 — all match.',
+      ['apps/api/test/billing.report.regression.test.ts'],
+      { evidence: [evidenceCommand('regression', 'pnpm --filter api test -- billing.report.regression → 3 passed'), evidenceCommand('ledger check', 'node scripts/check-ledger.mjs → Jan–Mar 2026 all match')] },
+    ),
+    reviews: [tzRegressionReview(ctx)],
+    latestReviewId: 'rev-tz-reg-1',
+    createdAt: ctx.minutes(141.5),
+    startedAt: ctx.minutes(141.5),
+    finishedAt: ctx.minutes(137),
+    updatedAt: ctx.minutes(137),
+  }
+}

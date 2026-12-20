@@ -1,0 +1,238 @@
+/** Run lifecycle actions: cancel, retry, replan/unblock, manual acceptance, reject and delete. */
+import { randomUUID } from 'node:crypto'
+import type { GateDecision, Review, Run, RunId, Task, TaskId } from '../core/types.ts'
+import type { RunActionRequest } from '../core/protocol.ts'
+import { cancelRun, recordReview } from '../core/index.ts'
+import { badRequest, conflict, notFound } from './errors.ts'
+import { clip, errorMessage, isActive, isTerminal, nowIso } from './service-helpers.ts'
+import type { RunEventEmitter, RunPersister } from './ops-types.ts'
+import { deleteRunRecord } from './run-delete.ts'
+import type { ChatStore } from './chat-store.ts'
+import type { StateStore } from './store.ts'
+
+export interface RunActionDeps extends RunEventEmitter, RunPersister {
+  store: StateStore
+  chatStore: ChatStore
+  drivers: ReadonlyMap<RunId, AbortController>
+  releaseRunner: (runId: RunId) => void
+  blockTask: (run: Run, taskId: TaskId, reason: string) => Promise<void>
+  syncRevisionStatus: (run: Run) => Promise<void>
+  drive: (runId: RunId) => void
+  notifyWaiters: (runId: RunId) => void
+  setActiveRunId: (runId: RunId | undefined) => void
+  bumpRevision: () => void
+}
+
+interface ActionContext {
+  deps: RunActionDeps
+  runId: RunId
+  run: Run
+  input: RunActionRequest
+  reason: string
+}
+
+function readReason(input: RunActionRequest): string {
+  return typeof input.reason === 'string' ? input.reason.trim() : ''
+}
+
+function isSettledForCancel(status: Run['status']): boolean {
+  return status === 'completed' || status === 'failed' || status === 'cancelled'
+}
+
+function isCancellableTask(task: Task): boolean {
+  return task.status !== 'done' && task.status !== 'cancelled' && task.status !== 'blocked' && task.status !== 'failed'
+}
+
+function requireActionTask(run: Run, taskId: string | undefined, action: string): Task {
+  if (!taskId) throw badRequest('taskId is required for ' + action + '.')
+  const task = run.tasks.find(candidate => candidate.id === taskId)
+  if (!task) throw notFound('Unknown task: ' + taskId)
+  return task
+}
+
+function selectReplanTargets(run: Run, input: RunActionRequest): Task[] {
+  if (input.action === 'replan') {
+    return run.tasks.filter(task => task.status === 'blocked' || task.status === 'failed' || task.status === 'changes_requested')
+  }
+  return run.tasks.filter(task => input.taskId ? task.id === input.taskId : (task.status === 'blocked' || task.status === 'failed'))
+}
+
+async function deleteRunAction(context: ActionContext): Promise<Run> {
+  const { deps, run, runId } = context
+  if (isActive(run.status)) throw conflict('Cancel the run before deleting it.')
+  const removed = await deleteRunRecord({ store: deps.store, chatStore: deps.chatStore, releaseRunner: deps.releaseRunner }, runId)
+  if (removed === undefined) throw notFound('Unknown run: ' + runId)
+  deps.setActiveRunId(deps.store.getActiveRunId())
+  deps.bumpRevision()
+  return removed
+}
+
+async function cancelAction(context: ActionContext): Promise<Run> {
+  const { deps, run, runId, reason } = context
+  // A needs_human run is still cancellable; only an already-settled outcome is a no-op.
+  if (isSettledForCancel(run.status)) return run
+  const controller = deps.drivers.get(runId)
+  controller?.abort(new Error('cancelled by user'))
+  cancelRun(run, reason || 'Cancelled by user.', nowIso())
+  await deps.syncRevisionStatus(run)
+  for (const task of run.tasks) {
+    if (isCancellableTask(task)) {
+      task.status = 'cancelled'
+      task.updatedAt = nowIso()
+    }
+  }
+  run.status = 'cancelled'
+  run.finishedAt = run.finishedAt ?? nowIso()
+  run.statusReason = reason || 'Cancelled by user.'
+  deps.emit(run, 'run.cancelled', run.statusReason)
+  await deps.persist(run)
+  deps.releaseRunner(runId)
+  deps.notifyWaiters(runId)
+  return run
+}
+
+async function retryTaskAction(context: ActionContext): Promise<Run> {
+  const { deps, run, runId, input, reason } = context
+  const task = requireActionTask(run, input.taskId, 'retry_task')
+  if (task.status === 'done') throw conflict('Task ' + task.key + ' is already done.')
+  if (task.status === 'in_progress' || task.status === 'in_review') throw conflict('Task ' + task.key + ' is currently running.')
+  const previous = task.status
+  task.status = 'ready'
+  task.blockedReason = undefined
+  task.error = undefined
+  if (isTerminal(run.status) && run.status !== 'cancelled' && run.status !== 'failed') {
+    run.status = 'running'
+    run.finishedAt = undefined
+    run.statusReason = undefined
+  }
+  deps.emit(run, 'task.retry', 'Manual retry of ' + task.key + ' (previous status: ' + previous + ')', task.id, { reason: reason || null })
+  await deps.persist(run)
+  deps.drive(runId)
+  return run
+}
+
+async function replanAction(context: ActionContext): Promise<Run> {
+  const { deps, run, runId, input, reason } = context
+  const targets = selectReplanTargets(run, input)
+  if (targets.length === 0) throw conflict('No blocked tasks to replan.')
+  for (const task of targets) {
+    task.status = 'ready'
+    task.blockedReason = undefined
+    task.error = undefined
+    task.finishedAt = undefined
+    task.updatedAt = nowIso()
+  }
+  run.status = 'running'
+  run.finishedAt = undefined
+  run.statusReason = undefined
+  deps.emit(run, 'run.replanned', 'Manual replan: ' + String(targets.length) + ' task(s) returned to the queue' + (reason ? ' (' + reason + ')' : ''), undefined, { tasks: targets.map(task => task.key) })
+  await deps.persist(run)
+  deps.drive(runId)
+  return run
+}
+
+function assertManualRunOpen(run: Run): void {
+  if (run.status === 'cancelled' || run.status === 'failed' || run.status === 'completed') {
+    throw conflict('Run is already ' + run.status + '; manual acceptance is not available.')
+  }
+}
+
+function assertManualTaskOpen(task: Task): void {
+  if (task.status === 'done') throw conflict('Task ' + task.key + ' is already done.')
+  if (task.status === 'in_progress' || task.status === 'in_review') throw conflict('Task ' + task.key + ' is currently running; wait for it to settle before manual acceptance.')
+}
+
+function buildManualReview(task: Task, taskId: TaskId, reason: string, now: string): Review {
+  return {
+    id: 'manual-' + randomUUID().slice(0, 8),
+    taskId,
+    round: task.reviews.length + 1,
+    reviewerRoleId: 'owner',
+    reviewerModel: 'human',
+    verdict: 'pass',
+    summary: 'Manual acceptance by owner: ' + clip(reason, 500),
+    findings: [],
+    checks: [{ name: 'manual-acceptance', status: 'passed', required: false, evidence: reason }],
+    criteria: task.acceptanceCriteria.map(criterion => ({ criterion, status: 'met' as const, evidence: 'Accepted manually by owner: ' + reason })),
+    confidence: 1,
+    source: 'manual',
+    createdAt: now,
+  }
+}
+
+function recordManualReview(run: Run, taskId: TaskId, review: Review, now: string): GateDecision {
+  let decision: GateDecision
+  try {
+    decision = recordReview(run, taskId, review, { maxRevisions: 0, manual: true }, now)
+  } catch (error) {
+    throw conflict('Could not record manual acceptance: ' + errorMessage(error))
+  }
+  if (decision.outcome !== 'pass') throw conflict('Manual acceptance was not applied: ' + decision.reasons.join('; '))
+  return decision
+}
+
+async function manualAcceptAction(context: ActionContext): Promise<Run> {
+  const { deps, run, runId, input, reason } = context
+  assertManualRunOpen(run)
+  const taskId = input.taskId
+  if (!taskId) throw badRequest('taskId is required for manual_accept.')
+  if (reason.length === 0) throw badRequest('A reason is required for manual_accept.')
+  const task = run.tasks.find(candidate => candidate.id === taskId)
+  if (!task) throw notFound('Unknown task: ' + taskId)
+  assertManualTaskOpen(task)
+  const now = nowIso()
+  const review = buildManualReview(task, taskId, reason, now)
+  recordManualReview(run, taskId, review, now)
+  deps.emit(run, 'task.manual_accept', 'Manual acceptance of ' + task.key + ': ' + clip(reason, 200), taskId, { reason })
+  if (run.status === 'needs_human') {
+    run.status = 'running'
+    run.finishedAt = undefined
+    run.statusReason = undefined
+  }
+  await deps.persist(run)
+  if (isActive(run.status)) deps.drive(runId)
+  return run
+}
+
+async function rejectTaskAction(context: ActionContext): Promise<Run> {
+  const { deps, run, runId, input, reason } = context
+  const task = requireActionTask(run, input.taskId, 'reject_task')
+  await deps.blockTask(run, task.id, 'Rejected by owner' + (reason ? ': ' + reason : '.'))
+  if (isActive(run.status)) {
+    run.status = 'needs_human'
+    run.statusReason = 'Owner rejected task ' + task.key + (reason ? ': ' + reason : '.')
+    run.finishedAt = nowIso()
+    deps.emit(run, 'run.needs_human', run.statusReason)
+    await deps.persist(run)
+    deps.notifyWaiters(runId)
+  }
+  return run
+}
+
+function dispatchRunAction(context: ActionContext): Promise<Run> {
+  switch (context.input.action) {
+  case 'delete_run':
+    return deleteRunAction(context)
+  case 'cancel':
+    return cancelAction(context)
+  case 'retry_task':
+    return retryTaskAction(context)
+  case 'replan':
+  case 'unblock':
+    return replanAction(context)
+  case 'manual_accept':
+    return manualAcceptAction(context)
+  case 'reject_task':
+    return rejectTaskAction(context)
+  default:
+    return Promise.reject(badRequest('Unsupported action: ' + String(context.input.action)))
+  }
+}
+
+/** Execute one owner/system run action; returns the mutated run (the caller appends the state snapshot). */
+export async function executeRunAction(deps: RunActionDeps, runId: RunId, input: RunActionRequest): Promise<Run> {
+  if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
+  const run = deps.store.getRun(runId)
+  if (!run) throw notFound('Unknown run: ' + runId)
+  return dispatchRunAction({ deps, runId, run, input, reason: readReason(input) })
+}

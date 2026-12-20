@@ -1,0 +1,112 @@
+/**
+ * Playbook lookup, pipeline stages, and final gate state.
+ *
+ * Split from src/client/model.ts; re-exported by that barrel.
+ */
+import type { StringKey } from '../strings.ts'
+import type { GateOutcome, OrchestratorState, PlaybookSummary, Run, Task } from '../../core/types.ts'
+
+// ---------------------------------------------------------------------------
+// Playbooks / pipeline
+// ---------------------------------------------------------------------------
+
+export function playbookFor(state: OrchestratorState, run: Run): PlaybookSummary {
+  const known = state.playbooks.find(playbook => playbook.id === run.playbookId)
+  if (known) return known
+  const stages: string[] = []
+  for (const task of run.tasks) {
+    if (!stages.includes(task.stage)) stages.push(task.stage)
+  }
+  return {
+    id: run.playbookId,
+    title: run.playbookId,
+    description: '',
+    whenToUse: '',
+    stages,
+    reviewDepth: run.routing.reviewDepth,
+    finalReviewRequired: run.finalReview.required,
+  }
+}
+
+export type StageState = 'done' | 'active' | 'attention' | 'changes' | 'pending'
+
+export interface PipelineStage {
+  key: string
+  kind: 'stage' | 'final'
+  state: StageState
+  done: number
+  total: number
+  rawStage?: string
+}
+
+function stageState(tasks: readonly Task[]): StageState {
+  if (tasks.length === 0) return 'pending'
+  if (tasks.some(task => task.status === 'blocked' || task.status === 'failed')) return 'attention'
+  if (tasks.some(task => task.status === 'changes_requested')) return 'changes'
+  if (tasks.some(task => task.status === 'in_progress' || task.status === 'in_review')) return 'active'
+  if (tasks.every(task => task.status === 'done')) return 'done'
+  return 'pending'
+}
+
+const OUTCOME_STATES: Record<GateOutcome, StageState> = {
+  pass: 'done',
+  revise: 'changes',
+  reject: 'attention',
+  escalate: 'attention',
+}
+
+function finalStageState(run: Run): StageState {
+  if (run.status === 'completed') return 'done'
+  if (run.status === 'failed' || run.status === 'needs_human') return 'attention'
+  const outcome = finalGateOutcome(run)
+  return outcome === undefined ? 'pending' : OUTCOME_STATES[outcome]
+}
+
+/**
+ * Ordered pipeline stages from the playbook definition, enriched with task
+ * stages that are not declared there. Always ends with the final gate.
+ */
+export function buildPipeline(state: OrchestratorState, run: Run): PipelineStage[] {
+  const playbook = playbookFor(state, run)
+  // Keep declared playbook order, but only show stages this run actually has
+  // tasks for (a sparse plan should not render empty "no tasks" chips); task
+  // stages not declared by the playbook are appended.
+  const stages: string[] = playbook.stages.filter(stage => run.tasks.some(task => task.stage === stage))
+  for (const task of run.tasks) {
+    if (!stages.includes(task.stage)) stages.push(task.stage)
+  }
+  const result: PipelineStage[] = stages.map(stage => {
+    const tasks = run.tasks.filter(task => task.stage === stage)
+    const done = tasks.filter(task => task.status === 'done').length
+    return {
+      key: stage,
+      kind: 'stage',
+      state: stageState(tasks),
+      done,
+      total: tasks.filter(task => task.status !== 'cancelled').length,
+      rawStage: stage,
+    }
+  })
+  result.push({ key: 'final-gate', kind: 'final', state: finalStageState(run), done: 0, total: 0 })
+  return result
+}
+
+export function finalGateOutcome(run: Run): GateOutcome | undefined {
+  return run.finalReviewDecision?.outcome ?? run.finalReviewRecord?.verdict
+}
+
+export function finalGateState(run: Run): StageState {
+  return finalStageState(run)
+}
+
+export function finalGateSummaryKey(run: Run): StringKey {
+  const outcome = finalGateOutcome(run)
+  switch (outcome) {
+    case 'pass': return 'run.finalGatePass'
+    case 'revise': return 'run.finalGateRevise'
+    case 'reject': return 'run.finalGateReject'
+    case 'escalate': return 'run.finalGateEscalate'
+    default: return run.status === 'completed' ? 'run.finalGatePass' : 'run.finalGatePending'
+  }
+}
+
