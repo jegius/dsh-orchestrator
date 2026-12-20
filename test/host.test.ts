@@ -46,7 +46,7 @@ test('store: built-in skills, role/settings updates, user skills, run persistenc
     await store.init()
     assert.equal(store.getSkills(true).length, 15)
     assert.ok(store.getSkills(false).every(skill => skill.trust !== 'quarantined'))
-    assert.equal(store.getRoles().length, 8)
+    assert.equal(store.getRoles().length, 9)
     assert.equal(store.getSettings().execution.defaultMode, 'demo')
 
     const role = await store.updateRole('reviewer', { title: 'Reviewer (custom)', model: { kind: 'dsh', provider: 'qwen-station', model: 'Qwen3.8' }, enabled: true })

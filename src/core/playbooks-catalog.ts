@@ -5,11 +5,11 @@
 import type { FinalReviewPolicy, Playbook, PlaybookId } from './types.ts'
 
 export const CODE_REVIEW_SKILLS = ['review-core', 'review-code', 'review-tests']
-export const RESEARCH_REVIEW_SKILLS = ['review-core', 'review-research']
+export const RESEARCH_REVIEW_SKILLS = ['review-core', 'review-research', 'source-verification']
 export const ARCH_REVIEW_SKILLS = ['review-core', 'review-architecture']
 const FINAL_CODE_SKILLS = ['review-core', 'review-code', 'review-tests', 'review-final', 'delivery']
 const FINAL_ARCH_SKILLS = ['review-core', 'review-architecture', 'review-final', 'delivery']
-const FINAL_RESEARCH_SKILLS = ['review-core', 'review-research', 'review-final']
+const FINAL_RESEARCH_SKILLS = ['review-core', 'review-research', 'source-verification', 'review-final']
 
 function finalPolicy(required: boolean, reviewerRoleId: string, skillIds: string[], maxRevisions = 1): FinalReviewPolicy {
   return { required, reviewerRoleId, skillIds, maxRevisions }
@@ -28,11 +28,11 @@ const QUICK_ANSWER: Playbook = {
 const RESEARCH: Playbook = {
   id: 'research',
   title: 'Research',
-  description: 'Researchers gather evidence with sources, synthesize findings and pass source verification and a final review.',
-  whenToUse: 'Investigation, comparison, market/landscape review, fact-finding or any task where external evidence matters more than code changes.',
+  description: 'Produces a thorough, plain-language explanatory research article: sourced evidence, every technical term defined at first use, a step-by-step explanation with analogies and verified examples, misconceptions and edge cases, a recap, glossary and sources.',
+  whenToUse: 'Requests for a thorough, plain-language explanatory article or deep dive on a technical or factual topic, where sourced evidence, clear definitions and verified examples matter more than code changes.',
   stages: ['research', 'synthesis'],
-  reviewDepth: 'standard',
-  finalReview: finalPolicy(true, 'reviewer', FINAL_RESEARCH_SKILLS, 1),
+  reviewDepth: 'strict',
+  finalReview: finalPolicy(true, 'researcher-reviewer', FINAL_RESEARCH_SKILLS, 1),
 }
 
 const DESIGN: Playbook = {

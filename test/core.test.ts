@@ -193,7 +193,7 @@ test('settings: defaults are valid, merge clamps and does not mutate base', () =
 
 test('roles: merge keeps identity and skills; default role set covers the archetypes', () => {
   const ids = new Set(BUILTIN_ROLES.map(role => role.id))
-  for (const id of ['teamlead', 'solution-architect', 'system-analyst', 'researcher', 'frontend-dev', 'backend-dev', 'tester', 'reviewer']) {
+  for (const id of ['teamlead', 'solution-architect', 'system-analyst', 'researcher', 'researcher-reviewer', 'frontend-dev', 'backend-dev', 'tester', 'reviewer']) {
     assert.ok(ids.has(id), id)
   }
   const base = BUILTIN_ROLES.find(role => role.id === 'reviewer')!
@@ -226,11 +226,11 @@ test('heuristic routing: all seven playbooks and RU/EN requests', () => {
     const route = routeFor(request)
     assert.equal(route.playbookId, expected, request)
     assert.equal(route.source, 'heuristic')
-    assert.ok(route.roleIds.includes('reviewer') || route.roleIds.includes('teamlead'), 'route must include a reviewer: ' + request)
+    assert.ok(route.roleIds.includes('reviewer') || route.roleIds.includes('researcher-reviewer') || route.roleIds.includes('teamlead'), 'route must include a reviewer: ' + request)
     if (expected !== 'review_only') assert.ok(route.skillIds.every(id => !id.startsWith('review-')), 'expert route skills must not be review skills: ' + request)
   }
   const research = routeFor('Research and compare vector databases with sources')
-  assert.deepEqual(research.roleIds, ['researcher', 'system-analyst', 'reviewer'])
+  assert.deepEqual(research.roleIds, ['researcher', 'system-analyst', 'researcher-reviewer'])
   const fullstack = routeFor(DEFAULT_DEMO_REQUEST)
   assert.equal(fullstack.reviewDepth, 'strict')
   for (const role of ['teamlead', 'solution-architect', 'frontend-dev', 'backend-dev', 'tester', 'reviewer']) {
@@ -385,7 +385,7 @@ test('Jev routing: confident answers map to a guarded route; low confidence/abst
   const llm = routeFromJev({ playbook: { choice: 'research', confidence: 0.9 } }, 'Research X', catalog, { source: 'llm-router', mode: 'openai', endpoint: 'http://127.0.0.1:9527/v1/chat/completions' })
   assert.ok(llm)
   assert.equal(llm.source, 'llm-router')
-  assert.ok(llm.roleIds.includes('reviewer'))
+  assert.ok(llm.roleIds.includes('reviewer') || llm.roleIds.includes('researcher-reviewer'))
 })
 
 test('review payload: parsing, validation and invalid shapes', () => {
@@ -506,7 +506,7 @@ test('run lifecycle: research uses researchers, revises unsupported claims, pass
   const run = runDemoLifecycle('Research and compare the top three vector databases with sources')
   assert.equal(run.status, 'completed')
   assert.ok(run.tasks.every(task => task.roleId === 'researcher'))
-  assert.equal(run.finalReview.reviewerRoleId, 'reviewer')
+  assert.equal(run.finalReview.reviewerRoleId, 'researcher-reviewer')
   assert.ok(run.tasks.every(task => task.verification?.requireSources === true))
   assert.ok(run.tasks.some(task => task.reviews.some(review => review.verdict === 'revise')))
   assert.ok(run.tasks.every(task => task.reviews.at(-1)?.verdict === 'pass'))

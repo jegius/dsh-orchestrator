@@ -41,6 +41,7 @@ const IMPLEMENT_WORDS = /(?:\b(?:implement|add|create|build|write|develop|refact
 const FIX_WORDS = /(?:\b(?:fix|bug|bugfix|hotfix|broken|crash|crashing|crash(es|ed)?|regression|stack trace|fails?|failure)\b|не работает|ошибк|падает|исправ|почини|баг)/i
 const FIX_ACTION = /(?:\b(?:fix|bugfix|hotfix|patch|resolve)\b|исправ|почини)/i
 const RESEARCH_WORDS = /(?:\b(?:research|investigate|compare|comparison|benchmark|market|sources?|fact[- ]?check|state of|survey|landscape)\b|исслед|сравн|обзор|источник|анализ рынка|фактчек)/i
+const DEEP_EXPLANATION_WORDS = /(?:\b(?:deep[- ]dive|deep\s+explanation|detailed\s+(?:article|explanation|guide|write[- ]?up|breakdown)|thorough\s+(?:explanation|article|guide|write[- ]?up)|in[- ]depth\s+(?:article|explanation|guide|dive)|explain\s+(?:in\s+simple\s+terms|in\s+plain\s+(?:language|terms|english)|simply|thoroughly|in\s+detail|step[- ]by[- ]step|like\s+i'?m\s+five)|in\s+(?:simple|plain)\s+(?:terms|language|english)|plain[- ]language|step[- ]by[- ]step\s+(?:guide|explanation|article|tutorial)|eli5)\b|подробн[а-яё]*\s+стат|подробнейш|разж[её]выва|простыми\s+словами|простым[а-яё]*\s+язык|объясни[а-яё]*\s+подробно|исчерпывающ|глубок[а-яё]*\s+погружени)/i
 const DESIGN_WORDS = /(?:\b(?:design|architecture|architect|adr|contract|schema|specification)\b|спроект|архитектур|контракт|схем|спецификац)/i
 const REVIEW_WORDS = /(?:\b(?:review|audit|inspect|code review)\b|ревью|проверь|аудит|проверить)/i
 const RISK_WORDS = /(?:\b(?:security|auth|authentication|authorization|payment|billing|migration|production|prod|data loss|encryption)\b|безопасн|авторизац|аутентификац|оплат|платеж|миграц|прод|потер[яи] данных)/i
@@ -105,7 +106,7 @@ function classifyPlaybook(request: string, catalog: RouterCatalog): PlaybookId {
   const implement = hasAny(text, IMPLEMENT_WORDS)
   const fix = hasAny(text, FIX_WORDS)
   const fixAction = hasAny(text, FIX_ACTION)
-  const research = hasAny(text, RESEARCH_WORDS)
+  const research = hasAny(text, RESEARCH_WORDS) || hasAny(text, DEEP_EXPLANATION_WORDS)
   const design = hasAny(text, DESIGN_WORDS)
   const review = hasAny(text, REVIEW_WORDS)
   const fullstack = hasAny(text, FULLSTACK_WORDS) || (frontend && backend)
@@ -116,8 +117,8 @@ function classifyPlaybook(request: string, catalog: RouterCatalog): PlaybookId {
   if (fullstack && (implement || fix || fullstackReady) && !informational && fullstackReady) return 'fullstack'
   if (review && !implement && !fixAction) return 'review_only'
   if (fix || fixAction) return 'bugfix'
-  if (design && !implement) return 'design'
-  if (research && !implement) return 'research'
+  if (design && !implement && !hasAny(text, DEEP_EXPLANATION_WORDS)) return 'design'
+  if (research && (!implement || hasAny(text, DEEP_EXPLANATION_WORDS))) return 'research'
   if (informational) {
     if (design || (implement && (frontend || backend))) return 'design'
     if (research) return 'research'
@@ -170,7 +171,7 @@ function rolesForPlaybook(playbookId: PlaybookId, request: string, catalog: Rout
       const list: string[] = []
       add(list, 'researcher')
       add(list, 'system-analyst')
-      add(list, reviewer)
+      add(list, hasRole(catalog, 'researcher-reviewer') ? 'researcher-reviewer' : reviewer)
       return finish(list, hasRole(catalog, 'researcher') ? 'researcher' : undefined)
     }
     case 'design': {
@@ -265,7 +266,7 @@ export function heuristicRoute(request: string, catalog: RouterCatalog, override
   for (const extra of overrides.roleIds ?? []) {
     if (!roleIds.includes(extra)) roleIds.push(extra)
   }
-  const reviewer = reviewerFallback(catalog)
+  const reviewer = playbookId === 'research' && hasRole(catalog, 'researcher-reviewer') ? 'researcher-reviewer' : reviewerFallback(catalog)
   const lead = leadFallback(catalog)
   if (reviewer && !roleIds.includes(reviewer)) {
     const idx = roleIds.length
@@ -510,6 +511,5 @@ export function catalogRevision(catalog: RouterCatalog): string {
   }
   return hash.toString(16).padStart(8, '0')
 }
-
 
 export {PLAYBOOK_IDS} from './playbooks.ts'

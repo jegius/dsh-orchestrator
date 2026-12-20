@@ -5,7 +5,7 @@
  * stays concise for chat/result snippets — content is never reduced to the
  * first heading/summary line.
  */
-import type { Artifact, Run } from './types.ts'
+import type { Artifact, Run, Task } from './types.ts'
 
 function buildSummary(input: { singleArtifact: Artifact | undefined; finalSummary: string; content: string; doneCount: number; total: number }): string {
   const { singleArtifact, finalSummary, content, doneCount, total } = input
@@ -16,6 +16,14 @@ function buildSummary(input: { singleArtifact: Artifact | undefined; finalSummar
   return finalSummary + ' (' + String(doneCount) + '/' + String(total) + ' tasks done)'
 }
 
+function mainArtifact(run: Run, withArtifact: readonly Task[], artifacts: readonly Artifact[]): Artifact | undefined {
+  if (run.playbookId === 'research') {
+    const synthesis = withArtifact.find(task => task.stage === 'synthesis' || task.key === 'synthesis')
+    if (synthesis?.artifact !== undefined) return synthesis.artifact
+  }
+  return withArtifact.length === 1 ? artifacts[0] : undefined
+}
+
 export function buildRunArtifact(run: Run, finalSummary: string): Artifact {
   const withArtifact = run.tasks.filter(task => task.artifact !== undefined)
   const artifacts = withArtifact.flatMap(task => task.artifact === undefined ? [] : [task.artifact])
@@ -23,7 +31,8 @@ export function buildRunArtifact(run: Run, finalSummary: string): Artifact {
   const links = [...new Set(artifacts.flatMap(artifact => artifact.links ?? []))]
   const evidence = artifacts.flatMap(artifact => artifact.evidence ?? [])
   const doneCount = run.tasks.filter(task => task.status === 'done').length
-  const singleArtifact: Artifact | undefined = withArtifact.length === 1 ? artifacts[0] : undefined
+  // Research articles are delivered as the synthesis task's full article; the evidence/research task stays in the artifact directory (tasks/).
+  const singleArtifact = mainArtifact(run, withArtifact, artifacts)
   const content: string = singleArtifact !== undefined
     ? (singleArtifact.content ?? singleArtifact.summary)
     : withArtifact.map(task => '# ' + task.title + '\n\n' + (task.artifact?.content ?? task.artifact?.summary ?? '')).join('\n\n')

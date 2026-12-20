@@ -53,13 +53,8 @@ function developerRoles(route: RoutingDecision, request: string): { frontend: bo
   return { frontend, backend, single }
 }
 
-function codeVerification(requireDiff = true): VerificationSpec {
-  return { commands: [], ...(requireDiff ? { requireDiff: true } : {}) }
-}
-
-function sourceVerification(): VerificationSpec {
-  return { commands: [], requireSources: true }
-}
+function codeVerification(requireDiff = true): VerificationSpec { return { commands: [], ...(requireDiff ? { requireDiff: true } : {}) } }
+function sourceVerification(): VerificationSpec { return { commands: [], requireSources: true } }
 
 function baseSeed(key: string, title: string, description: string, roleId: string, stage: string, dependsOnKeys: string[], taskSkillIds: string[], acceptanceCriteria: string[], writeScopes: string[], reviewSkillIds: string[], depth: ReviewDepth, options: { verification?: VerificationSpec; producesCode?: boolean; reviewerRoleId?: string; maxRevisions?: number } = {}): TaskSeed {
   const review: ReviewPolicy = {
@@ -130,39 +125,43 @@ export function expandPlaybook(playbookOrId: Playbook | PlaybookId, route: Routi
       return [
         baseSeed(
           'research',
-          'Gather evidence',
-          'Research the request and collect verifiable evidence. For each factual claim record the source URL, a short quote or precise paraphrase, and the date when time-sensitive. Separate facts from opinions and flag contradictions.\n\n' + ctx,
+          'Gather evidence and terminology',
+          'Gather authoritative evidence for the explanatory research article. (1) Record every factual claim with its source URL, a short quote or precise paraphrase, and the date when the claim is time-sensitive. (2) Build a glossary/term list of every technical term the article must define, each with a plain-language gloss, why the term exists and a tiny example. (3) Collect runnable examples and code, execute them with tools and record the observed outputs. (4) Note common misconceptions, errors and edge cases with sources. Flag contradictions and weak or stale sources explicitly; separate facts from opinions and assumptions; do not write the final article yet.\n\n' + ctx,
           'researcher',
           'research',
           [],
           taskSkillIds,
           [
-            'Every factual claim has a source URL plus quote/paraphrase or is explicitly marked as an assumption.',
-            'Sources are relevant, current enough for the claim and not contradicted without explanation.',
-            'Facts, opinions and uncertainties are clearly separated.',
+            'Every factual claim has a source URL plus a short quote or precise paraphrase and a date when time-sensitive, or is explicitly marked as an assumption.',
+            'A glossary/term list covers every technical term the article must define, with a plain-language gloss, why it exists and a tiny example.',
+            'Examples and code were actually executed with tools and their observed outputs are recorded.',
+            'Contradictions between sources and weak or stale sources are flagged explicitly.',
+            'Sources are authoritative, relevant and current enough for the claim; facts, opinions and uncertainties are clearly separated.',
           ],
           [],
           RESEARCH_REVIEW_SKILLS,
           researchDepth,
-          { verification: sourceVerification() },
+          { verification: sourceVerification(), reviewerRoleId: 'researcher-reviewer' },
         ),
         baseSeed(
           'synthesis',
-          'Synthesize findings',
-          'Turn the gathered evidence into a decision-ready synthesis: what is known, what is uncertain, what it means for the request, and what to do next. Reuse only claims supported by the evidence; link them back to sources.\n\n' + ctx,
+          'Write the deep explanatory article',
+          'Write a DEEP EXPLANATORY ARTICLE in the language of the request ("подробнейшая разжёвывающая статья"): thorough, patient, plain-language teaching, not a summary. Start from plain-language intuition before introducing jargon. Define EVERY technical term at first use: a plain-language gloss, why it exists and a tiny concrete example. Build the explanation step by step, from simple to complex, and use analogies where they make the idea click. Include runnable examples or code with expected outputs and actually verify them with tools before publishing. Cover common misconceptions, typical errors and edge cases, and correct them explicitly. End with a concise recap and a complete glossary, followed by a Sources section that cites every factual claim with URL, quote or precise paraphrase, and date when time-sensitive, from the gathered evidence. No unexplained jargon, no hand-waving and no mere summary; the length and depth must be proportional to the request.\n\n' + ctx,
           'researcher',
           'synthesis',
           ['research'],
           taskSkillIds,
           [
-            'Synthesis answers the request directly and distinguishes evidence from interpretation.',
-            'Each substantive claim traces to a source or is explicitly labelled as inference.',
-            'Uncertainties, contradictions and next steps are stated.',
+            'The article is a structured long-form explanatory piece written in the language of the request, not a mere summary; its length and depth are proportional to the request.',
+            'Every technical term is defined at first use (plain gloss, why it exists, tiny example); no unexplained jargon remains.',
+            'Examples and code are runnable, were actually executed with tools and include expected/observed outputs; results match the article.',
+            'Factual claims are sourced in a Sources section with URL, quote or precise paraphrase, and date where time-sensitive.',
+            'Common misconceptions, errors and edge cases are covered and corrected; the article ends with a concise recap and glossary.',
           ],
           [],
           RESEARCH_REVIEW_SKILLS,
           researchDepth,
-          { verification: sourceVerification() },
+          { verification: sourceVerification(), reviewerRoleId: 'researcher-reviewer' },
         ),
       ]
     }

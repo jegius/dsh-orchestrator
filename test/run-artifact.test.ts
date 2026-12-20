@@ -98,3 +98,17 @@ await test('repairRunArtifact: heading-only legacy final artifact is rebuilt fro
   running.artifact = { summary: 'partial', content: 'x' }
   assert.equal(repairRunArtifact(running), false, 'non-completed runs are never rewritten')
 })
+
+await test('buildRunArtifact: research run delivers the synthesis article as final content while research evidence stays in task artifacts', () => {
+  const research = task('research', { summary: 'Evidence collected', content: '# Evidence\n\nResearch notes and sources.', links: ['https://developer.mozilla.org/en-US/docs/Web/JavaScript/Closures'] }, 'Gather evidence')
+  research.stage = 'research'
+  const synthesis = task('synthesis', { summary: 'Подробная статья о замыканиях', content: ARTICLE, links: ['https://javascript.info/closure'] }, 'Write the deep article')
+  synthesis.stage = 'synthesis'
+  const researchRun = run([research, synthesis])
+  researchRun.playbookId = 'research'
+  const artifact = buildRunArtifact(researchRun, 'Final gate passed')
+  assert.equal(artifact.content, ARTICLE, 'README/final content is the full article, not evidence + article')
+  assert.equal(artifact.summary, 'Подробная статья о замыканиях')
+  assert.deepEqual(artifact.links, ['https://developer.mozilla.org/en-US/docs/Web/JavaScript/Closures', 'https://javascript.info/closure'])
+  assert.doesNotMatch(artifact.content ?? '', /Research notes and sources/)
+})

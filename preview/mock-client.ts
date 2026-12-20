@@ -52,6 +52,7 @@ import type { RoleCreateRequest, RoleCreateResponse, RoleDesignStartRequest, Rol
 import { createMockRole, designMockRole } from './mock-role-design.ts'
 import { advanceMockRuns } from './mock-advance.ts'
 import { MockChat, type MockChatHost } from './mock-chat.ts'
+import { mockArtifactFile } from './mock-artifact.ts'
 import { deleteMockRun } from './mock-run-delete.ts'
 import type { MockOrchestratorClientOptions } from './mock-options.ts'
 import { decideMockSkillReview, startMockSkillReview } from './mock-skill-review.ts'
@@ -469,14 +470,11 @@ export class MockOrchestratorClient implements OrchestratorClient {
     const run = this.state.runs.find(item => item.id === input.runId)
     if (!run) throw new OrchestratorApiError('not_found', 'Unknown run: ' + input.runId, 404)
     if (!run.artifact) throw new OrchestratorApiError('bad_request', 'Run has no final artifact yet.', 400)
+    const selected = mockArtifactFile(run, input.file)
+    if (!selected) throw new OrchestratorApiError('not_found', 'Artifact file not found: ' + String(input.file), 404)
     return {
-      runId: run.id,
-      title: 'README.md',
-      kind: 'artifact-text',
-      content: (run.artifact.content ?? '').trim() || run.artifact.summary,
-      truncated: false,
-      files: run.artifact.files ?? [],
-      revisions: run.artifactRevisions ?? [],
+      runId: run.id, title: selected.title, kind: selected.kind, file: selected.file, content: selected.content, truncated: false,
+      files: selected.bundle.files, revisions: run.artifactRevisions ?? [], root: selected.bundle.root, rootName: selected.bundle.rootName, mainFile: selected.bundle.mainFile, tree: selected.bundle.tree,
     }
   }
 
@@ -489,7 +487,7 @@ export class MockOrchestratorClient implements OrchestratorClient {
       runId: run.id,
       editor,
       app: editor === 'idea' ? 'IntelliJ IDEA (preview)' : 'Visual Studio Code (preview)',
-      path: 'preview://' + run.id + '/README.md',
+      path: 'preview://' + run.id + (input.file !== undefined ? '/' + input.file : ''),
       opened: false,
       materialized: true,
     }

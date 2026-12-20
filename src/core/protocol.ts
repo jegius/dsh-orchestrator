@@ -2,6 +2,7 @@
  * Wire protocol between the host plugin routes and the browser canvas.
  * Pure types and constants only; safe to import from both TypeScript programs.
  */
+import type { ArtifactTreeNode } from './artifact-tree.ts'
 import type {
   IsoDate,
   JevConfig,
@@ -256,6 +257,11 @@ export interface ArtifactReadResponse {
   truncated: boolean
   files: string[]
   revisions: ArtifactRevision[]
+  /** Directory bundle: absolute root path, display name, main file and nested tree. */
+  root?: string
+  rootName?: string
+  mainFile?: string
+  tree?: ArtifactTreeNode[]
 }
 
 export interface ArtifactOpenRequest {

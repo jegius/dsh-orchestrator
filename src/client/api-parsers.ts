@@ -2,6 +2,7 @@
  * Response shape parsers for the browser transport. Extracted from api.ts so
  * the transport file stays small and new endpoints can add parsers here.
  */
+import type { ArtifactTreeNode } from '../core/artifact-tree.ts'
 import type { OrchestratorState } from '../core/types.ts'
 import {
   type ArtifactOpenResponse,
@@ -135,6 +136,10 @@ export function parseArtifactReadResponse(value: unknown): ArtifactReadResponse 
     truncated: record['truncated'] as boolean,
     files: record['files'] as string[],
     revisions: record['revisions'] as ArtifactReadResponse['revisions'],
+    ...(typeof record['root'] === 'string' ? { root: record['root'] } : {}),
+    ...(typeof record['rootName'] === 'string' ? { rootName: record['rootName'] } : {}),
+    ...(typeof record['mainFile'] === 'string' ? { mainFile: record['mainFile'] } : {}),
+    ...(Array.isArray(record['tree']) ? { tree: record['tree'] as ArtifactTreeNode[] } : {}),
   }
 }
 

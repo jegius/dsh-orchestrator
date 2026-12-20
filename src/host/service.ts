@@ -11,8 +11,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -119,8 +118,9 @@ import { createRunUsageHandle } from './run-usage.ts'
 import { buildRunArtifact } from '../core/run-artifact.ts'
 import { deleteRunRecord } from './run-delete.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
+import { ensureArtifactBundle, readBundleFile } from './artifact-bundle.ts'
 import { OrchestratorError, badRequest, conflict, limitExceeded, notFound } from './errors.ts'
-import { MAX_REQUEST_CHARS, RevisionPlan, clip, clipText, delay, errorMessage, execFileAsync, extractJsonObject, isActive, isCancelledRun, isPathInside, isTerminal, nowIso, resolveEditorApp } from './service-helpers.ts'
+import { MAX_REQUEST_CHARS, RevisionPlan, clip, clipText, delay, errorMessage, execFileAsync, extractJsonObject, isActive, isCancelledRun, isTerminal, nowIso, resolveEditorApp } from './service-helpers.ts'
 import { mountRoutes } from './routes.ts'
 import { registerOrchestratorTools } from './tools.ts'
 export const ORCHESTRATOR_VERSION = '0.1.0'
@@ -1611,83 +1611,25 @@ export class OrchestratorService extends Service {
   // Final artifact viewer, editor launch and revision workflow
   // ---------------------------------------------------------------------
 
-  private artifactRoot(run: Run): string | undefined {
-    return run.cwd ?? this.defaultCwd() ?? undefined
-  }
-
-  /** Resolve a file listed on the artifact (README preferred) inside the run workspace. */
-  private async resolveArtifactFile(run: Run, requested?: string): Promise<{ abs: string; rel: string } | undefined> {
-    const files = run.artifact?.files ?? []
-    const root = this.artifactRoot(run)
-    if (root === undefined || files.length === 0) return undefined
-    const candidates: string[] = []
-    if (requested !== undefined && requested.trim() !== '') {
-      const wanted = requested.trim()
-      const match = files.find(file => file === wanted || basename(file) === wanted)
-      if (match === undefined) throw badRequest('File is not listed in the run artifact: ' + wanted)
-      candidates.push(match)
-    } else {
-      const readme = files.find(file => /^readme(\.md|\.txt)?$/i.test(basename(file)))
-      if (readme !== undefined) candidates.push(readme)
-      for (const file of files) if (!candidates.includes(file)) candidates.push(file)
-    }
-    for (const rel of candidates) {
-      const abs = isAbsolute(rel) ? resolve(rel) : resolve(root, rel)
-      if (!isPathInside(root, abs)) continue
-      try {
-        const stat = statSync(abs)
-        if (stat.isFile()) return { abs, rel }
-      } catch {
-        // Missing artifact file: fall through to the next candidate/artifact text.
-      }
-    }
-    return undefined
-  }
-
   /** Read README or another text file of the final artifact (falls back to artifact text). */
   async readArtifact(input: ArtifactReadRequest): Promise<ArtifactReadResponse> {
     this.assertReady()
     if (input === null || typeof input !== 'object' || typeof input.runId !== 'string' || input.runId.trim() === '') throw badRequest('runId is required.')
     const run = this.store.getRun(input.runId)
     if (!run) throw notFound('Unknown run: ' + input.runId)
-    const artifact = run.artifact
-    if (!artifact) throw badRequest('Run has no final artifact yet.')
-    const files = artifact.files ?? []
-    const revisions = run.artifactRevisions ?? []
+    if (run.artifact === undefined) throw badRequest('Run has no final artifact yet.')
     if (input.file !== undefined && (typeof input.file !== 'string' || input.file.trim() === '')) throw badRequest('file must be a non-empty string.')
-    const resolved = await this.resolveArtifactFile(run, input.file)
-    if (resolved !== undefined) {
-      let raw: string
-      try {
-        raw = await readFile(resolved.abs, 'utf8')
-      } catch (error) {
-        throw badRequest('Could not read artifact file: ' + errorMessage(error))
-      }
-      if (raw.includes('\u0000')) throw badRequest('Artifact file is binary, not a text/README file.')
-      const truncated = raw.length > 300_000
-      const title = basename(resolved.abs)
-      return {
-        runId: run.id,
-        title,
-        kind: /^readme/i.test(title) ? 'readme' : 'file',
-        file: resolved.rel,
-        content: truncated ? raw.slice(0, 300_000) : raw,
-        truncated,
-        files,
-        revisions,
-      }
+    const bundle = await ensureArtifactBundle(this.store.getRootDir(), run)
+    const result = await readBundleFile(bundle, input.file)
+    if (!result.ok) {
+      if (result.reason === 'not_found') throw notFound('Artifact file not found: ' + (input.file ?? bundle.mainFile))
+      if (result.reason === 'binary') throw badRequest('Artifact file is binary, not a text/README file.')
+      throw badRequest('Invalid artifact file path.')
     }
-    if (input.file !== undefined) throw notFound('Artifact file not found: ' + input.file)
-    const content = (artifact.content ?? '').trim() || artifact.summary || ''
-    const truncated = content.length > 300_000
+    const file = result.file
     return {
-      runId: run.id,
-      title: 'README.md',
-      kind: 'artifact-text',
-      content: truncated ? content.slice(0, 300_000) : content,
-      truncated,
-      files,
-      revisions,
+      runId: run.id, title: file.title, kind: file.kind, file: file.rel, content: file.content, truncated: file.truncated,
+      files: bundle.files, revisions: run.artifactRevisions ?? [], root: bundle.root, rootName: bundle.rootName, mainFile: bundle.mainFile, tree: bundle.tree,
     }
   }
 
@@ -1706,22 +1648,14 @@ export class OrchestratorService extends Service {
     if (app === undefined) {
       throw badRequest('Editor ' + editor + ' was not found in /Applications or ~/Applications. Install it or choose another default editor in Settings.')
     }
-    let target: string
-    let materialized = false
-    const resolved = await this.resolveArtifactFile(run, input.file)
-    if (resolved !== undefined) {
-      target = resolved.abs
-    } else if (input.file !== undefined) {
-      throw notFound('Artifact file not found: ' + input.file)
-    } else {
-      // Materialize a text artifact as README.md under the orchestrator state dir.
-      const dir = join(this.store.getRootDir(), 'artifacts', run.id)
-      await mkdir(dir, { recursive: true })
-      target = join(dir, 'README.md')
-      const body = (artifact.content ?? artifact.summary ?? '').trim()
-      await writeFile(target, body + (body.endsWith('\n') ? '' : '\n'), 'utf8')
-      materialized = true
+    const bundle = await ensureArtifactBundle(this.store.getRootDir(), run)
+    let target = bundle.root
+    if (input.file !== undefined) {
+      const result = await readBundleFile(bundle, input.file)
+      if (!result.ok) throw notFound('Artifact file not found: ' + input.file)
+      target = result.file.abs
     }
+    const materialized = true
     if (input.dryRun === true) {
       return { runId: run.id, editor, app, path: target, opened: false, materialized }
     }
@@ -1766,7 +1700,7 @@ export class OrchestratorService extends Service {
   }
 
   private async planRevision(source: Run, comments: readonly ArtifactComment[], note: string | undefined, catalog: RouterCatalog): Promise<RevisionPlan> {
-    const roles = this.store.getRoles().filter(role => role.enabled && role.id !== 'teamlead' && role.id !== 'reviewer')
+    const roles = this.store.getRoles().filter(role => role.enabled && role.kind !== 'reviewer' && role.id !== 'teamlead')
     const selectable = catalog.skills.filter(skill => skill.trust !== 'quarantined' && !skill.id.startsWith('review-'))
     const sourceAuthorRoles = new Set(source.tasks.map(task => task.roleId))
     const text = [
