@@ -1,15 +1,27 @@
 /**
- * Final artifact viewer: README/text reader, editor launcher (VS Code / IDEA),
- * pinpoint comments and "send to teamlead for revision".
+ * Final artifact viewer: an editor-like workspace with a draggable file tree
+ * sidebar, tabbed file preview, file-aware pinpoint comments, external editor
+ * launch (directory or active file) and "send to teamlead for revision".
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useDialogFocus } from './dialog.ts'
-import type { ArtifactCommentInput, ArtifactOpenResponse, ArtifactReadResponse } from '../core/protocol.ts'
-import type { EditorChoice, OrchestratorState, Run, RunId } from '../core/types.ts'
+import { useEffect, useRef, type ReactElement } from 'react'
+import type { ArtifactRevision, EditorChoice, OrchestratorState, Run, RunId } from '../core/types.ts'
 import type { OrchestratorClient } from './api.ts'
-import { Icon } from './icons.tsx'
-import { describeError, formatClock } from './model.ts'
+import { ArtifactEditor } from './ArtifactEditor.tsx'
+import { ArtifactTree } from './ArtifactTree.tsx'
+import { useDialogFocus } from './dialog.ts'
+import { Icon, type IconName } from './icons.tsx'
+import { formatClock } from './model.ts'
 import type { Lang, Translate } from './strings.ts'
+import {
+  useArtifactView,
+  type ArtifactOpenState,
+  type ArtifactOpenTarget,
+  type ArtifactViewState,
+} from './artifact-viewer-hooks.ts'
+import type { ArtifactRevisionState } from './artifact-viewer-comments.ts'
+import { revisionCommentPrefix } from './artifact-viewer-model.ts'
+import { ARTIFACT_VIEWER_CSS } from './artifact-viewer-styles.ts'
+import type { ArtifactViewerCopy } from './artifact-viewer-strings.ts'
 
 export interface ArtifactViewerProps {
   state: OrchestratorState
@@ -25,22 +37,14 @@ export interface ArtifactViewerProps {
   notify: (kind: 'success' | 'error' | 'info', message: string) => void
 }
 
-interface PendingComment extends ArtifactCommentInput {
-  key: string
-}
-
-interface Anchor {
-  quote?: string
-  line?: number
-  file?: string
-}
+type RevisionTone = 'neutral' | 'info' | 'success' | 'warn' | 'danger'
 
 const EDITOR_LABEL: Record<EditorChoice, 'settings.editor.vscode' | 'settings.editor.idea'> = {
   vscode: 'settings.editor.vscode',
   idea: 'settings.editor.idea',
 }
 
-const REVISION_TONE: Record<string, 'neutral' | 'info' | 'success' | 'warn' | 'danger'> = {
+const REVISION_TONE: Record<string, RevisionTone> = {
   queued: 'neutral',
   running: 'info',
   completed: 'success',
@@ -49,464 +53,229 @@ const REVISION_TONE: Record<string, 'neutral' | 'info' | 'success' | 'warn' | 'd
   cancelled: 'neutral',
 }
 
-export function ArtifactViewer({ state, run, client, t, lang, onClose, onSnapshot, onOpenRun, onRevisionStarted, notify }: ArtifactViewerProps) {
-  const [read, setRead] = useState<ArtifactReadResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [selection, setSelection] = useState<Anchor | null>(null)
-  const [anchor, setAnchor] = useState<Anchor | null>(null)
-  const [commentText, setCommentText] = useState('')
-  const [commentError, setCommentError] = useState<string | null>(null)
-  const [comments, setComments] = useState<PendingComment[]>([])
-  const [note, setNote] = useState('')
-  const [sending, setSending] = useState(false)
-  const [sendError, setSendError] = useState<string | null>(null)
-  const [opening, setOpening] = useState<EditorChoice | null>(null)
-  const [openResult, setOpenResult] = useState<ArtifactOpenResponse | null>(null)
-  const [openError, setOpenError] = useState<string | null>(null)
-  const readerRef = useRef<HTMLDivElement>(null)
+function actionIcon(target: ArtifactOpenTarget, opening: ArtifactOpenTarget | null, idle: IconName): IconName {
+  return opening === target ? 'rotate' : idle
+}
+
+function actionClass(target: ArtifactOpenTarget, opening: ArtifactOpenTarget | null): string | undefined {
+  return opening === target ? 'orch-spin' : undefined
+}
+
+function OpenSection({ t, copy, defaultEditor, open, activeFile, ready }: { t: Translate; copy: ArtifactViewerCopy; defaultEditor: EditorChoice; open: ArtifactOpenState; activeFile: string | null; ready: boolean }): ReactElement {
+  const { openEditor, chooseEditor, opening, openResult, openError, openTarget } = open
+  const busy = opening !== null || !ready
+  return (
+    <div className="orch-artifact-section">
+      <div className="orch-artifact-section-title"><Icon name="terminal" size={12} />{t('artifact.openSection')}</div>
+      <div className="orch-seg orch-artifact-editor-choice" role="group" aria-label={copy.editorChoiceAria}>
+        {(['vscode', 'idea'] as EditorChoice[]).map(editor => (
+          <button key={editor} type="button" className="orch-seg-btn" aria-pressed={openEditor === editor} onClick={() => { chooseEditor(editor) }} disabled={opening !== null}>
+            {editor === 'vscode' ? copy.editorVscode : copy.editorIdea}
+          </button>
+        ))}
+      </div>
+      <div className="orch-artifact-open-row">
+        <button type="button" className="orch-btn orch-btn-primary orch-btn-sm" onClick={() => { void openTarget('folder') }} disabled={busy}>
+          <Icon name={actionIcon('folder', opening, 'file')} size={12} className={actionClass('folder', opening)} />
+          {copy.openFolder}
+        </button>
+        <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => { void openTarget('file') }} disabled={busy || activeFile === null}>
+          <Icon name={actionIcon('file', opening, 'edit')} size={12} className={actionClass('file', opening)} />
+          {copy.openFile}
+        </button>
+      </div>
+      <div className="orch-hint">{t('artifact.openDefaultHint', { editor: t(EDITOR_LABEL[defaultEditor]) })}</div>
+      <div className="orch-hint">{copy.openHint}</div>
+      {openResult !== null ? (
+        <div className="orch-note" data-tone="info" role="status">
+          <Icon name="check" size={13} />
+          <span>
+            {openResult.opened ? t('artifact.openedIn', { app: openResult.app }) : t('artifact.openPrepared', { app: openResult.app })}
+            {' '}<code>{openResult.path}</code>
+          </span>
+        </div>
+      ) : null}
+      {openError !== null ? <div className="orch-note" data-tone="danger" role="alert"><Icon name="alert" size={13} /><span>{openError}</span></div> : null}
+    </div>
+  )
+}
+
+interface RevisionView {
+  status: string
+  tone: RevisionTone
+  hasRun: boolean
+  meta: string
+}
+
+function revisionView(revision: ArtifactRevision, state: OrchestratorState, t: Translate): RevisionView {
+  const revisionRun = state.runs.find(item => item.id === revision.revisionRunId)
+  const status = revisionRun?.status ?? revision.status
+  const role = state.roles.find(item => item.id === revision.plannedRoleId)?.title ?? revision.plannedRoleId
+  const skills = revision.plannedSkillIds.length > 0 ? ' · ' + revision.plannedSkillIds.join(', ') : ''
+  const plan = revision.planSource === 'teamlead-llm' ? t('artifact.planLlm') : t('artifact.planHeuristic')
+  return { status, tone: REVISION_TONE[status] ?? 'neutral', hasRun: revisionRun !== undefined, meta: t('artifact.plannedRole', { role }) + skills + ' · ' + plan }
+}
+
+function RevisionItem({ revision, state, t, lang, onOpenRun }: { revision: ArtifactRevision; state: OrchestratorState; t: Translate; lang: Lang; onOpenRun: (runId: RunId) => void }): ReactElement {
+  const view = revisionView(revision, state, t)
+  return (
+    <div className="orch-artifact-revision">
+      <div className="orch-artifact-revision-head">
+        <span className="orch-pill orch-pill-xs" data-tone={view.tone}>{t(('artifact.revStatus.' + view.status) as 'artifact.revStatus.completed')}</span>
+        <span className="orch-artifact-revision-id">{revision.id}</span>
+        <span className="orch-role-head-spacer" />
+        {view.hasRun ? (
+          <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={() => { onOpenRun(revision.revisionRunId) }}>
+            {t('artifact.openRun')}
+            <Icon name="arrowRight" size={11} />
+          </button>
+        ) : null}
+      </div>
+      <div className="orch-artifact-revision-meta">{view.meta}</div>
+      {revision.planRationale !== '' ? <div className="orch-artifact-revision-why">{revision.planRationale}</div> : null}
+      <div className="orch-hint">{t('artifact.revisionComments', { n: revision.comments.length })} · {formatClock(revision.createdAt, lang)}</div>
+      {revision.comments.map(comment => (
+        <div className="orch-artifact-revision-comment" key={comment.id}>
+          <span>{revisionCommentPrefix(comment)}{comment.text}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function RevisionHistory({ t, lang, state, revisions, onOpenRun }: { t: Translate; lang: Lang; state: OrchestratorState; revisions: readonly ArtifactRevision[]; onOpenRun: (runId: RunId) => void }): ReactElement {
+  return (
+    <div className="orch-artifact-section">
+      <div className="orch-artifact-section-title"><Icon name="layers" size={12} />{t('artifact.revisionsTitle')}</div>
+      {revisions.length === 0 ? (
+        <div className="orch-hint">{t('artifact.noRevisions')}</div>
+      ) : (
+        <div className="orch-artifact-revisions">
+          {revisions.map(revision => (
+            <RevisionItem key={revision.id} revision={revision} state={state} t={t} lang={lang} onOpenRun={onOpenRun} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SendSection({ t, editable, runStatus, revision, commentsCount }: { t: Translate; editable: boolean; runStatus: Run['status']; revision: ArtifactRevisionState; commentsCount: number }): ReactElement {
+  return (
+    <div className="orch-artifact-section orch-artifact-send">
+      <div className="orch-artifact-section-title"><Icon name="message" size={12} />{t('artifact.sendTitle')}</div>
+      <textarea
+        className="orch-textarea"
+        value={revision.note}
+        onChange={event => { revision.setNote(event.target.value) }}
+        placeholder={t('artifact.notePlaceholder')}
+        rows={2}
+        aria-label={t('artifact.noteAria')}
+        disabled={!editable || revision.sending}
+      />
+      <div className="orch-hint">{editable ? t('artifact.sendHint') : t('artifact.sendUnavailable', { status: runStatus })}</div>
+      {revision.sendError !== null ? <div className="orch-note" data-tone="danger" role="alert"><Icon name="alert" size={13} /><span>{revision.sendError}</span></div> : null}
+      <button type="button" className="orch-btn orch-btn-primary" onClick={() => { void revision.sendRevision() }} disabled={!editable || revision.sending || commentsCount === 0}>
+        <Icon name={revision.sending ? 'rotate' : 'arrowRight'} size={13} className={revision.sending ? 'orch-spin' : undefined} />
+        {revision.sending ? t('artifact.sending') : t('artifact.send', { n: commentsCount })}
+      </button>
+    </div>
+  )
+}
+
+function ArtifactSidebar({ t, lang, state, run, view }: { t: Translate; lang: Lang; state: OrchestratorState; run: Run; view: ArtifactViewState }): ReactElement {
+  const { copy, read, tabs, revision, open, editable, revisions, composer } = view
+  const workspace = read.workspace
+  const root = workspace === null ? '' : workspace.root
+  const rootName = workspace === null ? run.id : workspace.rootName
+  const tree = workspace === null ? [] : workspace.tree
+  const filesCount = workspace === null ? 0 : workspace.files.length
+  return (
+    <aside className="orch-artifact-sidebar" aria-label={copy.sidebarAria}>
+      <div className="orch-artifact-section orch-artifact-tree-section">
+        <div className="orch-artifact-section-title"><Icon name="file" size={12} />{copy.filesTitle}</div>
+        <ArtifactTree
+          copy={copy}
+          root={root}
+          rootName={rootName}
+          tree={tree}
+          filesCount={filesCount}
+          activeFile={tabs.activeFile}
+          expanded={tabs.expanded}
+          loading={read.loading}
+          onToggle={tabs.toggleFolder}
+          onOpenFile={view.selectFile}
+        />
+      </div>
+      <div className="orch-artifact-section">
+        <div className="orch-artifact-section-title"><Icon name="file" size={12} />{t('artifact.summary')}</div>
+        <div className="orch-artifact-summary">{run.artifact?.summary ?? '—'}</div>
+      </div>
+      <OpenSection t={t} copy={copy} defaultEditor={state.settings.editor.default} open={open} activeFile={tabs.activeFile} ready={read.read !== null} />
+      <RevisionHistory t={t} lang={lang} state={state} revisions={revisions} onOpenRun={view.openRevisionRun} />
+      <SendSection t={t} editable={editable} runStatus={run.status} revision={revision} commentsCount={composer.comments.length} />
+    </aside>
+  )
+}
+
+/** Keyed by run id so all workspace state resets cleanly when the viewer switches runs. */
+export function ArtifactViewer(props: ArtifactViewerProps): ReactElement {
+  return <ArtifactViewerDialog key={props.run.id} {...props} />
+}
+
+function ArtifactViewerDialog({ state, run, client, t, lang, onClose, onSnapshot, onOpenRun, onRevisionStarted, notify }: ArtifactViewerProps): ReactElement {
   const modalRef = useRef<HTMLDivElement>(null)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const sendingRef = useRef(false)
   useDialogFocus(modalRef)
-  const defaultEditor = state.settings.editor.default
-  const editable = run.status === 'completed' || run.status === 'needs_human'
-
-  const loadRead = useCallback(async (file?: string) => {
-    setLoading(true)
-    setLoadError(null)
-    try {
-      const next = await client.readArtifact({ runId: run.id, ...(file !== undefined ? { file } : {}) })
-      setRead(next)
-      setSelection(null)
-      setAnchor(null)
-    } catch (error: unknown) {
-      setLoadError(describeError(t, error))
-    } finally {
-      setLoading(false)
-    }
-  }, [client, run.id, t])
-
+  const view = useArtifactView({ state, run, client, t, lang, notify, onSnapshot, onClose, onOpenRun, onRevisionStarted })
   useEffect(() => {
-    setComments([])
-    setAnchor(null)
-    setSelection(null)
-    setOpenResult(null)
-    setOpenError(null)
-    setSendError(null)
-    void loadRead()
-  }, [loadRead])
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !sendingRef.current) {
-        event.preventDefault()
-        event.stopPropagation()
-        onClose()
-      }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || view.revision.sending) return
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => { window.removeEventListener('keydown', onKeyDown); }
-  }, [onClose])
-
-  const lines = useMemo(() => (read?.content ?? '').replace(/\r\n/g, '\n').split('\n'), [read])
-
-  const captureSelection = () => {
-    const sel = window.getSelection()
-    if (!sel || sel.isCollapsed || readerRef.current === null) {
-      setSelection(null)
-      return
-    }
-    const quote = sel.toString().trim()
-    if (quote === '') {
-      setSelection(null)
-      return
-    }
-    const node = sel.anchorNode
-    const element = node instanceof Element ? node : node?.parentElement ?? null
-    const lineEl = element?.closest('.orch-art-line') as HTMLElement | null
-    if (lineEl === null || !readerRef.current.contains(lineEl)) {
-      setSelection(null)
-      return
-    }
-    const line = Number(lineEl.dataset['line'] ?? '')
-    setSelection({
-      quote: quote.slice(0, 1000),
-      ...(Number.isFinite(line) && line > 0 ? { line } : {}),
-      ...(read?.file !== undefined ? { file: read.file } : {}),
-    })
-  }
-
-  const beginComment = (nextAnchor: Anchor) => {
-    setAnchor(nextAnchor)
-    setCommentError(null)
-    setSelection(null)
-    window.setTimeout(() => textareaRef.current?.focus(), 0)
-  }
-
-  const addComment = () => {
-    const text = commentText.trim()
-    if (anchor === null) {
-      setCommentError(t('artifact.selectHint'))
-      return
-    }
-    if (text === '') {
-      setCommentError(t('artifact.commentRequired'))
-      return
-    }
-    if (comments.length >= 12) {
-      setCommentError(t('artifact.commentsLimit'))
-      return
-    }
-    setComments(prev => [...prev, {
-      key: 'c-' + Date.now() + '-' + prev.length,
-      text,
-      ...(anchor.quote !== undefined ? { quote: anchor.quote } : {}),
-      ...(anchor.line !== undefined ? { line: anchor.line } : {}),
-      ...(anchor.file !== undefined ? { file: anchor.file } : {}),
-    }])
-    setCommentText('')
-    setAnchor(null)
-    setCommentError(null)
-    window.getSelection()?.removeAllRanges()
-  }
-
-  const removeComment = (key: string) => {
-    setComments(prev => prev.filter(comment => comment.key !== key))
-  }
-
-  const openIn = async (editor: EditorChoice) => {
-    if (opening !== null) return
-    setOpening(editor)
-    setOpenError(null)
-    setOpenResult(null)
-    try {
-      const file = read !== null && read.kind !== 'artifact-text' && read.file !== undefined ? read.file : undefined
-      const result = await client.openArtifact({ runId: run.id, editor, ...(file !== undefined ? { file } : {}) })
-      setOpenResult(result)
-      notify('info', t('artifact.openSuccess', { editor: result.app, path: result.path }))
-    } catch (error: unknown) {
-      const text = t('artifact.openError', { message: describeError(t, error) })
-      setOpenError(text)
-      notify('error', text)
-    } finally {
-      setOpening(null)
-    }
-  }
-
-  const sendRevision = async () => {
-    if (sendingRef.current || !editable) return
-    if (comments.length === 0) {
-      setSendError(t('artifact.commentsEmpty'))
-      return
-    }
-    sendingRef.current = true
-    setSending(true)
-    setSendError(null)
-    try {
-      const result = await client.requestArtifactRevision({
-        runId: run.id,
-        comments: comments.map(comment => ({
-          text: comment.text,
-          ...(comment.quote !== undefined ? { quote: comment.quote } : {}),
-          ...(comment.line !== undefined ? { line: comment.line } : {}),
-          ...(comment.file !== undefined ? { file: comment.file } : {}),
-        })),
-        ...(note.trim() !== '' ? { note: note.trim() } : {}),
-      })
-      const roleTitle = state.roles.find(role => role.id === result.revision.plannedRoleId)?.title ?? result.revision.plannedRoleId
-      onSnapshot(result.state)
-      notify('success', t('artifact.revisionSent', { role: roleTitle, count: comments.length, runId: result.run.id }))
-      onClose()
-      onRevisionStarted(result.run.id)
-    } catch (error: unknown) {
-      const text = t('artifact.revisionError', { message: describeError(t, error) })
-      setSendError(text)
-      notify('error', text)
-    } finally {
-      sendingRef.current = false
-      setSending(false)
-    }
-  }
-
-  const anchorLabel = (value: Anchor): string => {
-    if (value.line !== undefined) return t('artifact.anchorLine', { line: value.line })
-    if (value.quote !== undefined) return t('artifact.anchorQuote')
-    return t('artifact.anchorGeneral')
-  }
-
-  const revisions = read?.revisions ?? run.artifactRevisions ?? []
-  const files = read?.files ?? run.artifact?.files ?? []
-
+    return () => { window.removeEventListener('keydown', onKeyDown) }
+  }, [onClose, view.revision.sending])
+  const { copy, read, tabs, composer, revision, editable } = view
+  const playbookTitle = state.playbooks.find(playbook => playbook.id === run.playbookId)?.title ?? run.playbookId
   return (
     <div
       className="orch-modal-backdrop"
-      onMouseDown={event => { if (event.target === event.currentTarget && !sendingRef.current) onClose() }}
+      role="presentation"
+      onMouseDown={event => { if (event.target === event.currentTarget && !revision.sending) onClose() }}
     >
+      <style>{ARTIFACT_VIEWER_CSS}</style>
       <div className="orch-modal orch-artifact-modal" role="dialog" aria-modal="true" aria-label={t('artifact.title')} ref={modalRef}>
         <div className="orch-modal-head">
           <span className="orch-settings-icon"><Icon name="file" size={15} /></span>
           <div className="orch-modal-head-text">
             <h2 className="orch-modal-title">{t('artifact.title')}</h2>
-            <p className="orch-modal-sub">
-              {t('artifact.subtitle', { runId: run.id, playbook: state.playbooks.find(playbook => playbook.id === run.playbookId)?.title ?? run.playbookId })}
-            </p>
+            <p className="orch-modal-sub">{t('artifact.subtitle', { runId: run.id, playbook: playbookTitle })}</p>
           </div>
           <button type="button" className="orch-icon-btn" onClick={onClose} aria-label={t('artifact.close')} title={t('artifact.close')} data-autofocus>
             <Icon name="x" size={14} />
           </button>
         </div>
-
-        <div className="orch-artifact-body">
-          <div className="orch-artifact-main">
-            <div className="orch-artifact-toolbar">
-              <span className="orch-chip"><Icon name="book" size={11} />{read?.kind === 'artifact-text' ? 'README.md' : (read?.title ?? 'README.md')}</span>
-              {read?.file !== undefined ? <span className="orch-artifact-filepath">{read.file}</span> : null}
-              {read?.truncated === true ? <span className="orch-pill orch-pill-xs" data-tone="warn">{t('artifact.truncated')}</span> : null}
-              <span className="orch-role-head-spacer" />
-              {selection !== null ? (
-                <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={() => { beginComment(selection); }}>
-                  <Icon name="message" size={12} />
-                  {t('artifact.commentSelection')}
-                </button>
-              ) : (
-                <span className="orch-hint">{t('artifact.selectHint')}</span>
-              )}
-              <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={() => { beginComment({}); }}>
-                <Icon name="plus" size={12} />
-                {t('artifact.generalComment')}
-              </button>
-            </div>
-
-            {anchor !== null ? (
-              <div className="orch-artifact-anchor">
-                <Icon name="message" size={12} />
-                <div className="orch-artifact-anchor-text">
-                  <strong>{anchorLabel(anchor)}</strong>
-                  {anchor.quote !== undefined ? <span className="orch-artifact-quote">“{anchor.quote}”</span> : null}
-                  {anchor.file !== undefined ? <span className="orch-artifact-anchor-file">{anchor.file}</span> : null}
-                </div>
-                <button type="button" className="orch-icon-btn orch-btn-sm" onClick={() => { setAnchor(null); }} aria-label={t('artifact.anchorRemove')} title={t('artifact.anchorRemove')}>
-                  <Icon name="x" size={11} />
-                </button>
-              </div>
-            ) : null}
-
-            {loading ? (
-              <div className="orch-artifact-state"><Icon name="rotate" size={16} className="orch-spin" /> {t('artifact.loading')}</div>
-            ) : loadError !== null ? (
-              <div className="orch-note" data-tone="danger" role="alert"><Icon name="alert" size={14} /><span>{loadError}</span></div>
-            ) : read !== null ? (
-              <div
-                className="orch-art-reader"
-                ref={readerRef}
-                tabIndex={0}
-                role="region"
-                aria-label={t('artifact.readerAria')}
-                onMouseUp={captureSelection}
-                onKeyUp={captureSelection}
-              >
-                {lines.map((line, index) => {
-                  const lineNumber = index + 1
-                  return (
-                    <div className="orch-art-line" key={lineNumber} data-line={lineNumber}>
-                      <button
-                        type="button"
-                        className="orch-art-ln"
-                        aria-label={t('artifact.lineCommentAria', { line: lineNumber })}
-                        title={t('artifact.lineCommentAria', { line: lineNumber })}
-                        onClick={() => { beginComment({ line: lineNumber, ...(read.file !== undefined ? { file: read.file } : {}) }); }}
-                      >
-                        {lineNumber}
-                      </button>
-                      <span className="orch-art-text">{line === '' ? '\u00A0' : line}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            ) : null}
-
-            <div className="orch-artifact-compose">
-              <textarea
-                ref={textareaRef}
-                className="orch-textarea orch-artifact-comment-input"
-                value={commentText}
-                onChange={event => { setCommentText(event.target.value); if (commentError !== null) setCommentError(null) }}
-                onKeyDown={event => {
-                  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                    event.preventDefault()
-                    addComment()
-                  }
-                }}
-                placeholder={t('artifact.commentPlaceholder')}
-                rows={2}
-                aria-label={t('artifact.commentAria')}
-                disabled={!editable}
-              />
-              <div className="orch-artifact-compose-row">
-                <span className="orch-hint">{anchor === null ? t('artifact.selectHint') : t('artifact.commentHint')}</span>
-                <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={addComment} disabled={!editable}>
-                  <Icon name="plus" size={12} />
-                  {t('artifact.addComment')}
-                </button>
-              </div>
-              {commentError !== null ? <div className="orch-note" data-tone="danger" role="alert"><Icon name="alert" size={13} /><span>{commentError}</span></div> : null}
-            </div>
-
-            {comments.length > 0 ? (
-              <div className="orch-artifact-pending">
-                <div className="orch-artifact-section-title">
-                  <Icon name="message" size={12} />
-                  {t('artifact.pendingComments', { n: comments.length })}
-                </div>
-                {comments.map(comment => (
-                  <div className="orch-artifact-pending-item" key={comment.key}>
-                    <div className="orch-artifact-pending-head">
-                      <span className="orch-pill orch-pill-xs" data-tone="violet">
-                        {comment.line !== undefined
-                          ? t('artifact.anchorLine', { line: comment.line })
-                          : comment.quote !== undefined ? t('artifact.anchorQuote') : t('artifact.anchorGeneral')}
-                      </span>
-                      {comment.file !== undefined ? <span className="orch-artifact-anchor-file">{comment.file}</span> : null}
-                      <span className="orch-role-head-spacer" />
-                      <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={() => { removeComment(comment.key); }} disabled={sending}>
-                        <Icon name="x" size={11} />
-                        {t('artifact.removeComment')}
-                      </button>
-                    </div>
-                    {comment.quote !== undefined ? <div className="orch-artifact-quote">“{comment.quote}”</div> : null}
-                    <div className="orch-artifact-pending-text">{comment.text}</div>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </div>
-
-          <aside className="orch-artifact-side">
-            <div className="orch-artifact-section">
-              <div className="orch-artifact-section-title"><Icon name="file" size={12} />{t('artifact.summary')}</div>
-              <div className="orch-artifact-summary">{run.artifact?.summary ?? '—'}</div>
-              {files.length > 0 ? (
-                <div className="orch-artifact-files">
-                  {files.map(file => (
-                    <button
-                      key={file}
-                      type="button"
-                      className="orch-artifact-file"
-                      aria-current={read?.file === file ? 'true' : undefined}
-                      onClick={() => void loadRead(file)}
-                    >
-                      <Icon name="file" size={11} />
-                      {file}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="orch-artifact-section">
-              <div className="orch-artifact-section-title"><Icon name="terminal" size={12} />{t('artifact.openSection')}</div>
-              <div className="orch-artifact-open-row">
-                {(['vscode', 'idea'] as EditorChoice[]).map(editor => (
-                  <button
-                    key={editor}
-                    type="button"
-                    className={'orch-btn orch-btn-sm ' + (defaultEditor === editor ? 'orch-btn-primary' : 'orch-btn-secondary')}
-                    onClick={() => void openIn(editor)}
-                    disabled={opening !== null || loading || read === null}
-                  >
-                    <Icon name={opening === editor ? 'rotate' : 'edit'} size={12} className={opening === editor ? 'orch-spin' : undefined} />
-                    {t(editor === 'vscode' ? 'artifact.openVscode' : 'artifact.openIdea')}
-                  </button>
-                ))}
-              </div>
-              <div className="orch-hint">{t('artifact.openDefaultHint', { editor: t(EDITOR_LABEL[defaultEditor]) })}</div>
-              {openResult !== null ? (
-                <div className="orch-note" data-tone="info" role="status">
-                  <Icon name="check" size={13} />
-                  <span>
-                    {openResult.opened ? t('artifact.openedIn', { app: openResult.app }) : t('artifact.openPrepared', { app: openResult.app })} <code>{openResult.path}</code>
-                  </span>
-                </div>
-              ) : null}
-              {openError !== null ? (
-                <div className="orch-note" data-tone="danger" role="alert"><Icon name="alert" size={13} /><span>{openError}</span></div>
-              ) : null}
-            </div>
-
-            <div className="orch-artifact-section">
-              <div className="orch-artifact-section-title"><Icon name="layers" size={12} />{t('artifact.revisionsTitle')}</div>
-              {revisions.length === 0 ? (
-                <div className="orch-hint">{t('artifact.noRevisions')}</div>
-              ) : (
-                <div className="orch-artifact-revisions">
-                  {revisions.map(revision => {
-                    const revisionRun = state.runs.find(item => item.id === revision.revisionRunId)
-                    const status = revisionRun?.status ?? revision.status
-                    return (
-                      <div className="orch-artifact-revision" key={revision.id}>
-                        <div className="orch-artifact-revision-head">
-                          <span className="orch-pill orch-pill-xs" data-tone={REVISION_TONE[status] ?? 'neutral'}>{t(('artifact.revStatus.' + status) as 'artifact.revStatus.completed')}</span>
-                          <span className="orch-artifact-revision-id">{revision.id}</span>
-                          <span className="orch-role-head-spacer" />
-                          {revisionRun !== undefined ? (
-                            <button
-                              type="button"
-                              className="orch-btn orch-btn-ghost orch-btn-sm"
-                              onClick={() => { onClose(); onOpenRun(revision.revisionRunId) }}
-                            >
-                              {t('artifact.openRun')}
-                              <Icon name="arrowRight" size={11} />
-                            </button>
-                          ) : null}
-                        </div>
-                        <div className="orch-artifact-revision-meta">
-                          {t('artifact.plannedRole', { role: state.roles.find(role => role.id === revision.plannedRoleId)?.title ?? revision.plannedRoleId })}
-                          {revision.plannedSkillIds.length > 0 ? ' · ' + revision.plannedSkillIds.join(', ') : ''}
-                          {revision.planSource === 'teamlead-llm' ? ' · ' + t('artifact.planLlm') : ' · ' + t('artifact.planHeuristic')}
-                        </div>
-                        {revision.planRationale !== '' ? <div className="orch-artifact-revision-why">{revision.planRationale}</div> : null}
-                        <div className="orch-hint">{t('artifact.revisionComments', { n: revision.comments.length })} · {formatClock(revision.createdAt, lang)}</div>
-                        {revision.comments.map(comment => (
-                          <div className="orch-artifact-revision-comment" key={comment.id}>
-                            <span>{comment.line !== undefined ? 'L' + comment.line + ' ' : ''}{comment.quote !== undefined ? '“' + comment.quote.slice(0, 80) + '” — ' : ''}{comment.text}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="orch-artifact-section orch-artifact-send">
-              <div className="orch-artifact-section-title"><Icon name="message" size={12} />{t('artifact.sendTitle')}</div>
-              <textarea
-                className="orch-textarea"
-                value={note}
-                onChange={event => { setNote(event.target.value); }}
-                placeholder={t('artifact.notePlaceholder')}
-                rows={2}
-                aria-label={t('artifact.noteAria')}
-                disabled={!editable || sending}
-              />
-              <div className="orch-hint">
-                {editable
-                  ? t('artifact.sendHint')
-                  : t('artifact.sendUnavailable', { status: run.status })}
-              </div>
-              {sendError !== null ? <div className="orch-note" data-tone="danger" role="alert"><Icon name="alert" size={13} /><span>{sendError}</span></div> : null}
-              <button
-                type="button"
-                className="orch-btn orch-btn-primary"
-                onClick={() => void sendRevision()}
-                disabled={!editable || sending || comments.length === 0}
-              >
-                <Icon name={sending ? 'rotate' : 'arrowRight'} size={13} className={sending ? 'orch-spin' : undefined} />
-                {sending ? t('artifact.sending') : t('artifact.send', { n: comments.length })}
-              </button>
-            </div>
-          </aside>
+        <div className="orch-artifact-workspace">
+          <ArtifactSidebar t={t} lang={lang} state={state} run={run} view={view} />
+          <ArtifactEditor
+            t={t}
+            copy={copy}
+            workspace={read.workspace}
+            read={read.read}
+            activeFile={tabs.activeFile}
+            tabs={tabs.tabs}
+            loading={read.loading}
+            loadError={read.loadError}
+            editable={editable}
+            sending={revision.sending}
+            composer={composer}
+            onOpenFile={view.selectFile}
+            onCloseTab={view.closeTab}
+            onDropArtifact={view.dropArtifact}
+            onRetry={tabs.retry}
+          />
         </div>
       </div>
     </div>

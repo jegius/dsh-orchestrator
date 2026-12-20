@@ -136,9 +136,11 @@ await test('evidence seed requires sourced claims with quotes and dates, a gloss
   assert.match(evidence.description, /glossary\/term list/i)
   assert.match(evidence.description, /contradiction/i)
   assert.match(evidence.description, /misconception/i)
-  assert.match(evidence.description, /execute them with tools/i)
+  assert.match(evidence.description, /at most ~15 tool calls/i)
+  assert.match(evidence.description, /do NOT execute them now/i)
   const criteria = evidence.acceptanceCriteria.join(' ')
-  const requirements = [/source URL/i, /quote/i, /date/i, /glossary\/term list/i, /contradiction/i, /executed with tools/i]
+  const requirements = [/source URL/i, /quote/i, /date/i, /glossary\/term list/i, /contradiction/i, /2–4 short runnable examples/i]
+  assert.match(criteria, /synthesis task, which executes and verifies them with tools/i)
   for (const requirement of requirements) assert.match(criteria, requirement, 'evidence criteria missing ' + String(requirement))
 })
 
@@ -157,6 +159,8 @@ await test('synthesis seed briefs a deep plain-language article with definitions
     /runnable/i,
     /expected outputs/i,
     /verify them with tools/i,
+    /at most ~5 tool calls/i,
+    /20k–45k characters/i,
     /misconceptions/i,
     /edge cases/i,
     /recap/i,
