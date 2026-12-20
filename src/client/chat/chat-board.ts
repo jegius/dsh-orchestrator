@@ -1,10 +1,9 @@
-/** Pure chat <-> board linkage: runs referenced by the active chat transcript. */
-import type { OrchestratorState, Run } from '../../core/types.ts'
+/** Pure chat <-> board link: the active chat thread is bound to exactly one run (or is a draft). */
+import type { ChatSessionSummary, OrchestratorState, Run } from '../../core/types.ts'
 
 export interface ChatBoardLink {
   sessionId: string
   sessionTitle: string
-  /** Runs referenced by the active transcript, in conversation order (existing runs only). */
   chatRunIds: string[]
   latestRunId: string | undefined
   latestRun: Run | undefined
@@ -12,27 +11,27 @@ export interface ChatBoardLink {
 
 const EMPTY_LINK: ChatBoardLink = { sessionId: '', sessionTitle: '', chatRunIds: [], latestRunId: undefined, latestRun: undefined }
 
-function existingChatRunIds(state: OrchestratorState): string[] {
-  const known = new Set(state.runs.map(run => run.id))
-  const turnIds = (state.chat ?? []).map(turn => turn.runId)
-  return turnIds.filter((runId, index) => known.has(runId) && turnIds.indexOf(runId) === index)
+function activeThread(state: OrchestratorState): ChatSessionSummary | undefined {
+  const activeId = state.activeChatSessionId
+  if (activeId === undefined || state.chatSessions === undefined) return undefined
+  return state.chatSessions.find(item => item.id === activeId)
 }
 
 export function chatBoardLink(state: OrchestratorState | null | undefined): ChatBoardLink {
   if (state === null || state === undefined) return EMPTY_LINK
-  const chatRunIds = existingChatRunIds(state)
-  const latestRunId = chatRunIds.at(-1)
-  const session = (state.chatSessions ?? []).find(item => item.id === state.activeChatSessionId)
+  const session = activeThread(state)
+  const latestRunId = session !== undefined ? session.runId : undefined
+  const latestRun = latestRunId === undefined ? undefined : state.runs.find(run => run.id === latestRunId)
   return {
-    sessionId: state.activeChatSessionId ?? '',
-    sessionTitle: session?.title ?? '',
-    chatRunIds,
+    sessionId: session !== undefined ? session.id : (state.activeChatSessionId ?? ''),
+    sessionTitle: session !== undefined ? session.title : '',
+    chatRunIds: latestRunId === undefined ? [] : [latestRunId],
     latestRunId,
-    latestRun: latestRunId === undefined ? undefined : state.runs.find(run => run.id === latestRunId),
+    latestRun,
   }
 }
 
-/** True when the run belongs to the active chat transcript (latest or an earlier turn). */
+/** True when the run is the one bound to the active chat thread. */
 export function runIsInChat(link: ChatBoardLink, runId: string | undefined): boolean {
-  return runId !== undefined && link.chatRunIds.includes(runId)
+  return runId !== undefined && runId === link.latestRunId
 }

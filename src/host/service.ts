@@ -110,6 +110,7 @@ import { runVerificationOp } from './verification-ops.ts'
 import { OrchestratorError, badRequest, limitExceeded, notFound } from './errors.ts'
 import { MAX_REQUEST_CHARS, clip, clipText, delay, errorMessage, isActive, isCancelledRun, isTerminal, nowIso } from './service-helpers.ts'
 import { deleteChatSessionOp } from './chat-delete.ts'
+import { syncChatOnBoot } from './chat-boot.ts'
 import { mountRoutes } from './routes.ts'
 import { registerOrchestratorTools } from './tools.ts'
 export const ORCHESTRATOR_VERSION = '0.1.0'
@@ -140,12 +141,10 @@ export class OrchestratorService extends Service {
   private initialized = false
   private toolsRegistered = false
   private modelCatalogCache?: { at: number; value: ModelCatalogResponse }
-
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'orchestrator')
     this.config = config ?? {}
   }
-
   protected async [Service.init](): Promise<void> {
     const stateDir = resolveStateDir(this.config.stateDir)
     this.store = new StateStore({
@@ -158,6 +157,7 @@ export class OrchestratorService extends Service {
     this.chatStore = new ChatStore(this.store.getRootDir())
     await this.chatStore.init()
     await this.chatStore.reconcileRunLinks(new Set(this.store.getRuns().map(run => run.id)))
+    this.activeRunId = await syncChatOnBoot({ chatStore: this.chatStore, store: this.store, activeRunId: this.activeRunId })
     this.jevStatus = initialJevStatus(this.store.getSettings())
     this.jevClient = new JevClient({
       config: () => this.store.getSettings().jev,
@@ -179,18 +179,15 @@ export class OrchestratorService extends Service {
   // ---------------------------------------------------------------------
   // Lifecycle helpers
   // ---------------------------------------------------------------------
-
   private assertReady(): void {
     if (!this.initialized) throw new OrchestratorError('internal', 'Orchestrator is not initialized yet.', 503)
   }
-
   private anchorBinding(): ModelBinding | undefined {
     const roles = this.store.getRoles()
     return roles.find(r => r.id === 'teamlead' && r.enabled)?.model
       ?? roles.find(r => r.kind === 'lead' && r.enabled)?.model
       ?? roles.find(r => r.canReview && r.enabled)?.model
   }
-
   private defaultCwd(): string | undefined {
     try {
       const registry = (this.ctx as unknown as { get?: (name: string) => unknown }).get?.('workspaceRegistry') as
@@ -206,7 +203,6 @@ export class OrchestratorService extends Service {
     }
     return process.cwd()
   }
-
   private async recoverRuns(): Promise<void> {
     const runs = this.store.getRuns()
     for (const run of runs) {
@@ -223,7 +219,6 @@ export class OrchestratorService extends Service {
     if (active && this.store.getRun(active)) this.activeRunId = active
     else if (runs[0]) this.activeRunId = runs[0].id
   }
-
   private async shutdown(): Promise<void> {
     if (this.shuttingDown) return
     this.shuttingDown = true
@@ -237,13 +232,11 @@ export class OrchestratorService extends Service {
   // ---------------------------------------------------------------------
   // Tools and public state
   // ---------------------------------------------------------------------
-
   private registerTools(): void {
     if (this.toolsRegistered) return
     this.toolsRegistered = true
     registerOrchestratorTools(this.ctx, this)
   }
-
   getState(): OrchestratorState {
     this.assertReady()
     const runs = this.store.getRuns()
@@ -272,7 +265,6 @@ export class OrchestratorService extends Service {
     this.modelCatalogCache = { at: now, value }
     return value
   }
-
   health(): HealthResponse {
     this.assertReady()
     return {
@@ -287,11 +279,9 @@ export class OrchestratorService extends Service {
       },
     }
   }
-
   getRun(runId: RunId): Run | undefined {
     return this.store.getRun(runId)
   }
-
   getActiveRun(): Run | undefined {
     const id = this.activeRunId
     return id ? this.store.getRun(id) : this.store.getRuns()[0]
@@ -682,6 +672,7 @@ export class OrchestratorService extends Service {
           ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
           onUsage: usage.author.record,
           onTrace: usage.author.trace,
+          comments: this.chatStore.commentsForRun(run.id),
         })
       })
       const verification = await runVerificationOp(task, run.cwd, signal)
@@ -723,6 +714,7 @@ export class OrchestratorService extends Service {
               ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
               onUsage: reviewUsage.record,
               onTrace: reviewUsage.trace,
+              comments: this.chatStore.commentsForRun(run.id),
             })
           })
         } catch (error) {
@@ -869,6 +861,7 @@ export class OrchestratorService extends Service {
               signal: reviewSignal,
               ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
               onUsage: finalUsage.record,
+              comments: this.chatStore.commentsForRun(run.id),
             })
           })
           if (raw.modelFallback) {
@@ -1095,6 +1088,12 @@ export class OrchestratorService extends Service {
         this.emit(run, 'run.started', 'Teamlead chat message: ' + clipText(message, 140), undefined, { origin: 'chat', mode: run.mode })
         await this.persist(run)
       },
+      onComment: async (run, message) => {
+        this.emit(run, 'run.comment', 'User comment: ' + clipText(message, 300), undefined, { comment: message })
+        await this.persist(run)
+      },
+      getRun: runId => this.store.getRun(runId),
+      selectRun: async runId => { this.activeRunId = runId; await this.store.setActiveRun(runId) },
       getState: () => this.getState(),
       bumpRevision: () => { this.stateRevision += 1 },
     }
@@ -1121,6 +1120,7 @@ export class OrchestratorService extends Service {
       store: this.store,
       chatStore: this.chatStore,
       releaseRunner: runId => { this.releaseRunner(runId) },
+      selectRun: async runId => { this.activeRunId = runId; await this.store.setActiveRun(runId) },
       getState: () => this.getState(),
       bumpRevision: () => { this.stateRevision += 1 },
     }, input)

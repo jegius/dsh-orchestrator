@@ -1,6 +1,7 @@
-/** Chat transcript: empty state or exchanges with user + lead messages. */
+/** Chat transcript for the active thread: request + lead bubble + runtime comment bubbles. */
 import type { ReactElement } from 'react'
 import type { ChatTurn, OrchestratorState, Run } from '../../core/types.ts'
+import { Icon } from '../icons.tsx'
 import { formatClock } from '../model.ts'
 import type { Lang, StringKey, Translate } from '../strings.ts'
 import { CHAT_SUGGESTIONS } from './chat-selectors.ts'
@@ -9,7 +10,10 @@ import { ChatLeadMessage } from './ChatLeadMessage.tsx'
 
 export interface ChatThreadProps {
   state: OrchestratorState
-  turns: ChatTurn[]
+  run: Run | undefined
+  request: ChatTurn | undefined
+  comments: ChatTurn[]
+  draft: boolean
   leadTitle: string
   existingRun: Run | undefined
   t: Translate
@@ -20,12 +24,13 @@ export interface ChatThreadProps {
 }
 
 function UserMessage({ turn, t, lang }: { turn: ChatTurn; t: Translate; lang: Lang }): ReactElement {
+  const comment = turn.kind === 'comment'
   return (
-    <div className="orch-chat-msg orch-chat-msg-user">
+    <div className="orch-chat-msg orch-chat-msg-user" data-kind={comment ? 'comment' : 'request'}>
       <div className="orch-chat-bubble orch-chat-bubble-user">
         <div className="orch-chat-user-text">{turn.text}</div>
         <div className="orch-chat-user-meta">
-          <span>{t('chat.you')}</span>
+          <span>{comment ? t('chat.commentLabel') : t('chat.you')}</span>
           <span>{turn.mode === 'demo' ? t('chat.mode.demo') : t('chat.mode.live')}</span>
           <span>{formatClock(turn.createdAt, lang, true)}</span>
         </div>
@@ -34,18 +39,33 @@ function UserMessage({ turn, t, lang }: { turn: ChatTurn; t: Translate; lang: La
   )
 }
 
-export function ChatThread({ state, turns, leadTitle, existingRun, t, lang, onSuggestion, onOpenRun, onOpenArtifact }: ChatThreadProps): ReactElement {
-  if (turns.length === 0) {
+function CommentBubble({ comment, running, t, lang }: { comment: ChatTurn; running: boolean; t: Translate; lang: Lang }): ReactElement {
+  return (
+    <div className="orch-chat-exchange orch-chat-comment" key={comment.id}>
+      <UserMessage turn={comment} t={t} lang={lang} />
+      <div className="orch-chat-comment-note" role="status">
+        <Icon name="check" size={11} />
+        <span>{running ? t('chat.commentRecordedActive') : t('chat.commentRecorded')}</span>
+      </div>
+    </div>
+  )
+}
+
+export function ChatThread({ state, run, request, comments, draft, leadTitle, existingRun, t, lang, onSuggestion, onOpenRun, onOpenArtifact }: ChatThreadProps): ReactElement {
+  if (run === undefined) {
     return <ChatEmptyState t={t} suggestions={CHAT_SUGGESTIONS} existingRun={existingRun} onSuggestion={onSuggestion} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact} />
   }
+  const requestTurn: ChatTurn = request ?? {
+    id: 'request-' + run.id, roleId: 'teamlead', text: run.request, runId: run.id, mode: run.mode, createdAt: run.startedAt ?? run.createdAt, kind: 'request',
+  }
+  const running = run.status === 'planning' || run.status === 'running'
   return (
-    <div className="orch-chat-thread" role="log" aria-live="polite" aria-relevant="additions">
-      {turns.map(turn => (
-        <div className="orch-chat-exchange" key={turn.id}>
-          <UserMessage turn={turn} t={t} lang={lang} />
-          <ChatLeadMessage state={state} turn={turn} t={t} lang={lang} leadTitle={leadTitle} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact} />
-        </div>
-      ))}
+    <div className="orch-chat-thread" role="log" aria-live="polite" aria-relevant="additions" data-draft={draft ? 'true' : undefined}>
+      <div className="orch-chat-exchange" key={run.id}>
+        <UserMessage turn={requestTurn} t={t} lang={lang} />
+        <ChatLeadMessage state={state} run={run} comments={comments} createdAt={requestTurn.createdAt} t={t} lang={lang} leadTitle={leadTitle} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact} />
+      </div>
+      {comments.map(comment => <CommentBubble key={comment.id} comment={comment} running={running} t={t} lang={lang} />)}
     </div>
   )
 }

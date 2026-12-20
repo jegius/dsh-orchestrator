@@ -13,7 +13,6 @@ import { AppHeader } from './AppHeader.tsx'
 import { AppOverlays } from './AppOverlays.tsx'
 import { AppPanels } from './AppPanels.tsx'
 import { AppToasts } from './AppToasts.tsx'
-import { chatBoardLink } from './chat/chat-board.ts'
 import type { AppHeaderProps } from './app-header-types.ts'
 import { describeError } from './model.ts'
 import { createTranslator, detectLang, type Lang, type Translate } from './strings.ts'
@@ -22,6 +21,7 @@ import { UI_OVERRIDES_CSS } from './ui-overrides-styles.ts'
 import { useAppNavigation } from './useAppNavigation.ts'
 import { useAppPolling } from './useAppPolling.ts'
 import { useAppToasts } from './useAppToasts.ts'
+import { useChatRunSync } from './useChatRunSync.ts'
 import { useFinalGateActions } from './useFinalGateActions.ts'
 import { useRunLauncher } from './useRunLauncher.ts'
 import { useRunLifecycle } from './useRunLifecycle.ts'
@@ -46,8 +46,8 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
   const polling = useAppPolling(client)
   const toasts = useAppToasts()
   const selection = useRunSelection(polling.state)
-  const chatLink = useMemo(() => chatBoardLink(polling.state), [polling.state])
-  const nav = useAppNavigation(polling.state, selection, chatLink.latestRunId)
+  const syncRunChat = useChatRunSync({ client, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast, t })
+  const nav = useAppNavigation(polling.state, selection, syncRunChat)
   const launcher = useRunLauncher({
     client, t, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast, onRunCreated: nav.openRun, onCloseNewRun: nav.closeNewRun,
   })
@@ -56,7 +56,8 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
   })
   const onDeleted = (): void => { nav.closeArtifact(); selection.clearTask() }
   const onOpenChat = (): void => { nav.setTab('chat') }
-  const onFollowChatRun = (): void => { if (chatLink.latestRunId !== undefined) nav.openRun(chatLink.latestRunId); else nav.setTab('board') }
+  const onFollowChatRun = (): void => { nav.setTab('board') }
+  const onChatRunLinked = (runId: string | undefined): void => { selection.selectChatRun(runId); nav.closeArtifact() }
   const finalGate = useFinalGateActions({ client, t, runId: selection.selectedRun?.id, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast })
   const { cancelRun, deleteRun } = useRunLifecycle({
     client, selectedRunId: selection.selectedRun?.id, lang, t, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast,
@@ -87,7 +88,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
         onSnapshot={polling.commitSnapshot} notify={toasts.pushToast} onOpenRun={nav.openRun} onOpenArtifact={nav.openArtifact}
         onSelectTask={selection.selectTask} onCloseDetail={selection.closeDetail} onCancelRun={cancelRun} finalGate={finalGate} onRetry={onRetry} onManualAccept={onManualAccept}
         nowMs={polling.lastSync ?? 0} onStartDemo={() => { void launcher.startDemoFromEmpty() }} onNewRun={nav.openNewRun} onRefresh={polling.refresh}
-        onOpenChat={onOpenChat} onFollowChatRun={onFollowChatRun} onChatRunLinked={nav.linkChatRun}
+        onOpenChat={onOpenChat} onFollowChatRun={onFollowChatRun} onChatRunLinked={onChatRunLinked} draft={selection.draft}
       />
       <AppToasts t={t} toasts={toasts.toasts} onDismiss={toasts.dismissToast} />
       <AppOverlays

@@ -34,6 +34,8 @@ export interface TaskRunInput {
   onUsage?: (usage: ModelUsage) => void
   /** Reasoning/messages/tool calls observed from the child activation (live DSH only). */
   onTrace?: (event: AgentTraceEvent) => void
+  /** User comments posted to the lead while the run is in progress. */
+  comments?: string[]
 }
 
 export interface ReviewRunInput {
@@ -50,6 +52,8 @@ export interface ReviewRunInput {
   onUsage?: (usage: ModelUsage) => void
   /** Reasoning/messages/tool calls observed from the child activation (live DSH only). */
   onTrace?: (event: AgentTraceEvent) => void
+  /** User comments posted to the lead while the run is in progress. */
+  comments?: string[]
 }
 
 export interface FinalReviewInput {
@@ -60,6 +64,8 @@ export interface FinalReviewInput {
   cwd?: string
   /** Incremental token/activity deltas observed from the child activation (live DSH only). */
   onUsage?: (usage: ModelUsage) => void
+  /** User comments posted to the lead while the run is in progress. */
+  comments?: string[]
 }
 
 export interface ReviewRunOutput {

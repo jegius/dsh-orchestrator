@@ -142,6 +142,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
       role: input.role,
       skills: input.skills,
       ...(input.feedback !== undefined ? { revisionFeedback: input.feedback } : {}),
+      ...(input.comments !== undefined ? { comments: input.comments } : {}),
     })
     const result = await this.runChild({
       run: input.run,
@@ -187,6 +188,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
       skills: input.skills,
       priorReviews: input.priorReviews,
       round: input.round,
+      ...(input.comments !== undefined ? { comments: input.comments } : {}),
     })
     const result = await this.runChild({
       run: input.run,
@@ -212,6 +214,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
       run: input.run,
       role: input.role,
       skills: input.skills,
+      ...(input.comments !== undefined ? { comments: input.comments } : {}),
     })
     const syntheticTask: Task = {
       id: input.run.id,

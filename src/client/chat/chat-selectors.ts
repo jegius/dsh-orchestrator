@@ -1,4 +1,4 @@
-/** Pure view-model derivation for the teamlead chat (no React, no I/O). */
+/** Pure view-model derivation for the teamlead chat: the active thread belongs to one run (or is a draft). */
 import type { ArtifactRevision, ChatTurn, OrchestratorState, Run, Task } from '../../core/types.ts'
 import { isActiveRunStatus, playbookFor, runStats } from '../model.ts'
 import type { Lang, StringKey } from '../strings.ts'
@@ -6,18 +6,20 @@ import type { Lang, StringKey } from '../strings.ts'
 export const CHAT_SUGGESTIONS: readonly StringKey[] = ['chat.suggestion.1', 'chat.suggestion.2', 'chat.suggestion.3', 'chat.suggestion.4']
 
 export interface ChatOverview {
+  /** Run bound to the active chat thread (undefined for a draft new chat). */
+  run: Run | undefined
+  draft: boolean
   turns: ChatTurn[]
+  request: ChatTurn | undefined
+  comments: ChatTurn[]
   leadTitle: string
   existingRun: Run | undefined
   busy: boolean
-  lastRevision: ArtifactRevision | undefined
-  lastViewRun: Run | undefined
   lastProgress: string
 }
 
 export interface ChatLeadView {
-  run: Run | undefined
-  viewRun: Run | undefined
+  run: Run
   playbookTitle: string
   roles: string
   revisions: ArtifactRevision[]
@@ -27,6 +29,7 @@ export interface ChatLeadView {
   stats: { done: number; total: number }
   currentTask: Task | undefined
   running: boolean
+  comments: string[]
 }
 
 export function leadTitleFor(state: OrchestratorState, lang: Lang): string {
@@ -39,69 +42,71 @@ export function roleNameFor(state: OrchestratorState, roleId: string, leadTitle:
   return state.roles.find(role => role.id === roleId)?.title ?? roleId
 }
 
+/** Every run aggregates the entire current team: all enabled roles, lead first. */
+export function teamRoleIds(state: OrchestratorState): string[] {
+  const enabled = state.roles.filter(role => role.enabled)
+  const lead = enabled.find(role => role.id === 'teamlead')
+  const rest = enabled.filter(role => role.id !== 'teamlead')
+  return [...(lead !== undefined ? [lead.id] : []), ...rest.map(role => role.id)]
+}
+
+export function teamRoleNames(state: OrchestratorState, leadTitle: string): string {
+  const names = teamRoleIds(state).map(roleId => roleNameFor(state, roleId, leadTitle))
+  return names.length > 0 ? names.join(' · ') : leadTitle
+}
+
 function findRun(state: OrchestratorState, runId: string | undefined): Run | undefined {
   return runId === undefined ? undefined : state.runs.find(run => run.id === runId)
+}
+
+function activeSessionRunId(state: OrchestratorState): string | undefined {
+  const session = (state.chatSessions ?? []).find(item => item.id === state.activeChatSessionId)
+  return session?.runId
 }
 
 function currentTaskOf(run: Run): Task | undefined {
   return run.tasks.find(task => task.status === 'in_progress' || task.status === 'in_review')
 }
 
-function lastTurnView(state: OrchestratorState, lastTurn: ChatTurn | undefined): { lastRevision: ArtifactRevision | undefined; lastViewRun: Run | undefined; lastProgress: string } {
-  const lastRun = lastTurn === undefined ? undefined : findRun(state, lastTurn.runId)
-  const revisions = lastRun?.artifactRevisions ?? []
-  const lastRevision = revisions[revisions.length - 1]
-  const lastViewRun = findRun(state, lastRevision?.revisionRunId) ?? lastRun
-  if (lastViewRun === undefined) return { lastRevision, lastViewRun, lastProgress: '' }
-  const statuses = lastViewRun.tasks.map(task => task.status).join(',')
-  return { lastRevision, lastViewRun, lastProgress: statuses + ':' + lastViewRun.status + ':' + (lastRevision?.status ?? '') }
-}
-
-function existingRunFor(state: OrchestratorState): Run | undefined {
-  if ((state.chatSessions?.length ?? 0) > 1) return undefined
-  return findRun(state, state.activeRunId) ?? state.runs[0]
+function progressKey(run: Run | undefined): string {
+  if (run === undefined) return ''
+  return run.tasks.map(task => task.status).join(',') + ':' + run.status
 }
 
 export function deriveChatOverview(state: OrchestratorState, lang: Lang): ChatOverview {
+  const run = findRun(state, activeSessionRunId(state))
   const turns = state.chat ?? []
-  const lastTurn = turns[turns.length - 1]
-  const view = lastTurnView(state, lastTurn)
-  return {
-    turns,
-    leadTitle: leadTitleFor(state, lang),
-    existingRun: existingRunFor(state),
-    busy: view.lastViewRun !== undefined && isActiveRunStatus(view.lastViewRun.status),
-    lastRevision: view.lastRevision,
-    lastViewRun: view.lastViewRun,
-    lastProgress: view.lastProgress,
-  }
-}
-
-function roleNames(state: OrchestratorState, run: Run, leadTitle: string): string {
-  return run.routing.roleIds.map(roleId => roleNameFor(state, roleId, leadTitle)).join(' · ')
-}
-
-/** Derive the lead bubble view for one user turn (revision runs override the view run). */
-export function deriveChatLeadView(state: OrchestratorState, turn: ChatTurn, leadTitle: string): ChatLeadView {
-  const run = findRun(state, turn.runId)
-  if (run === undefined) {
-    return { run: undefined, viewRun: undefined, playbookTitle: '', roles: '', revisions: [], latestRevision: undefined, isRevisionView: false, artifactRun: undefined, stats: { done: 0, total: 0 }, currentTask: undefined, running: false }
-  }
-  const revisions = run.artifactRevisions ?? []
-  const latestRevision = revisions[revisions.length - 1]
-  const revisionRun = findRun(state, latestRevision?.revisionRunId)
-  const viewRun = revisionRun ?? run
+  const comments = turns.filter(turn => turn.kind === 'comment')
+  const request = turns.find(turn => turn.kind !== 'comment')
+  const existingRun = run === undefined ? (findRun(state, state.activeRunId) ?? state.runs[0]) : undefined
   return {
     run,
-    viewRun,
+    draft: run === undefined,
+    turns,
+    request,
+    comments,
+    leadTitle: leadTitleFor(state, lang),
+    existingRun,
+    busy: run !== undefined && isActiveRunStatus(run.status),
+    lastProgress: progressKey(run),
+  }
+}
+
+/** Derive the lead bubble for the run bound to the active thread (comments are shown inside it). */
+export function deriveChatLeadView(state: OrchestratorState, run: Run, leadTitle: string, comments: readonly string[] = []): ChatLeadView {
+  const revisions = run.artifactRevisions ?? []
+  const latestRevision = revisions[revisions.length - 1]
+  return {
+    run,
     playbookTitle: playbookFor(state, run).title,
-    roles: roleNames(state, run, leadTitle),
+    roles: teamRoleNames(state, leadTitle),
     revisions,
     latestRevision,
-    isRevisionView: revisionRun !== undefined,
-    artifactRun: viewRun.artifact !== undefined ? viewRun : undefined,
-    stats: runStats(viewRun),
-    currentTask: currentTaskOf(viewRun),
-    running: isActiveRunStatus(viewRun.status),
+    isRevisionView: false,
+    artifactRun: run.artifact !== undefined ? run : undefined,
+    stats: runStats(run),
+    currentTask: currentTaskOf(run),
+    running: isActiveRunStatus(run.status),
+    comments: [...comments],
   }
 }

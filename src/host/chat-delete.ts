@@ -1,4 +1,4 @@
-/** Deleting a chat session: remove its linked terminal runs (and their turns/artifacts), then the session itself. */
+/** Deleting a chat thread: remove its linked terminal run (and its artifacts/turns), then the session itself. */
 import type { ChatSessionDeleteResponse, DeleteChatSessionRequest } from '../core/chat-protocol.ts'
 import type { OrchestratorState } from '../core/types.ts'
 import { badRequest, conflict } from './errors.ts'
@@ -10,6 +10,8 @@ export interface ChatDeleteDeps {
   store: StateStore
   chatStore: ChatStore
   releaseRunner: (runId: string) => void
+  /** Sync the active run with the active chat thread after deletion (undefined for a draft). */
+  selectRun: (runId: string | undefined) => Promise<void>
   getState: () => OrchestratorState
   bumpRevision: () => void
 }
@@ -32,17 +34,19 @@ async function deleteLinkedRuns(deps: ChatDeleteDeps, runIds: readonly string[],
   await deleteLinkedRuns(deps, runIds, index + 1)
 }
 
-/** Delete a chat session together with every run linked to its turns. */
+/** Delete a chat thread together with the run bound to it (terminal runs only). */
 export async function deleteChatSessionOp(deps: ChatDeleteDeps, input: DeleteChatSessionRequest): Promise<ChatSessionDeleteResponse> {
   const sessionId = requireSessionId(input)
   const session = deps.chatStore.getSession(sessionId)
   if (session === undefined) throw badRequest('Unknown chat session: ' + sessionId)
   if (deps.chatStore.summaries().length <= 1) throw badRequest('Cannot delete the only chat session.')
-  const runIds = [...new Set(session.turns.map(turn => turn.runId))]
+  const runIds = [...new Set([...(session.runId !== undefined ? [session.runId] : []), ...session.turns.map(turn => turn.runId)])]
   const active = runIds.map(runId => deps.store.getRun(runId)).find(run => run !== undefined && (run.status === 'planning' || run.status === 'running'))
   if (active !== undefined) throw conflict('Cancel the active run before deleting this chat: ' + active.id)
   await deleteLinkedRuns(deps, runIds)
-  await deps.chatStore.deleteSession(sessionId)
+  if (deps.chatStore.getSession(sessionId) !== undefined) await deps.chatStore.deleteSession(sessionId)
+  const activeThread = deps.chatStore.activeSession()
+  await deps.selectRun(activeThread.runId)
   deps.bumpRevision()
   return { state: deps.getState() }
 }

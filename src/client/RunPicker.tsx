@@ -32,9 +32,12 @@ export function RunPicker({ state, selectedRun, t, lang, onSelectRun, cancelRun,
           {state.runs.length === 0 ? (
             <option value="">{t('run.selectorEmpty')}</option>
           ) : (
-            state.runs.map(run => (
-              <option key={run.id} value={run.id}>{clip(run.request, 48)}</option>
-            ))
+            <>
+              {selectedRun === undefined ? <option value="">{t('run.selectorDraft')}</option> : null}
+              {state.runs.map(run => (
+                <option key={run.id} value={run.id}>{clip(run.request, 48)}</option>
+              ))}
+            </>
           )}
         </select>
         <span className="orch-select-chevron" aria-hidden="true"><Icon name="chevronDown" size={13} /></span>

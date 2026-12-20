@@ -69,12 +69,26 @@ function BannerMeta({ run, view, t, lang }: { run: Run; view: RunBannerModel; t:
   )
 }
 
-function BannerLead({ run, view, t, lang }: { run: Run; view: RunBannerModel; t: Translate; lang: Lang }): ReactElement {
+function BannerTeam({ state, t }: { state: OrchestratorState; t: Translate }): ReactElement {
+  const enabled = state.roles.filter(role => role.enabled)
+  const lead = enabled.find(role => role.id === 'teamlead')
+  const rest = enabled.filter(role => role.id !== 'teamlead')
+  const roles = [...(lead !== undefined ? [lead] : []), ...rest]
+  return (
+    <div className="orch-banner-team" title={t('run.team')}>
+      <span className="orch-banner-team-label">{t('run.team')}:</span>
+      {roles.map(role => <span key={role.id} className="orch-chip">{role.title || role.id}</span>)}
+    </div>
+  )
+}
+
+function BannerLead({ state, run, view, t, lang }: { state: OrchestratorState; run: Run; view: RunBannerModel; t: Translate; lang: Lang }): ReactElement {
   return (
     <div className="orch-banner-lead">
       <BannerKicker run={run} view={view} t={t} />
       <h2 className="orch-banner-request" title={run.request}>{run.request}</h2>
       <BannerMeta run={run} view={view} t={t} lang={lang} />
+      <BannerTeam state={state} t={t} />
     </div>
   )
 }
@@ -197,7 +211,7 @@ export function RunBanner({ state, run, t, lang, nowMs, onCancelRun, onOpenArtif
   return (
     <section className="orch-banner" aria-label={t('run.selection')}>
       <div className="orch-banner-main">
-        <BannerLead run={run} view={view} t={t} lang={lang} />
+        <BannerLead state={state} run={run} view={view} t={t} lang={lang} />
         <BannerSide run={run} view={view} t={t} lang={lang} onCancelRun={onCancelRun} onOpenArtifacts={onOpenArtifacts} />
       </div>
       <BannerNotes run={run} view={view} t={t} />

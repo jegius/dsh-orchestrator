@@ -1,7 +1,6 @@
-/** Chat session business logic: create/select/delete sessions and keep the board linked to the active chat. */
+/** Chat thread actions: create a draft, select a run thread, delete a thread (with its run). */
 import { useCallback, useState } from 'react'
 import { errorMessage, type OrchestratorClient } from './api.ts'
-import { chatBoardLink } from './chat/chat-board.ts'
 import type { ChatSessionCopy } from './chat-session-strings.ts'
 import type { OrchestratorState } from '../core/types.ts'
 
@@ -24,6 +23,10 @@ export interface ChatSessionActions {
   deleteSession: (sessionId: string) => void
 }
 
+function activeSessionRun(state: OrchestratorState): string | undefined {
+  return (state.chatSessions ?? []).find(session => session.id === state.activeChatSessionId)?.runId
+}
+
 export function useChatSessionActions(input: ChatSessionActionsInput): ChatSessionActions {
   const { client, activeId, copy, onSnapshot, notify, onSessionSwitched, onRunLinked } = input
   const [busy, setBusy] = useState<ChatSessionBusy>(null)
@@ -35,7 +38,7 @@ export function useChatSessionActions(input: ChatSessionActionsInput): ChatSessi
       .then(result => {
         onSnapshot(result.state)
         onSessionSwitched()
-        onRunLinked(chatBoardLink(result.state).latestRunId)
+        onRunLinked(activeSessionRun(result.state))
         notify('success', copy.created)
       })
       .catch((error: unknown) => { notify('error', copy.error + ': ' + errorMessage(error)) })
@@ -49,7 +52,7 @@ export function useChatSessionActions(input: ChatSessionActionsInput): ChatSessi
       .then(result => {
         onSnapshot(result.state)
         onSessionSwitched()
-        onRunLinked(chatBoardLink(result.state).latestRunId)
+        onRunLinked(activeSessionRun(result.state))
       })
       .catch((error: unknown) => { notify('error', copy.error + ': ' + errorMessage(error)) })
       .finally(() => { setBusy(null) })
@@ -61,10 +64,8 @@ export function useChatSessionActions(input: ChatSessionActionsInput): ChatSessi
     void client.deleteChatSession({ sessionId })
       .then(result => {
         onSnapshot(result.state)
-        if (sessionId === activeId) {
-          onSessionSwitched()
-          onRunLinked(chatBoardLink(result.state).latestRunId)
-        }
+        if (sessionId === activeId) onSessionSwitched()
+        onRunLinked(activeSessionRun(result.state))
         notify('success', copy.deleted)
       })
       .catch((error: unknown) => { notify('error', copy.deleteError + ': ' + errorMessage(error)) })

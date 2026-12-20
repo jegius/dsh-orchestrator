@@ -48,8 +48,8 @@ export function useRunLifecycle(input: RunLifecycleInput): RunLifecycleActions {
       const response = await client.runAction(selectedRunId, { action: 'delete_run' })
       commitSnapshot(response.state)
       onDeleted()
-      const nextId = response.state.activeRunId ?? response.state.runs[0]?.id
-      if (nextId !== undefined) setSelectedRunId(nextId)
+      const nextThread = (response.state.chatSessions ?? []).find(session => session.id === response.state.activeChatSessionId)
+      if (nextThread?.runId !== undefined) setSelectedRunId(nextThread.runId)
       pushToast('success', copy.deletedToast)
       return true
     } catch (error: unknown) {

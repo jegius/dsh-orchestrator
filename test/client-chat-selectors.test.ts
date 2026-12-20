@@ -1,8 +1,8 @@
-/** Pure chat view-model selectors (extracted from ChatPanel): overview, revision view, roles, busy state. */
+/** Pure chat view-model selectors: active run thread, draft, full current team, comments and lead view. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ArtifactRevision, ChatTurn, OrchestratorState, Run, Task } from '../src/core/types.ts'
-import { deriveChatLeadView, deriveChatOverview, leadTitleFor, roleNameFor } from '../src/client/chat/chat-selectors.ts'
+import type { ArtifactRevision, ChatSessionSummary, ChatTurn, OrchestratorState, Run, Task } from '../src/core/types.ts'
+import { deriveChatLeadView, deriveChatOverview, leadTitleFor, roleNameFor, teamRoleIds, teamRoleNames } from '../src/client/chat/chat-selectors.ts'
 import { buildInitialState } from '../preview/mock-data.ts'
 
 const NOW = 1797790000000
@@ -23,58 +23,70 @@ function firstTask(state: OrchestratorState): Task {
   return task
 }
 
-function firstRun(state: OrchestratorState): Run {
-  const first = state.runs[0]
-  assert.ok(first)
-  return first
+function turn(runId: string, kind: ChatTurn['kind'] = 'request', text = 'Explain closures'): ChatTurn {
+  return { id: 'turn-1', roleId: 'teamlead', text, runId, mode: 'live', createdAt: new Date(NOW).toISOString(), kind }
 }
 
-function turn(runId: string): ChatTurn {
-  return { id: 'turn-1', roleId: 'teamlead', text: 'Explain closures', runId, mode: 'live', createdAt: new Date(NOW).toISOString() }
+function session(runId?: string, id = 's1'): ChatSessionSummary {
+  return { id, title: 'Чат', createdAt: '', updatedAt: '', turnCount: 0, ...(runId !== undefined ? { runId } : {}) }
 }
 
-await test('leadTitleFor/roleNameFor localize the teamlead and map routing roles to display titles', () => {
+await test('leadTitleFor/roleNameFor/teamRoleIds: team aggregation is the entire current enabled team, lead first', () => {
   const state = baseState()
   assert.equal(leadTitleFor(state, 'ru'), 'Тимлид')
   assert.equal(leadTitleFor(state, 'en'), state.roles.find(role => role.id === 'teamlead')?.title ?? 'Team Lead')
   assert.equal(roleNameFor(state, 'teamlead', 'Тимлид'), 'Тимлид')
   assert.notEqual(roleNameFor(state, 'reviewer', 'Тимлид'), 'reviewer')
   assert.equal(roleNameFor(state, 'unknown-role', 'Тимлид'), 'unknown-role')
+  const ids = teamRoleIds(state)
+  assert.equal(ids[0], 'teamlead', 'lead comes first')
+  const enabled = state.roles.filter(role => role.enabled).map(role => role.id)
+  assert.deepEqual([...ids].sort(), [...enabled].sort(), 'every enabled team role is included regardless of run routing')
+  const names = teamRoleNames(state, 'Тимлид')
+  for (const role of state.roles.filter(item => item.enabled)) assert.ok(role.id === 'teamlead' || names.includes(role.title) || names.includes(role.id), role.id)
 })
 
-await test('deriveChatOverview: turns, existing run shortcut, busy flag and revision progress', () => {
+await test('deriveChatOverview: bound running thread exposes run, request, comments and busy; a draft has no run', () => {
   const base = baseState()
   const active = run({ id: 'run-a', status: 'running', tasks: [{ ...firstTask(base), status: 'in_progress' }] })
-  const state: OrchestratorState = { ...base, runs: [active], chat: [turn('run-a')], activeRunId: 'run-a', chatSessions: [{ id: 's1', title: '', createdAt: '', updatedAt: '', turnCount: 1 }] }
-  const overview = deriveChatOverview(state, 'ru')
-  assert.equal(overview.turns.length, 1)
-  assert.equal(overview.leadTitle, 'Тимлид')
-  assert.equal(overview.existingRun?.id, 'run-a')
+  const bound: OrchestratorState = {
+    ...base, runs: [active], activeRunId: 'run-a',
+    chat: [turn('run-a'), turn('run-a', 'comment', 'Check the tests')],
+    chatSessions: [session('run-a')], activeChatSessionId: 's1',
+  }
+  const overview = deriveChatOverview(bound, 'ru')
+  assert.equal(overview.run?.id, 'run-a')
+  assert.equal(overview.draft, false)
   assert.equal(overview.busy, true)
-  assert.equal(overview.lastViewRun?.id, 'run-a')
-  assert.match(overview.lastProgress, /^in_progress:running:/)
+  assert.equal(overview.request?.text, 'Explain closures')
+  assert.deepEqual(overview.comments.map(item => item.text), ['Check the tests'])
+  assert.equal(overview.existingRun, undefined, 'no existing-run shortcut inside a bound thread')
+  assert.match(overview.lastProgress, /^in_progress:running/)
 
-  const multi: OrchestratorState = { ...state, chatSessions: [{ id: 's1', title: 'A', createdAt: '', updatedAt: '', turnCount: 1 }, { id: 's2', title: 'B', createdAt: '', updatedAt: '', turnCount: 0 }] }
-  assert.equal(deriveChatOverview(multi, 'ru').existingRun, undefined, 'multi-session chat hides the existing-run shortcut card')
+  const draft: OrchestratorState = { ...base, runs: [active], activeRunId: 'run-a', chat: [], chatSessions: [session(undefined, 'draft')], activeChatSessionId: 'draft' }
+  const draftOverview = deriveChatOverview(draft, 'ru')
+  assert.equal(draftOverview.run, undefined)
+  assert.equal(draftOverview.draft, true)
+  assert.equal(draftOverview.busy, false)
+  assert.equal(draftOverview.existingRun?.id, 'run-a', 'draft offers a shortcut to the current run')
 })
 
-await test('deriveChatLeadView: completed run exposes artifact, playbook, roles, stats; unknown run degrades', () => {
+await test('deriveChatLeadView: completed run exposes artifact, full team roles, stats and comments', () => {
   const base = baseState()
-  const completed = run({ id: 'run-done', status: 'completed', artifact: { summary: 'Done', content: '# Article' }, routing: { ...firstRun(base).routing, roleIds: ['researcher', 'researcher-reviewer'] } })
+  const completed = run({ id: 'run-done', status: 'completed', artifact: { summary: 'Done', content: '# Article' } })
   const state: OrchestratorState = { ...base, runs: [completed] }
-  const view = deriveChatLeadView(state, turn('run-done'), 'Тимлид')
-  assert.equal(view.run?.id, 'run-done')
-  assert.equal(view.viewRun?.id, 'run-done')
+  const view = deriveChatLeadView(state, completed, 'Тимлид', ['Please keep it short'])
+  assert.equal(view.run.id, 'run-done')
   assert.equal(view.running, false)
   assert.equal(view.isRevisionView, false)
   assert.equal(view.artifactRun?.id, 'run-done')
   assert.equal(view.playbookTitle.length > 0, true)
-  assert.match(view.roles, /Researcher/)
+  assert.equal(view.roles, teamRoleNames(state, 'Тимлид'), 'chat bubble shows the whole current team')
+  assert.deepEqual(view.comments, ['Please keep it short'])
   assert.equal(view.stats.total, completed.tasks.length)
-  assert.equal(deriveChatLeadView(state, turn('missing'), 'Тимлид').run, undefined)
 })
 
-await test('deriveChatLeadView: an active revision run overrides the source run in the chat bubble', () => {
+await test('deriveChatLeadView: running run exposes current task; revisions are listed but do not override the selected run', () => {
   const base = baseState()
   const sourceTask = base.runs[0]?.tasks[0]
   assert.ok(sourceTask)
@@ -85,13 +97,17 @@ await test('deriveChatLeadView: an active revision run overrides the source run 
   const source = run({ id: 'run-src', status: 'completed', artifact: { summary: 'Old', content: 'Old article' }, artifactRevisions: [revision] })
   const revisionRun = run({ id: 'run-rev', status: 'running', tasks: [{ ...sourceTask, status: 'in_progress', title: 'Revise article' }] })
   const state: OrchestratorState = { ...base, runs: [source, revisionRun] }
-  const view = deriveChatLeadView(state, turn('run-src'), 'Тимлид')
-  assert.equal(view.run?.id, 'run-src')
-  assert.equal(view.viewRun?.id, 'run-rev')
-  assert.equal(view.isRevisionView, true)
-  assert.equal(view.running, true)
-  assert.equal(view.artifactRun, undefined, 'revision run has no artifact yet')
-  assert.equal(view.currentTask?.title, 'Revise article')
-  assert.equal(view.latestRevision?.id, 'rev-1')
-  assert.equal(view.revisions.length, 1)
+  const sourceView = deriveChatLeadView(state, source, 'Тимлид')
+  assert.equal(sourceView.run.id, 'run-src')
+  assert.equal(sourceView.isRevisionView, false, 'the selected source run keeps its own view')
+  assert.equal(sourceView.artifactRun?.id, 'run-src')
+  assert.equal(sourceView.running, false)
+  assert.equal(sourceView.latestRevision?.id, 'rev-1')
+  assert.equal(sourceView.revisions.length, 1)
+  const revisionView = deriveChatLeadView(state, revisionRun, 'Тимлид')
+  assert.equal(revisionView.run.id, 'run-rev')
+  assert.equal(revisionView.running, true)
+  assert.equal(revisionView.currentTask?.title, 'Revise article')
+  assert.equal(revisionView.artifactRun, undefined, 'revision run has no artifact yet')
+  assert.equal(revisionView.latestRevision, undefined, 'revision run thread is independent of the source revisions list')
 })

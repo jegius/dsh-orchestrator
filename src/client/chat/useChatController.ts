@@ -1,4 +1,4 @@
-/** Teamlead chat business logic: draft, mode, send flow and derived overview. */
+/** Teamlead chat business logic: draft, mode, send flow (new run or runtime comment) and derived overview. */
 import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
 import type { OrchestratorState, RunMode } from '../../core/types.ts'
 import type { OrchestratorClient } from '../api.ts'
@@ -36,7 +36,6 @@ export function useChatController({ state, client, t, lang, onSnapshot, notify, 
   const [error, setError] = useState<string | null>(null)
   const sendingRef = useRef(false)
   const overview = useMemo(() => deriveChatOverview(state, lang), [state, lang])
-  const { busy } = overview
 
   const focusInput = useCallback((): void => { inputRef.current?.focus() }, [inputRef])
   const setInput = useCallback((value: string): void => {
@@ -50,7 +49,7 @@ export function useChatController({ state, client, t, lang, onSnapshot, notify, 
   }, [focusInput])
 
   const submit = useCallback((): Promise<void> => {
-    if (sendingRef.current || busy) return Promise.resolve()
+    if (sendingRef.current) return Promise.resolve()
     const message = input.trim()
     if (message === '') {
       setError(t('chat.messageRequired'))
@@ -75,7 +74,7 @@ export function useChatController({ state, client, t, lang, onSnapshot, notify, 
         sendingRef.current = false
         setSending(false)
       })
-  }, [busy, client, focusInput, input, mode, notify, onSnapshot, onRunLinked, t])
+  }, [client, focusInput, input, mode, notify, onSnapshot, onRunLinked, t])
 
   return { input, mode, sending, error, overview, setInput, setMode, submit, resetDraft, focusInput }
 }

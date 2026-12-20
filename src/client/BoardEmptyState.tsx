@@ -9,9 +9,26 @@ export interface EmptyStateProps {
   error?: string | undefined
   onStartDemo: () => void
   onNewRun: () => void
+  onOpenChat?: () => void
 }
 
-export function EmptyState({ t, starting, error, onStartDemo, onNewRun }: EmptyStateProps): ReactElement {
+function DraftBoard({ t, onOpenChat }: { t: Translate; onOpenChat: (() => void) | undefined }): ReactElement {
+  return (
+    <div className="orch-board-draft" role="status">
+      <Icon name="message" size={24} />
+      <div className="orch-board-draft-title">{t('board.draftTitle')}</div>
+      <div className="orch-board-draft-body">{t('board.draftBody')}</div>
+      {onOpenChat !== undefined ? (
+        <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={onOpenChat}>
+          <Icon name="message" size={12} />{t('board.draftOpenChat')}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+export function EmptyState({ t, starting, error, onStartDemo, onNewRun, onOpenChat, draft }: EmptyStateProps & { draft?: boolean }): ReactElement {
+  if (draft === true) return <DraftBoard t={t} onOpenChat={onOpenChat} />
   return (
     <div className="orch-empty">
       <div className="orch-empty-card">

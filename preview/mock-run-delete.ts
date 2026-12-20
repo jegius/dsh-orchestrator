@@ -1,7 +1,8 @@
-/** Preview delete_run implementation (mirrors host run-delete). */
+/** Preview run deletion: purge the run, its bound chat thread and revision links; keep active selection in sync. */
+import type { Run, RunId } from '../src/core/types.ts'
 import { OrchestratorApiError } from '../src/client/api.ts'
 import type { RunActionResponse } from '../src/core/protocol.ts'
-import type { OrchestratorState, Run, RunId } from '../src/core/types.ts'
+import type { OrchestratorState } from '../src/core/types.ts'
 import { clone } from './mock-data.ts'
 import type { MockChat } from './mock-chat.ts'
 
@@ -12,7 +13,6 @@ export interface MockRunDeleteHost {
   snapshot(): OrchestratorState
 }
 
-/** Delete a finished run from preview state, chat transcripts and revision links. */
 export function deleteMockRun(host: MockRunDeleteHost, run: Run): RunActionResponse {
   if (run.status === 'running' || run.status === 'planning') {
     throw new OrchestratorApiError('conflict', 'Cancel the run before deleting it.', 409)
@@ -22,9 +22,7 @@ export function deleteMockRun(host: MockRunDeleteHost, run: Run): RunActionRespo
     return { ...source, artifactRevisions: source.artifactRevisions.filter(revision => revision.revisionRunId !== run.id) }
   })
   host.chat.removeRun(run.id)
-  const activeId: RunId | undefined = host.state.activeRunId === run.id
-    ? (host.state.runs.find(candidate => candidate.status === 'running' || candidate.status === 'planning')?.id ?? host.state.runs[0]?.id)
-    : host.state.activeRunId
+  const activeId: RunId | undefined = host.chat.activeRunId() ?? host.state.runs[0]?.id
   if (activeId === undefined) delete host.state.activeRunId
   else host.state.activeRunId = activeId
   host.touch()

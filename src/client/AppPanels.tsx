@@ -43,6 +43,7 @@ export interface AppPanelsProps {
   onOpenChat: () => void
   onFollowChatRun: () => void
   onChatRunLinked: (runId: string | undefined) => void
+  draft: boolean
 }
 
 function ConnectionBanner({ t, pollError, onRefresh }: { t: Translate; pollError: unknown; onRefresh: () => void }): ReactElement {
@@ -68,7 +69,7 @@ function PanelBody(props: AppPanelsProps): ReactElement | null {
         starting={props.demoPending} startError={props.demoError}
         onSelectTask={props.onSelectTask} onCloseDetail={props.onCloseDetail} onCancelRun={props.onCancelRun} finalGate={props.finalGate} onOpenArtifact={props.onOpenArtifact}
         onRetry={props.onRetry} onManualAccept={props.onManualAccept} onStartDemo={props.onStartDemo} onNewRun={props.onNewRun}
-        onOpenChat={props.onOpenChat} onFollowChatRun={props.onFollowChatRun}
+        onOpenChat={props.onOpenChat} onFollowChatRun={props.onFollowChatRun} draft={props.draft}
       />
     )
   }

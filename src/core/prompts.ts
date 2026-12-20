@@ -52,6 +52,16 @@ function verificationRequirements(task: Task): string {
   return lines.join('\n')
 }
 
+function userCommentsBlock(comments: readonly string[] | undefined): string[] {
+  if (comments === undefined || comments.length === 0) return []
+  return [
+    '',
+    '# User comments during the run',
+    'The user sent these comments to the teamlead while the run was running; treat them as additional user instructions and address them in your work/review:',
+    ...comments.map((comment, index) => String(index + 1) + '. ' + clip(comment, 2000)),
+  ]
+}
+
 /** Build the prompt for an expert attempt, including revision context when retrying. */
 export function buildExpertPrompt(input: {
   run: Run
@@ -59,6 +69,7 @@ export function buildExpertPrompt(input: {
   role: RoleConfig
   skills: readonly SkillRecord[]
   revisionFeedback?: string
+  comments?: readonly string[]
 }): string {
   const { run, task, role, skills } = input
   const lines: string[] = []
@@ -71,6 +82,7 @@ export function buildExpertPrompt(input: {
   lines.push('')
   lines.push('Working directory: ' + (run.cwd ?? '(not set)'))
   lines.push('Playbook: ' + run.playbookId + ' · mode: ' + run.mode + ' · run: ' + run.id)
+  lines.push(...userCommentsBlock(input.comments))
   lines.push('')
   lines.push('# Task: ' + task.key + ' — ' + task.title)
   lines.push('Stage: ' + task.stage + ' · attempt: ' + task.attempts + ' · role: ' + task.roleId)
@@ -125,6 +137,7 @@ export function buildReviewerPrompt(input: {
   skills: readonly SkillRecord[]
   priorReviews?: readonly Review[]
   round?: number
+  comments?: readonly string[]
 }): string {
   const { run, task, artifact, role, skills } = input
   const round = input.round ?? task.reviews.length + 1
@@ -138,6 +151,7 @@ export function buildReviewerPrompt(input: {
   lines.push('User request:')
   lines.push(clip(run.request, 5000))
   lines.push('Playbook: ' + run.playbookId + ' · working directory: ' + (run.cwd ?? '(not set)'))
+  lines.push(...userCommentsBlock(input.comments))
   lines.push('')
   lines.push('# Task under review: ' + task.key + ' — ' + task.title)
   lines.push('Stage: ' + task.stage + ' · author role: ' + task.roleId + ' · attempt: ' + task.attempts + ' · review round: ' + round)
@@ -179,7 +193,7 @@ export function buildReviewerPrompt(input: {
 }
 
 /** Build the prompt for the final delivery gate over a complete run. */
-export function buildFinalReviewPrompt(input: { run: Run; role: RoleConfig; skills: readonly SkillRecord[] }): string {
+export function buildFinalReviewPrompt(input: { run: Run; role: RoleConfig; skills: readonly SkillRecord[]; comments?: readonly string[] }): string {
   const { run, role, skills } = input
   const lines: string[] = []
   lines.push('# Role: ' + role.title + ' (' + role.id + ') — final delivery gate')
@@ -191,6 +205,7 @@ export function buildFinalReviewPrompt(input: { run: Run; role: RoleConfig; skil
   lines.push(clip(run.request, 6000))
   lines.push('')
   lines.push('Playbook: ' + run.playbookId + ' · run: ' + run.id + ' · working directory: ' + (run.cwd ?? '(not set)'))
+  lines.push(...userCommentsBlock(input.comments))
   lines.push('')
   lines.push('# Tasks and reviews')
   for (const task of run.tasks) {

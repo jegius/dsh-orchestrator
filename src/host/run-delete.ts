@@ -1,4 +1,4 @@
-/** Deleting a finished run: purge files, drop chat turns, clean revision links, keep active selection sane. */
+/** Deleting a finished run: purge files, drop its chat thread, clean revision links, keep active selection sane. */
 import type { Run, RunId } from '../core/types.ts'
 import type { StateStore } from './store.ts'
 import type { ChatStore } from './chat-store.ts'
@@ -15,8 +15,7 @@ export async function deleteRunRecord(deps: RunDeleteDeps, runId: RunId): Promis
   if (existing === undefined) return undefined
   deps.releaseRunner(runId)
   const removed = await deps.store.deleteRun(runId)
-  const activeAfter = deps.store.getActiveRunId()
-  await deps.chatStore.removeTurnsByRun(runId)
+  const activeThread = await deps.chatStore.removeRunThread(runId)
   const sources = deps.store.getRuns().filter(run => run.artifactRevisions?.some(revision => revision.revisionRunId === runId) === true)
   await Promise.all(sources.map(async source => {
     const kept = source.artifactRevisions?.filter(revision => revision.revisionRunId !== runId) ?? []
@@ -24,6 +23,6 @@ export async function deleteRunRecord(deps: RunDeleteDeps, runId: RunId): Promis
     else delete source.artifactRevisions
     await deps.store.saveRun(source)
   }))
-  await deps.store.setActiveRun(activeAfter)
+  await deps.store.setActiveRun(activeThread.runId)
   return removed
 }

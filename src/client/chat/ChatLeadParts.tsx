@@ -64,6 +64,19 @@ export function LeadPlan({ state, run, view, leadTitle, t }: LeadPlanProps): Rea
   )
 }
 
+export function LeadComments({ view, t }: { view: ChatLeadView; t: Translate }): ReactElement | null {
+  if (view.comments.length === 0) return null
+  return (
+    <div className="orch-chat-comments" aria-label={t('chat.commentsLabel')}>
+      <div className="orch-chat-plan-label">{t('chat.commentsLabel')} <span className="orch-count-pill">{view.comments.length}</span></div>
+      <ol className="orch-chat-comments-list">
+        {view.comments.map(comment => <li key={comment} className="orch-chat-comment-text">{comment}</li>)}
+      </ol>
+      <div className="orch-hint">{view.running ? t('chat.commentsActiveHint') : t('chat.commentsTerminalHint')}</div>
+    </div>
+  )
+}
+
 function progressWidth(stats: ChatLeadView['stats']): string {
   return String(Math.max(4, Math.round((stats.done / Math.max(1, stats.total)) * 100))) + '%'
 }

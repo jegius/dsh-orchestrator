@@ -29,16 +29,17 @@ export interface BoardTabProps {
   onNewRun: () => void
   onOpenChat: () => void
   onFollowChatRun: () => void
+  draft: boolean
 }
 
 export function BoardTab(props: BoardTabProps): ReactElement {
-  const { state, run, selectedTask, t, lang, nowMs, starting, startError, onSelectTask, onCloseDetail, onCancelRun, finalGate, onOpenArtifact, onRetry, onManualAccept, onStartDemo, onNewRun, onOpenChat, onFollowChatRun } = props
+  const { state, run, selectedTask, t, lang, nowMs, starting, startError, onSelectTask, onCloseDetail, onCancelRun, finalGate, onOpenArtifact, onRetry, onManualAccept, onStartDemo, onNewRun, onOpenChat, onFollowChatRun, draft } = props
   const artifacts = useBoardArtifacts(run)
   return (
     <div className="orch-board-tab">
       <BoardChatLink state={state} run={run} t={t} lang={lang} onFollowChatRun={onFollowChatRun} onOpenChat={onOpenChat} />
       {run === undefined ? (
-        <EmptyState t={t} starting={starting} error={startError ?? undefined} onStartDemo={onStartDemo} onNewRun={onNewRun} />
+        <EmptyState t={t} starting={starting} error={startError ?? undefined} onStartDemo={onStartDemo} onNewRun={onNewRun} onOpenChat={onOpenChat} draft={draft} />
       ) : (
         <BoardView
           state={state}

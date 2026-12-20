@@ -1,6 +1,8 @@
-/** Teamlead chat session operations: send messages (each starts a run), create/select sessions. */
+/** Teamlead chat threads: one bound thread per run (runtime comments) plus drafts (first message starts a run). */
+import { randomUUID } from 'node:crypto'
 import type { ChatRequest, ChatResponse, ChatSessionResponse, CreateChatSessionRequest, SelectChatSessionRequest } from '../core/chat-protocol.ts'
 import type { CreateRunRequest, CreateRunResponse } from '../core/protocol.ts'
+import type { ChatTurn } from '../core/runtime-types.ts'
 import type { OrchestratorState, Run, RunMode } from '../core/types.ts'
 import { badRequest } from './errors.ts'
 import type { ChatStore } from './chat-store.ts'
@@ -11,6 +13,11 @@ export interface ChatDeps {
   createRun(input: CreateRunRequest): Promise<CreateRunResponse>
   /** Mark the freshly created run as chat-origin and persist/emit its start event. */
   onRunStarted(run: Run, message: string): Promise<void>
+  /** Record a runtime comment on an existing run (event + persistence; prompts pick it up). */
+  onComment(run: Run, message: string, turn: ChatTurn): Promise<void>
+  getRun(runId: string): Run | undefined
+  /** Keep the active run in sync with the selected chat thread (undefined for a draft). */
+  selectRun(runId: string | undefined): Promise<void>
   getState(): OrchestratorState
   bumpRevision(): void
 }
@@ -30,53 +37,67 @@ function parseMessage(input: ChatRequest): { message: string; mode: RunMode; pla
   return { message, mode, ...(input.playbookId !== undefined ? { playbookId: input.playbookId } : {}) }
 }
 
-function resolveSessionId(deps: ChatDeps, input: ChatRequest): string {
+function resolveSession(deps: ChatDeps, input: ChatRequest): ReturnType<ChatStore['getSession']> & object {
   const sessionId = input.sessionId === undefined ? deps.chatStore.activeSessionId() : requireSessionId(input.sessionId)
-  if (deps.chatStore.getSession(sessionId) === undefined) throw badRequest('Unknown chat session: ' + sessionId)
-  return sessionId
+  const session = deps.chatStore.getSession(sessionId)
+  if (session === undefined) throw badRequest('Unknown chat session: ' + sessionId)
+  return session
 }
 
-/** Send a chat message into a session (default active); creates an ordinary orchestrated run. */
+/** Send a message: a draft thread starts a new run; a bound thread records a runtime comment for its run. */
 export async function sendChatMessage(deps: ChatDeps, input: ChatRequest): Promise<ChatResponse> {
   const { message, mode, playbookId } = parseMessage(input)
-  const sessionId = resolveSessionId(deps, input)
-  const created = await deps.createRun({
-    request: message,
-    mode,
-    ...(playbookId !== undefined ? { playbookId } : {}),
-  })
-  const run = created.run
-  await deps.onRunStarted(run, message)
-  const turn = {
-    id: 'chat-' + run.id.slice(-8),
-    roleId: 'teamlead' as const,
-    text: message,
-    runId: run.id,
-    mode,
-    createdAt: new Date().toISOString(),
+  const session = resolveSession(deps, input)
+  if (session.runId !== undefined) {
+    const run = deps.getRun(session.runId)
+    if (run === undefined) throw badRequest('The run bound to this chat is no longer available.')
+    const turn: ChatTurn = { id: 'comment-' + randomUUID().slice(0, 8), roleId: 'teamlead', text: message, runId: run.id, mode: run.mode, createdAt: new Date().toISOString(), kind: 'comment' }
+    await deps.chatStore.appendTurn(turn, session.id)
+    await deps.onComment(run, message, turn)
+    deps.bumpRevision()
+    return { turn, run, state: deps.getState() }
   }
-  await deps.chatStore.appendTurn(turn, sessionId)
+  const created = await deps.createRun({ request: message, mode, ...(playbookId !== undefined ? { playbookId } : {}) })
+  const run = created.run
+  const turn: ChatTurn = { id: 'chat-' + run.id.slice(-8), roleId: 'teamlead', text: message, runId: run.id, mode, createdAt: new Date().toISOString(), kind: 'request' }
+  await deps.chatStore.bindSession(session.id, run.id, message)
+  await deps.chatStore.appendTurn(turn, session.id)
+  await deps.onRunStarted(run, message)
+  await deps.selectRun(run.id)
   deps.bumpRevision()
   return { turn, run, state: deps.getState() }
 }
 
-/** Open a new empty chat session; the active transcript becomes empty (context reset). */
+/** Open a new draft chat thread (no run yet); the first message starts a run bound to it. */
 export async function createChatSession(deps: ChatDeps, input: CreateChatSessionRequest = {}): Promise<ChatSessionResponse> {
   if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
   if (input.title !== undefined && typeof input.title !== 'string') throw badRequest('title must be a string.')
   if (input.title !== undefined && input.title.length > 120) throw badRequest('title is too long (max 120 characters).')
   const session = await deps.chatStore.createSession(input.title)
+  await deps.selectRun(undefined)
   deps.bumpRevision()
   return { session: summaryOfSession(session), state: deps.getState() }
 }
 
-/** Switch the active chat session; previous sessions keep their transcripts. */
+/** Select a chat thread by sessionId or by runId; the active run follows the selected thread. */
 export async function selectChatSession(deps: ChatDeps, input: SelectChatSessionRequest): Promise<ChatSessionResponse> {
   if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
+  if (input.runId !== undefined) {
+    const runId = typeof input.runId === 'string' ? input.runId.trim() : ''
+    if (runId === '') throw badRequest('runId is required.')
+    const run = deps.getRun(runId)
+    if (run === undefined) throw badRequest('Unknown run: ' + runId)
+    const session = await deps.chatStore.ensureRunSession(run)
+    await deps.chatStore.selectSession(session.id)
+    await deps.selectRun(runId)
+    deps.bumpRevision()
+    return { session: summaryOfSession(session), state: deps.getState() }
+  }
   const sessionId = requireSessionId(input.sessionId)
   const session = deps.chatStore.getSession(sessionId)
   if (session === undefined) throw badRequest('Unknown chat session: ' + sessionId)
   await deps.chatStore.selectSession(sessionId)
+  await deps.selectRun(session.runId)
   deps.bumpRevision()
   return { session: summaryOfSession(session), state: deps.getState() }
 }

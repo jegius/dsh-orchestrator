@@ -75,6 +75,8 @@ export const RUN_LIFECYCLE_EN = {
   'run.overrideNote': 'Explicit overrides were applied to this run.',
   'run.selection': 'Selected run',
   'run.empty': 'Select a run',
+  'run.selectorDraft': '— New chat (no run yet) —',
+  'run.team': 'Team',
 } as const
 
 export const RUN_LIFECYCLE_RU: Record<keyof typeof RUN_LIFECYCLE_EN, string> = {
@@ -149,4 +151,6 @@ export const RUN_LIFECYCLE_RU: Record<keyof typeof RUN_LIFECYCLE_EN, string> = {
   'run.overrideNote': 'К запуску применены явные переопределения.',
   'run.selection': 'Выбранный запуск',
   'run.empty': 'Выберите запуск',
+  'run.selectorDraft': '— Новый чат (запуска ещё нет) —',
+  'run.team': 'Команда',
 }

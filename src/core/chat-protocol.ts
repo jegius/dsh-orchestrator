@@ -21,8 +21,10 @@ export interface CreateChatSessionRequest {
   title?: string
 }
 
+/** Select a chat thread by session id, or select the thread bound to a run (runId). */
 export interface SelectChatSessionRequest {
-  sessionId: string
+  sessionId?: string
+  runId?: string
 }
 
 export interface ChatSessionResponse {

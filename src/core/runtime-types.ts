@@ -10,6 +10,8 @@ export interface ChatTurn {
   runId: RunId
   mode: RunMode
   createdAt: IsoDate
+  /** request = initial task message that created the run; comment = runtime follow-up to the lead (1:1 chat thread per run). */
+  kind?: 'request' | 'comment'
 }
 
 /** A named teamlead chat transcript; creating one resets the visible chat context. */
@@ -20,6 +22,8 @@ export interface ChatSession {
   createdAt: IsoDate
   updatedAt: IsoDate
   turns: ChatTurn[]
+  /** Bound run: a chat thread belongs to exactly one run; unbound sessions are drafts (new chat). */
+  runId?: RunId
 }
 
 export interface ChatSessionSummary {
@@ -28,6 +32,7 @@ export interface ChatSessionSummary {
   createdAt: IsoDate
   updatedAt: IsoDate
   turnCount: number
+  runId?: RunId
 }
 
 export type EditorChoice = 'vscode' | 'idea'

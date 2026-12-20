@@ -1,22 +1,18 @@
-/** Durable teamlead chat sessions: multiple independent transcripts with explicit context reset. */
+/** Durable chat threads: one bound thread per run plus unbound drafts for a new chat. */
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { atomicWrite, readJsonFile } from './store-fs.ts'
+import { autoTitle, newSession, newestSession, reconcileOne, splitMultiRunSessions, uniqueSessionId } from './chat-threads.ts'
 import type { ChatSession, ChatSessionSummary, ChatTurn } from '../core/runtime-types.ts'
+import type { Run } from '../core/types.ts'
 
 const FILE = 'chat.json'
 const MAX_TURNS_PER_SESSION = 200
-const MAX_TITLE = 60
 
 interface PersistedChat {
   version: 2
   activeSessionId: string
   sessions: ChatSession[]
-}
-
-function autoTitle(text: string): string {
-  const clean = text.replace(/\s+/g, ' ').trim()
-  return clean.length <= MAX_TITLE ? clean : clean.slice(0, MAX_TITLE - 1) + '…'
 }
 
 function isTurn(value: unknown): value is ChatTurn {
@@ -29,22 +25,8 @@ function normalizeTurns(value: unknown): ChatTurn[] {
   return Array.isArray(value) ? value.filter(isTurn) : []
 }
 
-function newSession(id: string, title: string, now: string): ChatSession {
-  return { id, title, createdAt: now, updatedAt: now, turns: [] }
-}
-
-function newestSession(sessions: readonly ChatSession[]): ChatSession | undefined {
-  return [...sessions].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))[0]
-}
-
 export function summaryOfSession(session: ChatSession): ChatSessionSummary {
-  return { id: session.id, title: session.title, createdAt: session.createdAt, updatedAt: session.updatedAt, turnCount: session.turns.length }
-}
-
-function parseLegacyTurns(turns: ChatTurn[], now: string): ChatSession {
-  const first = turns[0]
-  const last = turns[turns.length - 1]
-  return { id: 'chat-main', title: first !== undefined ? autoTitle(first.text) : '', createdAt: first?.createdAt ?? now, updatedAt: last?.createdAt ?? now, turns }
+  return { id: session.id, title: session.title, createdAt: session.createdAt, updatedAt: session.updatedAt, turnCount: session.turns.length, ...(session.runId !== undefined ? { runId: session.runId } : {}) }
 }
 
 function normalizeSession(session: ChatSession, now: string): ChatSession {
@@ -54,24 +36,41 @@ function normalizeSession(session: ChatSession, now: string): ChatSession {
     createdAt: typeof session.createdAt === 'string' ? session.createdAt : now,
     updatedAt: typeof session.updatedAt === 'string' ? session.updatedAt : now,
     turns: normalizeTurns(session.turns),
+    ...(typeof session.runId === 'string' && session.runId !== '' ? { runId: session.runId } : {}),
   }
+}
+
+function parseLegacyChat(raw: unknown[], now: string): { sessions: ChatSession[]; activeId: string } {
+  const turns = normalizeTurns(raw)
+  const session: ChatSession = { id: 'chat-main', title: turns[0] !== undefined ? autoTitle(turns[0].text) : '', createdAt: turns[0]?.createdAt ?? now, updatedAt: turns.at(-1)?.createdAt ?? now, turns }
+  return { sessions: [session], activeId: session.id }
+}
+
+function persistedSessions(value: unknown, now: string): ChatSession[] {
+  if (!Array.isArray(value)) return []
+  const out: ChatSession[] = []
+  for (const item of value) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+    const record = item as { id?: unknown }
+    if (typeof record.id !== 'string') continue
+    out.push(normalizeSession(item as ChatSession, now))
+  }
+  return out
 }
 
 function parseChatFile(raw: unknown, now: string): { sessions: ChatSession[]; activeId: string } {
-  if (Array.isArray(raw)) {
-    const legacy = parseLegacyTurns(normalizeTurns(raw), now)
-    return { sessions: [legacy], activeId: legacy.id }
-  }
+  if (Array.isArray(raw)) return parseLegacyChat(raw, now)
   if (raw === null || typeof raw !== 'object') return { sessions: [], activeId: '' }
   const persisted = raw as Partial<PersistedChat>
-  if (!Array.isArray(persisted.sessions)) return { sessions: [], activeId: '' }
-  const sessions = persisted.sessions
-    .filter((session): session is ChatSession => session !== null && typeof session === 'object' && typeof session.id === 'string')
-    .map(session => normalizeSession(session, now))
-  return { sessions, activeId: typeof persisted.activeSessionId === 'string' ? persisted.activeSessionId : '' }
+  return { sessions: persistedSessions(persisted.sessions, now), activeId: typeof persisted.activeSessionId === 'string' ? persisted.activeSessionId : '' }
 }
 
-/** Persists chat sessions in chat.json (migrates the legacy flat ChatTurn[] file). */
+export interface ReconcileOutcome {
+  removedTurns: number
+  removedSessions: number
+}
+
+/** Persists chat threads in chat.json (migrates legacy flat and multi-run files). */
 export class ChatStore {
   private sessions: ChatSession[] = []
   private activeId = ''
@@ -81,8 +80,10 @@ export class ChatStore {
   async init(): Promise<void> {
     const raw = await readJsonFile<unknown>(path.join(this.rootDir, FILE), undefined)
     const parsed = parseChatFile(raw, this.now().toISOString())
-    this.sessions = parsed.sessions.length > 0 ? parsed.sessions : [newSession('chat-' + randomUUID().slice(0, 8), '', this.now().toISOString())]
-    this.activeId = this.sessions.some(session => session.id === parsed.activeId) ? parsed.activeId : (this.sessions.at(-1)?.id ?? '')
+    const split = splitMultiRunSessions(parsed.sessions)
+    this.sessions = split.sessions.length > 0 ? split.sessions : [newSession('chat-' + randomUUID().slice(0, 8), '', this.now().toISOString())]
+    this.activeId = this.sessions.some(session => session.id === parsed.activeId) ? parsed.activeId : (newestSession(this.sessions)?.id ?? '')
+    if (split.changed) await this.save()
   }
 
   private async save(): Promise<void> {
@@ -90,31 +91,18 @@ export class ChatStore {
     await atomicWrite(path.join(this.rootDir, FILE), JSON.stringify(payload, null, 2))
   }
 
-  activeSessionId(): string {
-    return this.activeId
-  }
-
-  getSession(sessionId: string): ChatSession | undefined {
-    return this.sessions.find(session => session.id === sessionId)
-  }
-
+  activeSessionId(): string { return this.activeId }
+  getSession(sessionId: string): ChatSession | undefined { return this.sessions.find(session => session.id === sessionId) }
   activeSession(): ChatSession {
     const active = this.getSession(this.activeId) ?? this.sessions[0]
     if (active === undefined) throw new Error('No chat sessions are available.')
     return active
   }
+  activeTurns(): ChatTurn[] { return [...this.activeSession().turns] }
+  summaries(): ChatSessionSummary[] { return [...this.sessions].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0)).map(summaryOfSession) }
 
-  activeTurns(): ChatTurn[] {
-    return [...this.activeSession().turns]
-  }
-
-  summaries(): ChatSessionSummary[] {
-    return [...this.sessions].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0)).map(summaryOfSession)
-  }
-
-  async createSession(title?: string): Promise<ChatSession> {
-    const now = this.now().toISOString()
-    const session = newSession('chat-' + randomUUID().slice(0, 8), (title ?? '').trim().slice(0, MAX_TITLE), now)
+  async createSession(title?: string, runId?: string): Promise<ChatSession> {
+    const session = newSession('chat-' + randomUUID().slice(0, 8), (title ?? '').trim().slice(0, 60), this.now().toISOString(), runId)
     this.sessions = [...this.sessions, session]
     this.activeId = session.id
     await this.save()
@@ -129,53 +117,46 @@ export class ChatStore {
     return session
   }
 
-  /** Prune transcript turns whose run no longer exists; sessions left without turns are dropped (one empty chat is kept). */
-  async reconcileRunLinks(existingRunIds: ReadonlySet<string>): Promise<{ removedTurns: number; removedSessions: number }> {
-    const kept: ChatSession[] = []
-    let removedTurns = 0
-    let removedSessions = 0
-    for (const session of this.sessions) {
-      const turns = session.turns.filter(turn => existingRunIds.has(turn.runId))
-      if (turns.length === session.turns.length) { kept.push(session); continue }
-      removedTurns += session.turns.length - turns.length
-      if (turns.length > 0) { session.turns = turns; kept.push(session) } else { removedSessions += 1 }
-    }
-    if (removedTurns === 0) return { removedTurns: 0, removedSessions: 0 }
-    if (kept.length === 0) {
-      const newest = newestSession(this.sessions)
-      if (newest !== undefined) { newest.turns = []; kept.push(newest); removedSessions -= 1 }
-    }
-    this.sessions = kept
-    if (!kept.some(session => session.id === this.activeId)) this.activeId = newestSession(kept)?.id ?? ''
-    await this.save()
-    return { removedTurns, removedSessions }
+  private runSession(run: Pick<Run, 'id' | 'request' | 'createdAt'>): ChatSession {
+    return { id: uniqueSessionId(run.id, this.sessions), title: autoTitle(run.request), createdAt: run.createdAt, updatedAt: run.createdAt, turns: [], runId: run.id }
   }
 
-  /** Drop every turn linked to a deleted run; keeps empty sessions and rewrites chat.json. */
-  async removeTurnsByRun(runId: string): Promise<boolean> {
+  /** Ensure a bound thread exists for the run (empty; the request is derived from the run when no turn exists). */
+  async ensureRunSession(run: Pick<Run, 'id' | 'request' | 'createdAt'>): Promise<ChatSession> {
+    const existing = this.sessions.find(session => session.runId === run.id)
+    if (existing !== undefined) return existing
+    const session = this.runSession(run)
+    this.sessions = [...this.sessions, session]
+    await this.save()
+    return session
+  }
+
+  async ensureRunSessions(runs: readonly Pick<Run, 'id' | 'request' | 'createdAt'>[]): Promise<void> {
     let changed = false
-    for (const session of this.sessions) {
-      const kept = session.turns.filter(turn => turn.runId !== runId)
-      if (kept.length === session.turns.length) continue
-      session.turns = kept
+    for (const run of runs) {
+      if (this.sessions.some(session => session.runId === run.id)) continue
+      this.sessions.push(this.runSession(run))
       changed = true
     }
     if (changed) await this.save()
-    return changed
   }
 
-  /** Remove a session (never the last one); if it was active, switch to the newest remaining session. */
-  async deleteSession(sessionId: string): Promise<ChatSession> {
-    const session = this.getSession(sessionId)
-    if (session === undefined) throw new Error('Unknown chat session: ' + sessionId)
-    if (this.sessions.length <= 1) throw new Error('Cannot delete the only chat session.')
-    this.sessions = this.sessions.filter(candidate => candidate.id !== sessionId)
-    if (this.activeId === sessionId) {
-      const newest = [...this.sessions].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))[0]
-      this.activeId = newest?.id ?? ''
+  /** Bind the draft thread to a freshly created run; merge/drop any auto-created thread for that run. */
+  async bindSession(sessionId: string, runId: string, title?: string): Promise<ChatSession> {
+    const target = this.getSession(sessionId)
+    if (target === undefined) throw new Error('Unknown chat session: ' + sessionId)
+    const foreign = this.sessions.filter(session => session.runId === runId && session.id !== sessionId)
+    if (foreign.length > 0) {
+      const moved = foreign.flatMap(session => session.turns)
+      this.sessions = this.sessions.filter(session => session.runId !== runId || session.id === sessionId)
+      target.turns = [...moved, ...target.turns]
+      target.updatedAt = target.turns.at(-1)?.createdAt ?? target.updatedAt
     }
+    target.runId = runId
+    if (target.title.trim() === '') target.title = autoTitle(title ?? '')
+    this.activeId = target.id
     await this.save()
-    return session
+    return target
   }
 
   async appendTurn(turn: ChatTurn, sessionId?: string): Promise<ChatSession> {
@@ -187,5 +168,61 @@ export class ChatStore {
     session.updatedAt = turn.createdAt
     await this.save()
     return session
+  }
+
+  /** Runtime comments for a run in chronological order (fed into later prompts/reviews). */
+  commentsForRun(runId: string): string[] {
+    const comments: ChatTurn[] = []
+    for (const session of this.sessions) {
+      for (const turn of session.turns) {
+        if (turn.runId === runId && turn.kind === 'comment') comments.push(turn)
+      }
+    }
+    return comments.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)).map(turn => turn.text)
+  }
+
+  /** Remove a run's chat thread (run deletion); keeps/creates a valid active thread. */
+  async removeRunThread(runId: string): Promise<ChatSession> {
+    const kept: ChatSession[] = []
+    for (const session of this.sessions) {
+      if (session.runId === runId) continue
+      const turns = session.turns.filter(turn => turn.runId !== runId)
+      kept.push(turns.length === session.turns.length ? session : { ...session, turns })
+    }
+    this.sessions = kept.length > 0 ? kept : [newSession('chat-' + randomUUID().slice(0, 8), '', this.now().toISOString())]
+    if (!this.sessions.some(session => session.id === this.activeId)) this.activeId = newestSession(this.sessions)?.id ?? ''
+    await this.save()
+    return this.activeSession()
+  }
+
+  /** Remove a session (never the last one); if it was active, switch to the newest remaining session. */
+  async deleteSession(sessionId: string): Promise<ChatSession> {
+    const session = this.getSession(sessionId)
+    if (session === undefined) throw new Error('Unknown chat session: ' + sessionId)
+    if (this.sessions.length <= 1) throw new Error('Cannot delete the only chat session.')
+    this.sessions = this.sessions.filter(candidate => candidate.id !== sessionId)
+    if (this.activeId === sessionId) this.activeId = newestSession(this.sessions)?.id ?? ''
+    await this.save()
+    return session
+  }
+
+  /** Prune chat state against existing runs; bound threads of live runs survive even when empty. */
+  async reconcileRunLinks(existingRunIds: ReadonlySet<string>): Promise<ReconcileOutcome> {
+    const kept: ChatSession[] = []
+    let removedTurns = 0
+    let removedSessions = 0
+    let changed = false
+    for (const session of this.sessions) {
+      const outcome = reconcileOne(session, existingRunIds)
+      removedTurns += outcome.removedTurns
+      removedSessions += outcome.removedSessions
+      changed = changed || outcome.changed
+      if (outcome.session !== undefined) kept.push(outcome.session)
+    }
+    if (removedTurns === 0) return { removedTurns: 0, removedSessions: 0 }
+    this.sessions = kept.length > 0 ? kept : [newSession('chat-' + randomUUID().slice(0, 8), '', this.now().toISOString())]
+    if (!this.sessions.some(session => session.id === this.activeId)) this.activeId = newestSession(this.sessions)?.id ?? ''
+    if (changed) await this.save()
+    return { removedTurns, removedSessions }
   }
 }
