@@ -136,7 +136,8 @@ await test('evidence seed requires sourced claims with quotes and dates, a gloss
   assert.match(evidence.description, /glossary\/term list/i)
   assert.match(evidence.description, /contradiction/i)
   assert.match(evidence.description, /misconception/i)
-  assert.match(evidence.description, /at most ~15 tool calls/i)
+  assert.match(evidence.description, /at most ~8 tool calls/i)
+  assert.match(evidence.description, /do NOT call web_fetch/i)
   assert.match(evidence.description, /do NOT execute them now/i)
   const criteria = evidence.acceptanceCriteria.join(' ')
   const requirements = [/source URL/i, /quote/i, /date/i, /glossary\/term list/i, /contradiction/i, /2–4 short runnable examples/i]
