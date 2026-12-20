@@ -613,7 +613,7 @@ export type RunAction =
   | 'replan'
   | 'unblock'
   | 'reject_task'
-  | 'delete_run'
+  | 'delete_run' | 'accept_final' | 'retry_final_gate'
 
 export interface RunActionInput {
   action: RunAction

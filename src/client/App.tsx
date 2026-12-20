@@ -21,6 +21,7 @@ import { UI_OVERRIDES_CSS } from './ui-overrides-styles.ts'
 import { useAppNavigation } from './useAppNavigation.ts'
 import { useAppPolling } from './useAppPolling.ts'
 import { useAppToasts } from './useAppToasts.ts'
+import { useFinalGateActions } from './useFinalGateActions.ts'
 import { useRunLauncher } from './useRunLauncher.ts'
 import { useRunLifecycle } from './useRunLifecycle.ts'
 import { useRunSelection } from './useRunSelection.ts'
@@ -52,6 +53,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
     client, t, selectedRunId: selection.selectedRun?.id, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast, setSelectedRunId: selection.setSelectedRunId,
   })
   const onDeleted = (): void => { nav.closeArtifact(); selection.clearTask() }
+  const finalGate = useFinalGateActions({ client, t, runId: selection.selectedRun?.id, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast })
   const { cancelRun, deleteRun } = useRunLifecycle({
     client, selectedRunId: selection.selectedRun?.id, lang, t, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast,
     setSelectedRunId: selection.setSelectedRunId, onDeleted,
@@ -79,7 +81,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
         tab={nav.tab} state={state} selectedRun={selectedRun} selectedTask={selection.selectedTask} client={client} t={t} lang={lang}
         connection={polling.connection} pollError={polling.pollError} demoPending={launcher.demoPending} demoError={launcher.demoError}
         onSnapshot={polling.commitSnapshot} notify={toasts.pushToast} onOpenRun={nav.openRun} onOpenArtifact={nav.openArtifact}
-        onSelectTask={selection.selectTask} onCloseDetail={selection.closeDetail} onCancelRun={cancelRun} onRetry={onRetry} onManualAccept={onManualAccept}
+        onSelectTask={selection.selectTask} onCloseDetail={selection.closeDetail} onCancelRun={cancelRun} finalGate={finalGate} onRetry={onRetry} onManualAccept={onManualAccept}
         nowMs={polling.lastSync ?? 0} onStartDemo={() => { void launcher.startDemoFromEmpty() }} onNewRun={nav.openNewRun} onRefresh={polling.refresh}
       />
       <AppToasts t={t} toasts={toasts.toasts} onDismiss={toasts.dismissToast} />

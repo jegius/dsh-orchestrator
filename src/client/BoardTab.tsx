@@ -4,6 +4,7 @@ import type { OrchestratorState, Run, Task, TaskId } from '../core/types.ts'
 import { BoardView, EmptyState } from './Board.tsx'
 import type { Lang, Translate } from './strings.ts'
 import { TaskDetail } from './TaskDetail.tsx'
+import type { FinalGateActions } from './useFinalGateActions.ts'
 
 export interface BoardTabProps {
   state: OrchestratorState
@@ -17,6 +18,7 @@ export interface BoardTabProps {
   onSelectTask: (taskId: TaskId | null) => void
   onCloseDetail: () => void
   onCancelRun: () => Promise<boolean>
+  finalGate: FinalGateActions
   onRetry: (taskId: TaskId) => Promise<{ ok: boolean; error?: string }>
   onManualAccept: (taskId: TaskId, reason?: string) => Promise<{ ok: boolean; error?: string }>
   onStartDemo: () => void
@@ -24,7 +26,7 @@ export interface BoardTabProps {
 }
 
 export function BoardTab(props: BoardTabProps): ReactElement {
-  const { state, run, selectedTask, t, lang, nowMs, starting, startError, onSelectTask, onCloseDetail, onCancelRun, onRetry, onManualAccept, onStartDemo, onNewRun } = props
+  const { state, run, selectedTask, t, lang, nowMs, starting, startError, onSelectTask, onCloseDetail, onCancelRun, finalGate, onRetry, onManualAccept, onStartDemo, onNewRun } = props
   if (run === undefined) {
     return <EmptyState t={t} starting={starting} error={startError ?? undefined} onStartDemo={onStartDemo} onNewRun={onNewRun} />
   }
@@ -38,6 +40,7 @@ export function BoardTab(props: BoardTabProps): ReactElement {
       selectedTaskId={selectedTask?.id ?? null}
       onSelectTask={taskId => { onSelectTask(taskId); }}
       onCancelRun={onCancelRun}
+      finalGate={finalGate}
       detailOpen={selectedTask !== undefined}
       onCloseDetail={onCloseDetail}
       inspector={selectedTask !== undefined ? (

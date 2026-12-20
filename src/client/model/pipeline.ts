@@ -99,14 +99,27 @@ export function finalGateState(run: Run): StageState {
   return finalStageState(run)
 }
 
+/** Reason recorded by the latest human final-acceptance override (if any). */
+export function manualFinalAcceptance(run: Run): string | undefined {
+  const events = run.events ?? []
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event?.type !== 'run.manual_accept') continue
+    const reason = event.data?.['reason']
+    return typeof reason === 'string' && reason !== '' ? reason : event.message
+  }
+  return undefined
+}
+
 export function finalGateSummaryKey(run: Run): StringKey {
+  if (manualFinalAcceptance(run) !== undefined) return 'run.finalGateManual'
   const outcome = finalGateOutcome(run)
   switch (outcome) {
     case 'pass': return 'run.finalGatePass'
     case 'revise': return 'run.finalGateRevise'
     case 'reject': return 'run.finalGateReject'
     case 'escalate': return 'run.finalGateEscalate'
-    default: return run.status === 'completed' ? 'run.finalGatePass' : 'run.finalGatePending'
+    default: return run.status === 'completed' ? 'run.finalGatePass' : run.status === 'needs_human' ? 'run.finalGateHumanDecision' : 'run.finalGatePending'
   }
 }
 

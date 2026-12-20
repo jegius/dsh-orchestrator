@@ -10,6 +10,7 @@ import { BoardFinalGate } from './BoardFinalGate.tsx'
 import { RunBanner } from './BoardRunBanner.tsx'
 import { Icon } from './icons.tsx'
 import type { Lang, Translate } from './strings.ts'
+import type { FinalGateActions } from './useFinalGateActions.ts'
 import { useBoardView } from './useBoardView.ts'
 
 export { EmptyState, type EmptyStateProps } from './BoardEmptyState.tsx'
@@ -24,6 +25,7 @@ export interface BoardViewProps {
   selectedTaskId: TaskId | null
   onSelectTask: (taskId: TaskId) => void
   onCancelRun: () => Promise<boolean>
+  finalGate: FinalGateActions
   detailOpen: boolean
   onCloseDetail: () => void
   inspector?: ReactNode
@@ -38,6 +40,7 @@ export function BoardView({
   selectedTaskId,
   onSelectTask,
   onCancelRun,
+  finalGate,
   detailOpen,
   onCloseDetail,
   inspector,
@@ -46,7 +49,7 @@ export function BoardView({
   return (
     <div className="orch-board-view">
       <RunBanner state={state} run={run} t={t} lang={lang} nowMs={nowMs} onCancelRun={onCancelRun} />
-      <BoardFinalGate state={state} run={run} t={t} lang={lang} />
+      <BoardFinalGate state={state} run={run} t={t} lang={lang} actions={finalGate} onCancelRun={onCancelRun} />
       {run.tasks.length === 0 ? (
         <div className="orch-board-empty" role="status">
           <Icon name="layers" size={22} />

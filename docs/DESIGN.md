@@ -357,7 +357,7 @@ verdict = pass? ── no ──► findings (blocker/major) ──► retry bud
 3. `revise` → `changes_requested`, задача возвращается тому же эксперту с найденными замечаниями и прошлым артефактом; `attempts++`.
 4. `reject` → задача не возвращается «в тот же цикл»: тимлид перепланирует (новая задача/подход) или `needs_human`.
 5. Превышение лимита ревизий → `blocked`, эскалация; в UI видно, почему и что осталось.
-6. Финальный гейт run (для design/bugfix/coding/fullstack/research): тимлид/финальный ревьюер проверяет весь результат; `run.completed` только после `pass`. Каждая задача должна иметь независимый `pass` (source != `manual`), последние ревью без blocker/major, а финальные `criteria` должны трассировать **каждый** критерий приёмки каждой задачи. `quick_answer`/`review_only` отдельного финального гейта не имеют, но каждая задача проходит независимое ревью; manual-only задача не даёт завершить run.
+6. Финальный гейт run (для design/bugfix/coding/fullstack/research): тимлид/финальный ревьюер проверяет весь результат; `run.completed` только после `pass`. Каждая задача должна иметь независимый `pass` (source != `manual`), последние ревью без blocker/major, а финальные `criteria` должны трассировать **каждый** критерий приёмки каждой задачи. `quick_answer`/`review_only` отдельного финального гейта не имеют, но каждая задача проходит независимое ревью; manual-only задача не даёт завершить run без явного решения владельца. Эскалация `needs_human` разрешается человеком в карточке финального гейта: `accept_final` (owner override с причиной ≥3 символов: артефакт собирается, `run.completed`, события `run.manual_accept` + `run.completed`, запись/решение гейта сохраняются в аудите) или `retry_final_gate` (только для playbook-ов с финальным гейтом и при всех `done` задачах: старые `finalReviewRecord`/`finalReviewDecision` очищаются, финальный ревьюер запускается заново) или `cancel` (run → cancelled, незавершённые задачи → cancelled). `accept_final` допустим только при `run.status === needs_human` и всех `done` задачах; при blocked/changes_requested сначала нужны Retry/Manual accept задач.
 7. **Evidence:** каждый `passed`-check и каждый критерий `met`/`n/a` обязаны иметь непустое evidence; `required`-команды верификации засчитываются только по `required`-проверкам; неизвестный вердикт → escalate, не pass. Ручное принятие (`source: manual`) фиксируется как override, не как pass ревьюера; после него пайплайн может продолжить зависимые задачи, но финальный гейт потребует независимого pass.
 
 **Почему ревьюер не может «просто сказать pass»:**
@@ -937,7 +937,7 @@ DSH ctx.connection.fetch.register поддерживает только точн
 | GET | /api/orchestrator/state | снимок: settings, roles, skills, playbooks, runs, activeRunId, chat, jev, capabilities, revision |
 | POST | /api/orchestrator/runs | CreateRunRequest → {run, state} |
 | POST | /api/orchestrator/demo | {request?, playbookId?, cwd?} → {run, state} (детерминированная симуляция) |
-| POST | /api/orchestrator/actions | {runId, action, taskId?, reason?}; actions: cancel, retry_task, replan, unblock, manual_accept, reject_task |
+| POST | /api/orchestrator/actions | {runId, action, taskId?, reason?}; actions: cancel, retry_task, replan, unblock, manual_accept, accept_final, retry_final_gate, reject_task, delete_run |
 | POST | /api/orchestrator/roles | {roleId, ...UpdateRoleRequest} → {role, state} |
 | POST | /api/orchestrator/skills | UpsertSkillRequest (id есть = обновить) → {skill, state} |
 | POST | /api/orchestrator/skills/import | ImportSkillRequest → {skill, quarantine, state} |
@@ -1323,5 +1323,5 @@ Acceptance criteria:
 - Чат: live-чат отдельно не E2E-проверялся в temp (deepseek-account network); demo-чат проверен end-to-end; live использует тот же createRun, что live quick_answer.
 - Artifact viewer: реальный запуск VS Code/IDEA проверен через `dryRun` (приложения найдены); запись изменений в реальные файлы репозитория при доработке (diff/commit) остаётся M1 — revision-run создаёт новый текстовый артефакт; README-файл из `artifact.files` читается при наличии в рабочей папке.
 - Встроенные playbook'и не задают shell-команды верификации; движок умеет их запускать, но для конкретного репозитория команды нужно добавить (M1). Ревьюер при этом может запускать проверки инструментами.
-- Финальный гейт при `revise/reject` в M0/M1 эскалирует человеку, а не автоматически переоткрывает задачи.
+- Финальный гейт при `revise/reject` в M0/M1 эскалирует человеку, а не автоматически переоткрывает задачи; человек может явно принять результат (`accept_final` с причиной — owner override), повторить финальный гейт (`retry_final_gate`) или отменить/удалить запуск.
 

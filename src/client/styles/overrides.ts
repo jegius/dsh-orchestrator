@@ -124,4 +124,66 @@ export const OVERRIDES_CSS = `
   color: var(--orch-ink-3);
   flex: none;
 }
+
+.orch-final-manual {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--orch-accent-border);
+  background: var(--orch-accent-soft);
+  color: var(--orch-ink);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.orch-final-manual .orch-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--orch-accent-strong);
+}
+.orch-final-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 11px;
+  border: 1px solid var(--orch-line);
+  border-radius: 10px;
+  background: var(--orch-surface-2);
+}
+.orch-final-actions-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--orch-ink);
+}
+.orch-final-reason {
+  width: 100%;
+  min-height: 64px;
+}
+.orch-final-action-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.orch-final-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--orch-surface-2);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--orch-ink-2);
+}
+.orch-final-hint .orch-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--orch-ink-3);
+}
 `

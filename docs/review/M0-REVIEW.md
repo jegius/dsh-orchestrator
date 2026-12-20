@@ -350,3 +350,12 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - Host: service.ts 2076 -> 1193 + 12 modules (artifact/revision/run-actions/role-skill/settings/catalog/verification/scout); public API unchanged.
 - Assets: styles/strings/model/mock-data/ui split into domain modules with byte/identity-verified behavior (CSS byte-equal; 0 export/value diffs; mock simulation diffs 0).
 - Verification: 143/143 tests (+4 chat selector tests), lint 431 baseline/0 new (was 662; 80 buckets burned), file baseline 25 -> 13 files (22 438 -> 7 720 lines), arch PASS, `pnpm verify` PASS; preview E2E: smoke 16/16 + ui-panels 79/79 + skills 35/35 + extra 20/20 + artifact 47/47 + board 20/20, 0 errors; DOM snapshots Team/Settings/Skills 37/37 + 18/18 and Board/TaskDetail 24/24 + 9/9 identical; bundle 818.4 KB; remaining debt: jev-client/scout/store/mock-client, core files, tests split.
+
+---
+
+## Lead addendum 22 (2026-12-20 23:05 MSK): human resolution for the final gate (accept override / retry final gate) + task/run cancel clarity
+
+- Problem: final gate escalates to `needs_human`, but there was no human path to accept the result (only cancel/delete); `manual_accept` is task-level and cannot satisfy the independent-pass gate. Task-level cancel does not exist; run cancel cancels all unfinished tasks; `reject_task` API had no UI.
+- Added `accept_final` (needs_human + all tasks done + reason >=3: builds artifact, run completed, events `run.manual_accept` + `run.completed`, gate audit preserved, works for no-final-gate manual-only runs too) and `retry_final_gate` (needs_human + all tasks done + final gate required: clears old gate record/decision, reruns final reviewer, tasks stay done); `cancel`/`delete_run` unchanged. UI: auto-open final-gate card with reason form, "Принять результат вручную", "Повторить финальный гейт", "Отменить запуск", resolve-tasks hint and manual-override note; hooks/model/strings split cleanly (useFinalGateActions, board-model, run-lifecycle strings).
+- Docs: README "Финальный гейт: как принять или отменить", DESIGN API/semantics, verification §3.30.
+- Tests: 154/154 (7 action tests + 4 SSR view tests); lint 431/0 new; arch PASS; preview smoke 16/16 + artifact 47/47; not live-clicked in real DSH (SSR + backend unit covered).

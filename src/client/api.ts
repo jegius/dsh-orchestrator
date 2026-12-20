@@ -83,7 +83,7 @@ export interface OrchestratorClient {
   createRun(input: CreateRunRequest, signal?: AbortSignal): Promise<CreateRunResponse>
   /** POST /demo — deterministic simulated run for a first look at the board. */
   startDemo(input?: StartDemoRequest, signal?: AbortSignal): Promise<CreateRunResponse>
-  /** POST /actions — cancel / retry_task / manual_accept / replan / unblock / reject_task. */
+  /** POST /actions — cancel / retry_task / manual_accept / accept_final / retry_final_gate / replan / unblock / reject_task / delete_run. */
   runAction(runId: RunId, input: RunActionInput, signal?: AbortSignal): Promise<RunActionResponse>
   /** POST /roles — update one role; roleId travels in the body. */
   updateRole(roleId: RoleId, patch: Omit<UpdateRoleRequest, 'roleId'>, signal?: AbortSignal): Promise<RoleUpdateResponse>

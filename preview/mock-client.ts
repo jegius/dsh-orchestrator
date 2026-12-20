@@ -319,7 +319,7 @@ export class MockOrchestratorClient implements OrchestratorClient {
         return { run: clone(run), state: this.snapshot() }
       }
       default:
-        throw new OrchestratorApiError('bad_request', 'Unsupported action in preview: ' + String(input.action), 400)
+        throw new OrchestratorApiError('bad_request', 'Unsupported action in preview: ' + input.action, 400)
     }
   }
   async updateRole(roleId: string, patch: Omit<UpdateRoleRequest, 'roleId'>, signal?: AbortSignal): Promise<RoleUpdateResponse> {

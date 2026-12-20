@@ -12,6 +12,7 @@ import type { Lang, Translate } from './strings.ts'
 import { TeamPanel } from './TeamPanel.tsx'
 import type { Connection } from './useAppPolling.ts'
 import type { TabId } from './useAppNavigation.ts'
+import type { FinalGateActions } from './useFinalGateActions.ts'
 
 export interface AppPanelsProps {
   tab: TabId
@@ -33,6 +34,7 @@ export interface AppPanelsProps {
   onSelectTask: (taskId: TaskId | null) => void
   onCloseDetail: () => void
   onCancelRun: () => Promise<boolean>
+  finalGate: FinalGateActions
   onRetry: (taskId: TaskId) => Promise<{ ok: boolean; error?: string }>
   onManualAccept: (taskId: TaskId, reason?: string) => Promise<{ ok: boolean; error?: string }>
   onStartDemo: () => void
@@ -61,7 +63,7 @@ function PanelBody(props: AppPanelsProps): ReactElement | null {
       <BoardTab
         state={state} run={selectedRun} selectedTask={selectedTask} t={t} lang={lang} nowMs={nowMs}
         starting={props.demoPending} startError={props.demoError}
-        onSelectTask={props.onSelectTask} onCloseDetail={props.onCloseDetail} onCancelRun={props.onCancelRun}
+        onSelectTask={props.onSelectTask} onCloseDetail={props.onCloseDetail} onCancelRun={props.onCancelRun} finalGate={props.finalGate}
         onRetry={props.onRetry} onManualAccept={props.onManualAccept} onStartDemo={props.onStartDemo} onNewRun={props.onNewRun}
       />
     )

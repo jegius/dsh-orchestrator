@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { GateDecision, Review, Run, RunId, Task, TaskId } from '../core/types.ts'
 import type { RunActionRequest } from '../core/protocol.ts'
 import { cancelRun, recordReview } from '../core/index.ts'
+import { buildRunArtifact } from '../core/run-artifact.ts'
 import { badRequest, conflict, notFound } from './errors.ts'
 import { clip, errorMessage, isActive, isTerminal, nowIso } from './service-helpers.ts'
 import type { RunEventEmitter, RunPersister } from './ops-types.ts'
@@ -130,7 +131,6 @@ async function replanAction(context: ActionContext): Promise<Run> {
   deps.drive(runId)
   return run
 }
-
 function assertManualRunOpen(run: Run): void {
   if (run.status === 'cancelled' || run.status === 'failed' || run.status === 'completed') {
     throw conflict('Run is already ' + run.status + '; manual acceptance is not available.')
@@ -209,6 +209,64 @@ async function rejectTaskAction(context: ActionContext): Promise<Run> {
   return run
 }
 
+function assertFinalAcceptable(run: Run, action: string): void {
+  if (run.status !== 'needs_human') {
+    throw conflict('Manual final acceptance is available only when the run needs a human decision (current status: ' + run.status + ').')
+  }
+  if (run.tasks.length === 0) throw conflict('Run has no tasks; nothing to accept.')
+  const unfinished = run.tasks.filter(task => task.status !== 'done')
+  if (unfinished.length > 0) {
+    throw conflict('Resolve unfinished tasks before ' + action + ': ' + unfinished.map(task => task.key + ' (' + task.status + ')').join(', '))
+  }
+}
+
+function assertFinalRetryable(run: Run): void {
+  if (run.status !== 'needs_human') {
+    throw conflict('Retrying the final gate is available only when the run needs a human decision (current status: ' + run.status + ').')
+  }
+  if (!run.finalReview.required) {
+    throw conflict('This playbook has no separate final gate; use retry_task/replan or accept_final.')
+  }
+  if (run.tasks.length === 0 || run.tasks.some(task => task.status !== 'done')) {
+    throw conflict('All tasks must be done before retrying the final gate.')
+  }
+}
+
+/** Explicit owner override after the final gate escalated: completes the run with an audit trail, keeping the gate record. */
+async function acceptFinalAction(context: ActionContext): Promise<Run> {
+  const { deps, run, runId, reason } = context
+  assertFinalAcceptable(run, 'manual final acceptance')
+  if (reason.length < 3) throw badRequest('A reason (at least 3 characters) is required for manual final acceptance.')
+  const summary = 'Accepted manually by owner after human review: ' + reason
+  run.artifact = buildRunArtifact(run, summary)
+  run.status = 'completed'
+  run.finishedAt = nowIso()
+  run.statusReason = summary
+  deps.emit(run, 'run.manual_accept', 'Final result accepted manually by owner: ' + clip(reason, 240), undefined, {
+    reason,
+    override: 'final_gate',
+    finalGateOutcome: run.finalReviewDecision?.outcome ?? null,
+  })
+  deps.emit(run, 'run.completed', 'Run completed by owner override: ' + clip(reason, 200), undefined, { manual: true, tasks: run.tasks.length })
+  await deps.persist(run)
+  deps.releaseRunner(runId)
+  deps.notifyWaiters(runId)
+  return run
+}
+/** Re-run the final reviewer when all tasks are done and the gate escalated; clears the previous gate records. */
+async function retryFinalGateAction(context: ActionContext): Promise<Run> {
+  const { deps, run, runId, reason } = context
+  assertFinalRetryable(run)
+  run.status = 'running'
+  run.finishedAt = undefined
+  run.statusReason = undefined
+  delete run.finalReviewRecord
+  delete run.finalReviewDecision
+  deps.emit(run, 'run.final_gate_retry', 'Manual retry of the final gate' + (reason ? ' (' + clip(reason, 160) + ')' : ''), undefined, { reason: reason || null })
+  await deps.persist(run)
+  deps.drive(runId)
+  return run
+}
 function dispatchRunAction(context: ActionContext): Promise<Run> {
   switch (context.input.action) {
   case 'delete_run':
@@ -222,6 +280,10 @@ function dispatchRunAction(context: ActionContext): Promise<Run> {
     return replanAction(context)
   case 'manual_accept':
     return manualAcceptAction(context)
+  case 'accept_final':
+    return acceptFinalAction(context)
+  case 'retry_final_gate':
+    return retryFinalGateAction(context)
   case 'reject_task':
     return rejectTaskAction(context)
   default:

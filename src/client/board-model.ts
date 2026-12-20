@@ -10,6 +10,7 @@ import {
   finalGateOutcome,
   finalGateState,
   finalGateSummaryKey,
+  manualFinalAcceptance,
   playbookFor,
   routingInfo,
   runElapsedMs,
@@ -164,17 +165,39 @@ export interface FinalGateModel {
   state: StageState
   summary: string
   summaryKey: StringKey
+  manualReason: string | undefined
+  allTasksDone: boolean
+  canAccept: boolean
+  canRetry: boolean
 }
 
-/** Final-gate card data; the card is hidden when there is neither review nor decision. */
+export interface FinalGateReasonState {
+  tooShort: boolean
+  canSubmit: boolean
+}
+
+/** Reason validation for the human final-acceptance form (shared by UI and tests). */
+export function finalGateReasonState(reason: string): FinalGateReasonState {
+  const length = reason.trim().length
+  return { tooShort: length > 0 && length < 3, canSubmit: length >= 3 }
+}
+
+/** Final-gate card data plus whether a human decision is currently possible. */
 export function finalGateView(run: Run): FinalGateModel {
   const review = run.finalReviewRecord
   const decision = run.finalReviewDecision
+  const manualReason = manualFinalAcceptance(run)
+  const allTasksDone = run.tasks.length > 0 && run.tasks.every(task => task.status === 'done')
+  const needsHuman = run.status === 'needs_human'
   return {
     review,
     decision,
     state: finalGateState(run),
-    summary: review?.summary ?? decision?.reasons.join(' ') ?? '',
+    summary: manualReason ?? review?.summary ?? decision?.reasons.join(' ') ?? '',
     summaryKey: finalGateSummaryKey(run),
+    manualReason,
+    allTasksDone,
+    canAccept: needsHuman && allTasksDone,
+    canRetry: needsHuman && allTasksDone && run.finalReview.required,
   }
 }
