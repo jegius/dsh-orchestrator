@@ -362,9 +362,12 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 
 ---
 
-## Lead addendum 23 (2026-12-20 23:55 MSK): chat ↔ board linkage + deleting chats/runs from history
+---
+
+## Lead addendum 23 (2026-12-21 00:10 MSK): chat ↔ board linkage + deleting chats/runs from history
 
 - User: "сделай связку текущего чата с доской… так же в истории чатов лежат два запуска которые не удаляются — исправь".
 - Added chatBoardLink/runIsInChat, chat→board bar, board chat context bar with "Доска чата"/"К чату", auto-follow on board tab/session switch/new message, explicit run selection still wins until next board entry.
-- Added chat session deletion with cascade of linked terminal runs (POST /chat/sessions/delete, deleteChatSessionOp, ChatStore.deleteSession, 409 for active runs, last session protected), inline per-row delete + confirm in the session picker, mock parity, tests (chat-board 3, chat-delete 4, host route assertions, preview E2E 19/19).
-- Verified root cause of "runs in history not deleted": deleting a run from the top bar already purges turns from every session (new regression test); old runs were stuck because whole chat sessions could not be deleted and run deletion required selecting each run. Cleaned the two old chat sessions (chat-main, chat-d4668245) and their 4 linked runs after the offline cascade, keeping the active empty chat and the delivered run-b9d19760 artifact run; HMR reloaded the new client.
+- Added chat session deletion with cascade of linked terminal runs (POST /chat/sessions/delete, deleteChatSessionOp, ChatStore.deleteSession, 409 for active runs, last session protected), inline per-row delete + confirm in the session picker, mock parity, tests (chat-board 3, chat-delete 6 incl. reconcile, host route assertions, preview E2E 19/19).
+- Root cause of stuck history: whole chat sessions could not be deleted; deleting a run required selecting it; and sessions with turns pointing to missing runs stayed forever. Added boot-time reconcileRunLinks (prunes dangling turns, drops orphaned sessions, keeps one empty chat, repairs active session) called from service init.
+- Cleanup: 4 old chat runs removed; old in-memory plugin overwrote chat.json with orphaned sessions after an offline delete, so reconcile on the next HMR removed the live/old sessions with dangling turns; final state: only active empty chat (chat-e76316f6), delivered run-b9d19760 kept, backups under /tmp/orch-chat-cleanup-*. HMR reloaded client and host; 163 tests, lint 431/0 new, arch PASS, verify PASS.

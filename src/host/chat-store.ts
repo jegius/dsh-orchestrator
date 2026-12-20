@@ -33,6 +33,10 @@ function newSession(id: string, title: string, now: string): ChatSession {
   return { id, title, createdAt: now, updatedAt: now, turns: [] }
 }
 
+function newestSession(sessions: readonly ChatSession[]): ChatSession | undefined {
+  return [...sessions].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))[0]
+}
+
 export function summaryOfSession(session: ChatSession): ChatSessionSummary {
   return { id: session.id, title: session.title, createdAt: session.createdAt, updatedAt: session.updatedAt, turnCount: session.turns.length }
 }
@@ -123,6 +127,28 @@ export class ChatStore {
     this.activeId = session.id
     await this.save()
     return session
+  }
+
+  /** Prune transcript turns whose run no longer exists; sessions left without turns are dropped (one empty chat is kept). */
+  async reconcileRunLinks(existingRunIds: ReadonlySet<string>): Promise<{ removedTurns: number; removedSessions: number }> {
+    const kept: ChatSession[] = []
+    let removedTurns = 0
+    let removedSessions = 0
+    for (const session of this.sessions) {
+      const turns = session.turns.filter(turn => existingRunIds.has(turn.runId))
+      if (turns.length === session.turns.length) { kept.push(session); continue }
+      removedTurns += session.turns.length - turns.length
+      if (turns.length > 0) { session.turns = turns; kept.push(session) } else { removedSessions += 1 }
+    }
+    if (removedTurns === 0) return { removedTurns: 0, removedSessions: 0 }
+    if (kept.length === 0) {
+      const newest = newestSession(this.sessions)
+      if (newest !== undefined) { newest.turns = []; kept.push(newest); removedSessions -= 1 }
+    }
+    this.sessions = kept
+    if (!kept.some(session => session.id === this.activeId)) this.activeId = newestSession(kept)?.id ?? ''
+    await this.save()
+    return { removedTurns, removedSessions }
   }
 
   /** Drop every turn linked to a deleted run; keeps empty sessions and rewrites chat.json. */

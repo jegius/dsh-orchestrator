@@ -152,3 +152,51 @@ await test('deleting a run from history removes its turns from every chat sessio
     await rm(ctx.root, { recursive: true, force: true })
   }
 })
+
+await test('reconcileRunLinks: prunes missing-run turns, drops orphaned sessions, keeps mixed/empty sessions and repairs the active chat', async () => {
+  const ctx = await setup()
+  try {
+    await ctx.store.saveRun(runFixture('run-keep', 'completed'))
+    const empty = ctx.chatStore.summaries()[0]
+    assert.ok(empty)
+    const orphan = await ctx.chatStore.createSession('Осиротевший')
+    await ctx.chatStore.appendTurn(turn('t1', 'run-gone-a'), orphan.id)
+    await ctx.chatStore.appendTurn(turn('t2', 'run-gone-b'), orphan.id)
+    const mixed = await ctx.chatStore.createSession('Смешанный')
+    await ctx.chatStore.appendTurn(turn('t3', 'run-gone-a'), mixed.id)
+    await ctx.chatStore.appendTurn(turn('t4', 'run-keep'), mixed.id)
+    await ctx.chatStore.selectSession(orphan.id)
+    const result = await ctx.chatStore.reconcileRunLinks(new Set(['run-keep']))
+    assert.deepEqual(result, { removedTurns: 3, removedSessions: 1 })
+    assert.equal(ctx.chatStore.getSession(orphan.id), undefined, 'session with only dangling turns is removed')
+    assert.deepEqual(ctx.chatStore.getSession(mixed.id)?.turns.map(item => item.id), ['t4'], 'valid turn survives')
+    assert.deepEqual(ctx.chatStore.getSession(empty.id)?.turns, [], 'originally empty session is kept')
+    assert.equal(ctx.chatStore.activeSessionId(), empty.id, 'deleted active chat falls back to a kept session')
+    assert.equal(ctx.chatStore.summaries().length, 2)
+  } finally {
+    await rm(ctx.root, { recursive: true, force: true })
+  }
+})
+
+await test('reconcileRunLinks: keeps one empty chat when every session is orphaned and is idempotent', async () => {
+  const ctx = await setup()
+  try {
+    const initial = ctx.chatStore.summaries()[0]
+    assert.ok(initial)
+    await ctx.chatStore.appendTurn(turn('t0', 'run-gone-a'), initial.id)
+    const orphan = await ctx.chatStore.createSession('Осиротевший')
+    await ctx.chatStore.appendTurn(turn('t1', 'run-gone-b'), orphan.id)
+    await ctx.chatStore.selectSession(orphan.id)
+    const first = await ctx.chatStore.reconcileRunLinks(new Set())
+    assert.deepEqual(first, { removedTurns: 2, removedSessions: 1 })
+    assert.equal(ctx.chatStore.summaries().length, 1, 'one empty chat remains')
+    assert.deepEqual(ctx.chatStore.activeTurns(), [])
+    const onlyId = ctx.chatStore.activeSessionId()
+    assert.ok(ctx.chatStore.getSession(onlyId) !== undefined)
+    const second = await ctx.chatStore.reconcileRunLinks(new Set())
+    assert.deepEqual(second, { removedTurns: 0, removedSessions: 0 }, 'second pass changes nothing')
+    assert.equal(ctx.chatStore.activeSessionId(), onlyId)
+  } finally {
+    await rm(ctx.root, { recursive: true, force: true })
+  }
+})

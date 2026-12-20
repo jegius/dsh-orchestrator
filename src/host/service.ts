@@ -157,6 +157,7 @@ export class OrchestratorService extends Service {
     await this.store.init()
     this.chatStore = new ChatStore(this.store.getRootDir())
     await this.chatStore.init()
+    await this.chatStore.reconcileRunLinks(new Set(this.store.getRuns().map(run => run.id)))
     this.jevStatus = initialJevStatus(this.store.getSettings())
     this.jevClient = new JevClient({
       config: () => this.store.getSettings().jev,
@@ -175,7 +176,6 @@ export class OrchestratorService extends Service {
     this.initialized = true
     void this.refreshJevStatus()
   }
-
   // ---------------------------------------------------------------------
   // Lifecycle helpers
   // ---------------------------------------------------------------------
