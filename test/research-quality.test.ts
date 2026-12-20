@@ -136,8 +136,8 @@ await test('evidence seed requires sourced claims with quotes and dates, a gloss
   assert.match(evidence.description, /glossary\/term list/i)
   assert.match(evidence.description, /contradiction/i)
   assert.match(evidence.description, /misconception/i)
-  assert.match(evidence.description, /at most ~8/i)
-  assert.match(evidence.description, /do NOT call web_fetch/i)
+  assert.match(evidence.description, /closed-book mode/i)
+  assert.match(evidence.description, /do NOT call any tools/i)
   assert.match(evidence.description, /do NOT execute them now/i)
   const criteria = evidence.acceptanceCriteria.join(' ')
   const requirements = [/source URL/i, /quote/i, /date/i, /glossary\/term list/i, /contradiction/i, /2–4 short runnable examples/i]
@@ -159,8 +159,8 @@ await test('synthesis seed briefs a deep plain-language article with definitions
     /analog/i,
     /runnable/i,
     /expected outputs/i,
-    /verify them with tools/i,
-    /at most ~5 tool calls/i,
+    /closed-book mode/i,
+    /do NOT call any tools/i,
     /20k–45k characters/i,
     /misconceptions/i,
     /edge cases/i,
@@ -181,7 +181,7 @@ await test('synthesis seed briefs a deep plain-language article with definitions
     /every technical term/i,
     /unexplained jargon/i,
     /runnable/i,
-    /executed with tools/i,
+    /expected outputs/i,
     /sources section/i,
     /misconception/i,
     /edge case/i,

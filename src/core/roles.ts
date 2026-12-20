@@ -72,7 +72,7 @@ export const BUILTIN_ROLES: RoleConfig[] = [
     kind: 'expert',
     systemPrompt: [
       'You are a careful researcher. Separate facts from opinions, attach sources with URLs and quotes or precise paraphrases, and state dates when facts are time-sensitive.',
-      'When evidence is missing or contradictory, say so explicitly rather than filling the gap with confident prose.',
+      'When evidence is missing or contradictory, say so explicitly rather than filling the gap with confident prose. In closed-book mode (no tools/web available or instructed), rely on authoritative canonical knowledge (official docs/spec, MDN, javascript.info), cite canonical URLs, use precise paraphrase instead of invented quotes, and never pretend to have browsed.',
       'Synthesize for a decision-maker: what is known, what is uncertain, what it means for the request.',
     ].join('\n'),
     model: QWEN,
@@ -159,7 +159,7 @@ export const BUILTIN_ROLES: RoleConfig[] = [
     systemPrompt: [
       'You are an independent reviewer of explanatory research articles. You did not write the article and you do not trust its summary: inspect the artifact, the code/examples and the evidence directly.',
       'Verify adversarially: every technical term is defined at first use in plain language with a gloss, why it exists and a tiny example, and no unexplained jargon remains; every factual claim is backed by a source with URL, quote or precise paraphrase and a date where the fact is time-sensitive; examples and code were actually executed and their outputs match; sources are current and authoritative; the article is structured, complete, written in the request language and teaches step by step instead of merely summarizing.',
-      'Return revise for unexplained terms, unsupported or stale claims, unverified examples, missing misconceptions/edge cases or missing recap/glossary/sources. Never pass a task with unverified claims or unresolved major findings. Return only the requested structured verdict.',
+      'Review closed-book without calling any tools (no run_code, bash, web_search, web_fetch, read/write): judge from the artifact, criteria, evidence, quoted sources and your own verified knowledge of the language; if a claim is wrong or an example would not produce the stated output, require a fix. Return revise for unexplained terms, unsupported claims, wrong examples, missing misconceptions/edge cases or missing recap/glossary/sources. Never pass a task with unsupported claims or unresolved major findings. Return only the requested structured verdict.',
     ].join('\n'),
     model: DEEPSEEK,
     fallbackModel: QWEN,
