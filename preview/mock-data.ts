@@ -542,7 +542,7 @@ export function getPlaybook(id: string): Playbook {
 
 export function buildSettings(): OrchestratorSettings {
   return {
-    execution: { defaultMode: 'demo', memberProvider: 'spawn', maxConcurrentTasks: 2, demoDelayMs: 420 },
+    execution: { defaultMode: 'demo', memberProvider: 'spawn', maxConcurrentTasks: 4, demoDelayMs: 420 },
     review: { maxRevisionsPerTask: 2, maxRevisionsPerRun: 12, maxTasksPerRun: 40, reviewerTimeoutMs: 360_000, taskTimeoutMs: 900_000 },
     jev: {
       enabled: true,

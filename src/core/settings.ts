@@ -5,7 +5,7 @@ export const DEFAULT_SETTINGS: OrchestratorSettings = {
   execution: {
     defaultMode: 'demo',
     memberProvider: 'spawn',
-    maxConcurrentTasks: 2,
+    maxConcurrentTasks: 4,
     demoDelayMs: 320,
   },
   review: {

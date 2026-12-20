@@ -15,6 +15,7 @@ import type {
   TaskSeed,
 } from './types.ts'
 import { validateTaskDag } from './playbooks.ts'
+import { depsSatisfied } from './deps.ts'
 import { buildRevisionFeedback, evaluateFinalGate, evaluateGate, type GateOptions } from './review.ts'
 
 export interface CreateRunInput {
@@ -46,10 +47,6 @@ function isActiveStatus(status: Run['status']): boolean {
 
 function isTerminalStatus(status: Run['status']): boolean {
   return status === 'completed' || status === 'failed' || status === 'cancelled' || status === 'needs_human'
-}
-
-function depsDone(run: Run, task: Task): boolean {
-  return task.dependsOn.every(depId => run.tasks.find(candidate => candidate.id === depId)?.status === 'done')
 }
 
 function syncCounters(run: Run): void {
@@ -164,7 +161,7 @@ export function promoteReadyTasks(run: Run, now?: string): Task[] {
   const promoted: Task[] = []
   for (const task of run.tasks) {
     if (task.status !== 'backlog') continue
-    if (!depsDone(run, task)) continue
+    if (!depsSatisfied(run, task)) continue
     task.status = 'ready'
     task.updatedAt = at
     promoted.push(task)
@@ -183,7 +180,7 @@ export function beginTask(run: Run, taskId: TaskId, now?: string): Task {
   const task = run.tasks.find(candidate => candidate.id === taskId)
   if (!task) throw new Error('beginTask: unknown task ' + taskId)
   if (task.status !== 'ready' && task.status !== 'changes_requested') throw new Error('beginTask: task ' + task.key + ' is ' + task.status + ', not runnable')
-  if (!depsDone(run, task)) throw new Error('beginTask: dependencies of ' + task.key + ' are not done')
+  if (!depsSatisfied(run, task)) throw new Error('beginTask: dependencies of ' + task.key + ' are not ready')
   task.status = 'in_progress'
   task.attempts += 1
   task.startedAt = at
@@ -296,7 +293,7 @@ export function recordFinalReview(run: Run, review: Review, now?: string): GateD
 /** Tasks the driver may claim now (run active; ready/changes-requested; deps done). */
 export function findRunnableTasks(run: Run): Task[] {
   if (!isActiveStatus(run.status)) return []
-  return run.tasks.filter(task => (task.status === 'ready' || task.status === 'changes_requested') && depsDone(run, task))
+  return run.tasks.filter(task => (task.status === 'ready' || task.status === 'changes_requested') && depsSatisfied(run, task))
 }
 
 export function allTasksDone(run: Run): boolean {

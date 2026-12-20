@@ -145,7 +145,6 @@ declare module '@deepseek-ai/cordis' {
     orchestrator: OrchestratorService
   }
 }
-
 function settingsFromConfig(config: Config): Partial<OrchestratorSettings> {
   const execution = {
     ...(config.execution?.defaultMode !== undefined ? { defaultMode: config.execution.defaultMode } : {}),
@@ -161,7 +160,6 @@ function settingsFromConfig(config: Config): Partial<OrchestratorSettings> {
     ...(config.editor !== undefined ? { editor: { ...DEFAULT_SETTINGS.editor, ...config.editor } } : {}),
   }
 }
-
 function initialJevStatus(settings: OrchestratorSettings): JevStatus {
   return {
     configured: Boolean(settings.jev.enabled && settings.jev.mode !== 'heuristic'),
@@ -776,35 +774,47 @@ export class OrchestratorService extends Service {
   }
 
   private async driveLoop(runId: RunId, signal: AbortSignal): Promise<void> {
-    let iterations = 0
+    const inFlight = new Map<TaskId, Promise<void>>()
+    let idleIterations = 0
     while (!signal.aborted && !this.shuttingDown) {
-      if (++iterations > 1000) {
-        const run = this.store.getRun(runId)
-        if (run && isActive(run.status)) {
+      const run = this.store.getRun(runId)
+      if (!run || !isActive(run.status)) return
+      if (run.status === 'planning') run.status = 'running'
+      promoteReadyTasks(run, nowIso())
+      const settings = this.store.getSettings()
+      const concurrency = Math.max(1, Math.min(16, settings.execution.maxConcurrentTasks))
+      // Continuous scheduler: keep up to `concurrency` tasks in flight and
+      // re-evaluate every 40 ms, so a task whose dependencies just submitted
+      // their artifacts (in_review) starts immediately instead of waiting for
+      // the whole batch to finish its reviews.
+      const runnable = findRunnableTasks(run).filter(task => !inFlight.has(task.id)).slice(0, Math.max(0, concurrency - inFlight.size))
+      for (const task of runnable) {
+        const pending = this.processTask(run, task.id, signal)
+          .catch((error: unknown) => this.blockTask(run, task.id, 'Driver error: ' + errorMessage(error)))
+          .finally(() => { inFlight.delete(task.id) })
+        inFlight.set(task.id, pending)
+      }
+      if (inFlight.size > 0) {
+        idleIterations = 0
+        await Promise.race([...inFlight.values(), delay(40)])
+        continue
+      }
+      const pendingTasks = run.tasks.some(task => task.status === 'in_progress' || task.status === 'in_review')
+      if (pendingTasks) {
+        idleIterations += 1
+        if (idleIterations > 1000) {
           run.status = 'needs_human'
           run.statusReason = 'Run exceeded the scheduling iteration guard; possible review loop.'
           run.finishedAt = nowIso()
           this.emit(run, 'run.needs_human', run.statusReason)
           await this.persist(run)
+          return
         }
-        return
+        await delay(25)
+        continue
       }
-      const run = this.store.getRun(runId)
-      if (!run) return
-      if (!isActive(run.status)) return
-      if (run.status === 'planning') run.status = 'running'
-      promoteReadyTasks(run, nowIso())
-      const settings = this.store.getSettings()
-      const concurrency = Math.max(1, Math.min(16, settings.execution.maxConcurrentTasks))
-      const runnable = findRunnableTasks(run).slice(0, concurrency)
-      if (runnable.length === 0) {
-        const pending = run.tasks.some(task => task.status === 'in_progress' || task.status === 'in_review')
-        if (pending) { await delay(25); continue }
-        await this.finalizeRun(run, signal)
-        return
-      }
-      await Promise.all(runnable.map(task => this.processTask(run, task.id, signal)))
-      if (signal.aborted || this.shuttingDown) return
+      await this.finalizeRun(run, signal)
+      return
     }
   }
 

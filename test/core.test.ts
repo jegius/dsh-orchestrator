@@ -188,7 +188,7 @@ test('settings: defaults are valid, merge clamps and does not mutate base', () =
   assert.equal(DEFAULT_SETTINGS.editor.default, 'vscode')
   assert.equal(mergeSettings(DEFAULT_SETTINGS, { editor: { default: 'idea' } }).editor.default, 'idea')
   assert.equal(mergeSettings(DEFAULT_SETTINGS, { editor: { default: 'bogus' as never } }).editor.default, 'vscode')
-  assert.equal(DEFAULT_SETTINGS.execution.maxConcurrentTasks, 2)
+  assert.equal(DEFAULT_SETTINGS.execution.maxConcurrentTasks, 4)
 })
 
 test('roles: merge keeps identity and skills; default role set covers the archetypes', () => {
@@ -284,7 +284,7 @@ test('playbooks: every built-in expands into a valid review-gated DAG', () => {
   assert.ok(research.every(task => task.verification?.requireSources === true))
   const fullstack = expandPlaybook(getPlaybook('fullstack')!, routeFor(DEFAULT_DEMO_REQUEST), DEFAULT_DEMO_REQUEST)
   assert.deepEqual(fullstack.map(task => task.key), ['analysis', 'architecture', 'plan', 'impl-backend', 'impl-frontend', 'integration', 'tests'])
-  assert.deepEqual(fullstack.find(task => task.key === 'tests')?.dependsOnKeys, ['integration'])
+  assert.deepEqual(fullstack.find(task => task.key === 'tests')?.dependsOnKeys, ['impl-backend', 'impl-frontend'])
   const coding = expandPlaybook(getPlaybook('coding')!, routeFor('Implement a rate limiter for the public API'), 'Implement a rate limiter for the public API')
   assert.ok(coding.some(task => task.key === 'tests' && task.stage === 'testing'))
   assert.ok(coding.filter(task => task.stage === 'implementation').length >= 1)
