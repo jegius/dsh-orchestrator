@@ -41,12 +41,12 @@ export const API_ROUTES = {
   chat: `${API_PREFIX}/chat`,
   chatSessions: `${API_PREFIX}/chat/sessions`,
   chatSessionSelect: `${API_PREFIX}/chat/sessions/select`,
+  chatSessionDelete: `${API_PREFIX}/chat/sessions/delete`,
   artifactOpen: `${API_PREFIX}/artifacts/open`,
   artifactRevisions: `${API_PREFIX}/artifacts/revisions`,
   settings: `${API_PREFIX}/settings`,
 } as const
-
-export type { ChatRequest, ChatResponse, CreateChatSessionRequest, SelectChatSessionRequest, ChatSessionResponse } from './chat-protocol.ts'
+export type { ChatRequest, ChatResponse, CreateChatSessionRequest, SelectChatSessionRequest, ChatSessionResponse, DeleteChatSessionRequest, ChatSessionDeleteResponse } from './chat-protocol.ts'
 
 /**
  * All host routes are exact paths registered through ctx.connection.fetch.

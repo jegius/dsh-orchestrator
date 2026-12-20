@@ -34,7 +34,7 @@ import {
   type ModelCatalogResponse,
 } from '../core/protocol.ts'
 import type { OrchestratorState, RoleId, RunActionInput, RunId } from '../core/types.ts'
-import type { ArtifactOpenRequest, ArtifactOpenResponse, ArtifactReadRequest, ArtifactReadResponse, ArtifactRevisionRequest, ArtifactRevisionResponse, ChatRequest, ChatResponse } from '../core/protocol.ts'
+import type { ArtifactOpenRequest, ArtifactOpenResponse, ArtifactReadRequest, ArtifactReadResponse, ArtifactRevisionRequest, ArtifactRevisionResponse, ChatRequest, ChatResponse, ChatSessionDeleteResponse, DeleteChatSessionRequest } from '../core/protocol.ts'
 import {
   ROLE_DESIGN_ROUTES,
   type RoleCreateRequest,
@@ -57,6 +57,7 @@ import {
   parseArtifactReadResponse,
   parseArtifactRevisionResponse,
   parseChatResponse,
+  parseChatSessionDeleteResponse,
   parseChatSessionResponse,
   parseImportResponse,
   parseJevTestResponse,
@@ -99,6 +100,7 @@ export interface OrchestratorClient {
   createChatSession(input?: CreateChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionResponse>
   /** POST /chat/sessions/select — switch active chat session. */
   selectChatSession(input: SelectChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionResponse>
+  deleteChatSession(input: DeleteChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionDeleteResponse>
   /** POST /artifacts/read — read README or the final artifact text (with revision history). */
   readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse>
   /** POST /artifacts/open — open the artifact README/file in VS Code or IntelliJ IDEA. */
@@ -228,6 +230,10 @@ export class HttpOrchestratorClient implements OrchestratorClient {
 
   async selectChatSession(input: SelectChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionResponse> {
     return parseChatSessionResponse(await this.request('chatSessionSelect', 'POST', input, signal))
+  }
+
+  async deleteChatSession(input: DeleteChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionDeleteResponse> {
+    return parseChatSessionDeleteResponse(await this.request('chatSessionDelete', 'POST', input, signal))
   }
 
   async readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse> {

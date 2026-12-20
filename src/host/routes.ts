@@ -15,6 +15,7 @@ import {
   type ArtifactRevisionRequest,
   type ChatRequest,
   type ChatSessionResponse,
+  type DeleteChatSessionRequest,
   type CreateChatSessionRequest,
   type SelectChatSessionRequest,
   type CreateRunRequest,
@@ -217,6 +218,15 @@ export function createRoutes(service: OrchestratorService): RouteRegistration[] 
       fetch: handle(async (request) => {
         const body = asRecord(await readJson<unknown>(request)) as unknown as SelectChatSessionRequest
         return json(await service.selectChatSession(body))
+      }),
+    },
+    {
+      path: API_ROUTES.chatSessionDelete,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: handle(async (request) => {
+        const body = asRecord(await readJson<unknown>(request)) as unknown as DeleteChatSessionRequest
+        return json(await service.deleteChatSession(body))
       }),
     },
     {

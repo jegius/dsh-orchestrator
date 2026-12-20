@@ -186,4 +186,40 @@ export const OVERRIDES_CSS = `
   margin-top: 2px;
   color: var(--orch-ink-3);
 }
+.orch-chat-board-bar {
+  flex: none;
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border: 1px solid var(--orch-line);
+  border-radius: 10px;
+  background: var(--orch-surface-2);
+  font-size: 11px;
+  color: var(--orch-ink-2);
+}
+.orch-chat-board-bar-label { font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--orch-ink-3); }
+.orch-chat-board-bar-run { min-width: 0; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; color: var(--orch-ink); }
+.orch-board-tab { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.orch-board-chat-link {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border: 1px solid var(--orch-line);
+  border-radius: 10px;
+  background: var(--orch-surface-2);
+  font-size: 11px;
+  color: var(--orch-ink-2);
+}
+.orch-board-chat-link[data-linked="true"] { border-color: var(--orch-accent-border); background: var(--orch-accent-soft); }
+.orch-board-chat-link-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
+.orch-board-chat-link-title strong { color: var(--orch-ink); font-weight: 650; }
+.orch-board-chat-link-note { font-size: 10.5px; color: var(--orch-ink-3); }
 `

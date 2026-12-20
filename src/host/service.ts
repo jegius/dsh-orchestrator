@@ -58,7 +58,9 @@ import type {
   ArtifactRevisionResponse,
   ChatRequest,
   ChatResponse,
+  ChatSessionDeleteResponse,
   ChatSessionResponse,
+  DeleteChatSessionRequest,
   CreateChatSessionRequest,
   SelectChatSessionRequest,
   CreateRunRequest,
@@ -107,6 +109,7 @@ import type { Config } from './settings-ops.ts'
 import { runVerificationOp } from './verification-ops.ts'
 import { OrchestratorError, badRequest, limitExceeded, notFound } from './errors.ts'
 import { MAX_REQUEST_CHARS, clip, clipText, delay, errorMessage, isActive, isCancelledRun, isTerminal, nowIso } from './service-helpers.ts'
+import { deleteChatSessionOp } from './chat-delete.ts'
 import { mountRoutes } from './routes.ts'
 import { registerOrchestratorTools } from './tools.ts'
 export const ORCHESTRATOR_VERSION = '0.1.0'
@@ -121,7 +124,6 @@ declare module '@deepseek-ai/cordis' {
 }
 export class OrchestratorService extends Service {
   static inject = ['tools', 'agents', 'subagents', 'llm']
-
   private readonly config: Config
   private store!: StateStore
   private chatStore!: ChatStore
@@ -262,7 +264,6 @@ export class OrchestratorService extends Service {
       jev: this.jevStatus,
     })
   }
-
   /** Models registered in DSH's LLM service, grouped by provider route. */
   async listModels(force = false): Promise<ModelCatalogResponse> {
     this.assertReady()
@@ -1028,14 +1029,12 @@ export class OrchestratorService extends Service {
   // ---------------------------------------------------------------------
   // Configuration, roles, skills, Jev
   // ---------------------------------------------------------------------
-
   /** Persist a mutated run (used by post-completion hooks such as human-gated tool PRs). */
   async saveRun(run: Run): Promise<void> {
     this.assertReady()
     await this.persist(run)
     this.stateRevision += 1
   }
-
   /** Persist a role created manually or by the teamlead role_design pipeline. */
   async createRole(input: RoleCreateRequest): Promise<RoleCreateResponse> {
     this.assertReady()
@@ -1068,7 +1067,6 @@ export class OrchestratorService extends Service {
     this.stateRevision += 1
     return { ...imported, state: this.getState() }
   }
-
   /** Explicit owner approval of a user/imported skill after teamlead review. */
   async approveSkill(skillId: string): Promise<{ state: OrchestratorState }> {
     this.assertReady()
@@ -1076,7 +1074,6 @@ export class OrchestratorService extends Service {
     this.stateRevision += 1
     return { state: this.getState() }
   }
-
   /** Delete a user/imported skill; built-in skills are never removable. */
   async deleteSkill(skillId: string): Promise<{ state: OrchestratorState }> {
     this.assertReady()
@@ -1102,41 +1099,46 @@ export class OrchestratorService extends Service {
       bumpRevision: () => { this.stateRevision += 1 },
     }
   }
-
   /** Send a chat message to the teamlead; creates a normal orchestrated run and appends it to the session. */
   async sendChatMessage(input: ChatRequest): Promise<ChatResponse> {
     this.assertReady()
     return sendChatMessageOp(this.chatDeps(), input)
   }
-
   /** Open a new empty chat session (visible context reset; old sessions stay available). */
   async createChatSession(input: CreateChatSessionRequest = {}): Promise<ChatSessionResponse> {
     this.assertReady()
     return createChatSessionOp(this.chatDeps(), input)
   }
-
   /** Switch the active chat session. */
   async selectChatSession(input: SelectChatSessionRequest): Promise<ChatSessionResponse> {
     this.assertReady()
     return selectChatSessionOp(this.chatDeps(), input)
   }
+  /** Delete a chat session and its linked terminal runs; active runs must be cancelled first. */
+  async deleteChatSession(input: DeleteChatSessionRequest): Promise<ChatSessionDeleteResponse> {
+    this.assertReady()
+    return deleteChatSessionOp({
+      store: this.store,
+      chatStore: this.chatStore,
+      releaseRunner: runId => { this.releaseRunner(runId) },
+      getState: () => this.getState(),
+      bumpRevision: () => { this.stateRevision += 1 },
+    }, input)
+  }
 
   // ---------------------------------------------------------------------
   // Final artifact viewer, editor launch and revision workflow
   // ---------------------------------------------------------------------
-
   /** Read README or another text file of the final artifact (falls back to artifact text). */
   async readArtifact(input: ArtifactReadRequest): Promise<ArtifactReadResponse> {
     this.assertReady()
     return readArtifactOp(this.store, input)
   }
-
   /** Open the artifact README/file in VS Code or IntelliJ IDEA (default from settings). */
   async openArtifact(input: ArtifactOpenRequest): Promise<ArtifactOpenResponse> {
     this.assertReady()
     return openArtifactOp(this.store, input)
   }
-
   /** Send pinpoint artifact comments back to the teamlead, who picks a subagent + skills and starts a revision run. */
   async requestArtifactRevision(input: ArtifactRevisionRequest): Promise<ArtifactRevisionResponse> {
     this.assertReady()
@@ -1155,7 +1157,6 @@ export class OrchestratorService extends Service {
     this.drive(result.run.id)
     return { ...result, state: this.getState() }
   }
-
   /** Propagate the revision run's terminal status back to the source run's revision record. */
   private async syncRevisionStatus(run: Run): Promise<void> {
     await syncRevisionStatusOp({
@@ -1165,7 +1166,6 @@ export class OrchestratorService extends Service {
       bumpRevision: () => { this.stateRevision += 1 },
     }, run)
   }
-
   /** Search the internet for skills, analyze candidates and import the best into quarantine. */
   async scoutSkills(input: SkillScoutRequest): Promise<SkillScoutResponse> {
     this.assertReady()

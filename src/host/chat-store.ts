@@ -138,6 +138,20 @@ export class ChatStore {
     return changed
   }
 
+  /** Remove a session (never the last one); if it was active, switch to the newest remaining session. */
+  async deleteSession(sessionId: string): Promise<ChatSession> {
+    const session = this.getSession(sessionId)
+    if (session === undefined) throw new Error('Unknown chat session: ' + sessionId)
+    if (this.sessions.length <= 1) throw new Error('Cannot delete the only chat session.')
+    this.sessions = this.sessions.filter(candidate => candidate.id !== sessionId)
+    if (this.activeId === sessionId) {
+      const newest = [...this.sessions].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))[0]
+      this.activeId = newest?.id ?? ''
+    }
+    await this.save()
+    return session
+  }
+
   async appendTurn(turn: ChatTurn, sessionId?: string): Promise<ChatSession> {
     const targetId = sessionId ?? this.activeId
     const session = this.getSession(targetId)

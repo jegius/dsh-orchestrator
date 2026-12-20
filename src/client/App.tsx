@@ -13,6 +13,7 @@ import { AppHeader } from './AppHeader.tsx'
 import { AppOverlays } from './AppOverlays.tsx'
 import { AppPanels } from './AppPanels.tsx'
 import { AppToasts } from './AppToasts.tsx'
+import { chatBoardLink } from './chat/chat-board.ts'
 import type { AppHeaderProps } from './app-header-types.ts'
 import { describeError } from './model.ts'
 import { createTranslator, detectLang, type Lang, type Translate } from './strings.ts'
@@ -45,7 +46,8 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
   const polling = useAppPolling(client)
   const toasts = useAppToasts()
   const selection = useRunSelection(polling.state)
-  const nav = useAppNavigation(polling.state, selection)
+  const chatLink = useMemo(() => chatBoardLink(polling.state), [polling.state])
+  const nav = useAppNavigation(polling.state, selection, chatLink.latestRunId)
   const launcher = useRunLauncher({
     client, t, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast, onRunCreated: nav.openRun, onCloseNewRun: nav.closeNewRun,
   })
@@ -53,6 +55,8 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
     client, t, selectedRunId: selection.selectedRun?.id, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast, setSelectedRunId: selection.setSelectedRunId,
   })
   const onDeleted = (): void => { nav.closeArtifact(); selection.clearTask() }
+  const onOpenChat = (): void => { nav.setTab('chat') }
+  const onFollowChatRun = (): void => { if (chatLink.latestRunId !== undefined) nav.openRun(chatLink.latestRunId); else nav.setTab('board') }
   const finalGate = useFinalGateActions({ client, t, runId: selection.selectedRun?.id, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast })
   const { cancelRun, deleteRun } = useRunLifecycle({
     client, selectedRunId: selection.selectedRun?.id, lang, t, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast,
@@ -83,6 +87,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
         onSnapshot={polling.commitSnapshot} notify={toasts.pushToast} onOpenRun={nav.openRun} onOpenArtifact={nav.openArtifact}
         onSelectTask={selection.selectTask} onCloseDetail={selection.closeDetail} onCancelRun={cancelRun} finalGate={finalGate} onRetry={onRetry} onManualAccept={onManualAccept}
         nowMs={polling.lastSync ?? 0} onStartDemo={() => { void launcher.startDemoFromEmpty() }} onNewRun={nav.openNewRun} onRefresh={polling.refresh}
+        onOpenChat={onOpenChat} onFollowChatRun={onFollowChatRun} onChatRunLinked={nav.linkChatRun}
       />
       <AppToasts t={t} toasts={toasts.toasts} onDismiss={toasts.dismissToast} />
       <AppOverlays

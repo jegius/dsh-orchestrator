@@ -22,5 +22,18 @@ export const CHAT_SESSION_CSS = `
 .orch-chat-session-option-check { flex: none; color: var(--orch-accent-strong); opacity: 0; }
 .orch-chat-session-option[aria-selected="true"] .orch-chat-session-option-check { opacity: 1; }
 .orch-chat-new { height: 32px; white-space: nowrap; }
+.orch-chat-session-row { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.orch-chat-session-row:hover { background: var(--orch-surface-3); }
+.orch-chat-session-row .orch-chat-session-option { flex: 1 1 auto; min-width: 0; }
+.orch-chat-session-row .orch-chat-session-option:hover { background: transparent; }
+.orch-chat-session-row .orch-chat-session-option[aria-selected="true"] { background: transparent; border-color: transparent; }
+.orch-chat-session-row:has(.orch-chat-session-option[aria-selected="true"]) { background: var(--orch-accent-soft); border: 1px solid var(--orch-accent-border); }
+.orch-chat-session-delete { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: 3px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--orch-ink-3); cursor: pointer; }
+.orch-chat-session-delete:hover { color: var(--orch-danger); border-color: var(--orch-line); background: var(--orch-surface); }
+.orch-chat-session-delete:focus-visible { outline: 2px solid var(--orch-focus); outline-offset: 1px; }
+.orch-chat-session-delete:disabled { opacity: 0.45; cursor: default; }
+.orch-chat-session-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; padding: 8px 9px; border-radius: 8px; border: 1px solid var(--orch-danger-border, var(--orch-line)); background: var(--orch-surface); }
+.orch-chat-session-confirm-text { flex: 1 1 140px; font-size: 11px; font-weight: 600; color: var(--orch-ink); }
+.orch-chat-session-confirm-actions { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
 @media (max-width: 720px) { .orch-chat-head-tools { justify-content: flex-start; } .orch-chat-session-current { max-width: 110px; } .orch-chat-session-menu { right: auto; left: 0; } }
 `

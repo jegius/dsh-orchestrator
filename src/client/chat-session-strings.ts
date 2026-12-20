@@ -9,6 +9,14 @@ export interface ChatSessionCopy {
   untitled: string
   created: string
   error: string
+  delete: string
+  deleteAria: string
+  deleteConfirm: string
+  deleteYes: string
+  deleteNo: string
+  deleting: string
+  deleted: string
+  deleteError: string
 }
 
 const RU: ChatSessionCopy = {
@@ -19,6 +27,14 @@ const RU: ChatSessionCopy = {
   untitled: 'Новый чат',
   created: 'Новая сессия чата создана — контекст сброшен',
   error: 'Не удалось переключить сессию чата',
+  delete: 'Удалить чат',
+  deleteAria: 'Удалить чат',
+  deleteConfirm: 'Удалить чат и его запуски?',
+  deleteYes: 'Удалить',
+  deleteNo: 'Оставить',
+  deleting: 'Удаление…',
+  deleted: 'Чат и его запуски удалены',
+  deleteError: 'Не удалось удалить чат',
 }
 
 const EN: ChatSessionCopy = {
@@ -29,6 +45,14 @@ const EN: ChatSessionCopy = {
   untitled: 'New chat',
   created: 'New chat session created — context reset',
   error: 'Could not switch chat session',
+  delete: 'Delete chat',
+  deleteAria: 'Delete chat',
+  deleteConfirm: 'Delete this chat and its runs?',
+  deleteYes: 'Delete',
+  deleteNo: 'Keep',
+  deleting: 'Deleting…',
+  deleted: 'Chat and its runs deleted',
+  deleteError: 'Could not delete chat',
 }
 
 export function chatSessionCopy(lang: Lang): ChatSessionCopy {

@@ -13,6 +13,7 @@ export interface ChatControllerInput {
   onSnapshot: (state: OrchestratorState) => void
   notify: (kind: 'success' | 'error' | 'info', message: string) => void
   inputRef: RefObject<HTMLTextAreaElement | null>
+  onRunLinked?: (runId: string | undefined) => void
 }
 
 export interface ChatController {
@@ -28,7 +29,7 @@ export interface ChatController {
   focusInput: () => void
 }
 
-export function useChatController({ state, client, t, lang, onSnapshot, notify, inputRef }: ChatControllerInput): ChatController {
+export function useChatController({ state, client, t, lang, onSnapshot, notify, inputRef, onRunLinked }: ChatControllerInput): ChatController {
   const [input, setInputValue] = useState('')
   const [mode, setMode] = useState<RunMode>(state.capabilities.liveExecution ? 'live' : 'demo')
   const [sending, setSending] = useState(false)
@@ -63,6 +64,7 @@ export function useChatController({ state, client, t, lang, onSnapshot, notify, 
       .then(result => {
         onSnapshot(result.state)
         setInputValue('')
+        onRunLinked?.(result.run.id)
       })
       .catch((caught: unknown) => {
         const text = t('chat.sendError', { message: caught instanceof Error ? caught.message : String(caught) })
@@ -73,7 +75,7 @@ export function useChatController({ state, client, t, lang, onSnapshot, notify, 
         sendingRef.current = false
         setSending(false)
       })
-  }, [busy, client, focusInput, input, mode, notify, onSnapshot, t])
+  }, [busy, client, focusInput, input, mode, notify, onSnapshot, onRunLinked, t])
 
   return { input, mode, sending, error, overview, setInput, setMode, submit, resetDraft, focusInput }
 }

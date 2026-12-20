@@ -29,3 +29,12 @@ export interface ChatSessionResponse {
   session: ChatSessionSummary
   state: OrchestratorState
 }
+
+export interface DeleteChatSessionRequest {
+  sessionId: string
+}
+
+/** Deleting a chat session also removes its terminal runs; active runs must be cancelled first. */
+export interface ChatSessionDeleteResponse {
+  state: OrchestratorState
+}

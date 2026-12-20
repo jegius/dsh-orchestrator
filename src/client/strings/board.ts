@@ -30,6 +30,13 @@ export const BOARD_EN = {
   'board.aria': 'Task board',
   'board.emptyRun': 'This run has no tasks yet.',
   'board.emptyRunHint': 'Tasks appear here as the plan is expanded.',
+  'board.chatLink': 'Chat',
+  'board.chatLinked': 'Board linked to the chat',
+  'board.chatNoRuns': 'No runs in the current chat yet',
+  'board.chatForeignRun': 'Showing a run from another chat',
+  'board.chatOlderRun': 'Showing an earlier run of this chat',
+  'board.chatFollow': 'Chat board',
+  'board.chatOpen': 'Open chat',
 
   // Task statuses
   'status.backlog': 'Queued',
@@ -100,6 +107,13 @@ export const BOARD_RU: Record<keyof typeof BOARD_EN, string> = {
   'board.aria': 'Доска задач',
   'board.emptyRun': 'В этом запуске ещё нет задач.',
   'board.emptyRunHint': 'Задачи появятся здесь после раскрытия плана.',
+  'board.chatLink': 'Чат',
+  'board.chatLinked': 'Доска связана с чатом',
+  'board.chatNoRuns': 'В текущем чате пока нет запусков',
+  'board.chatForeignRun': 'Выбран запуск из другого чата',
+  'board.chatOlderRun': 'Выбран более ранний запуск чата',
+  'board.chatFollow': 'Доска чата',
+  'board.chatOpen': 'К чату',
 
   'status.backlog': 'В очереди',
   'status.ready': 'Готова',

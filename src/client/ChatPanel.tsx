@@ -25,18 +25,19 @@ export interface ChatPanelProps {
   notify: (kind: 'success' | 'error' | 'info', message: string) => void
   onOpenRun: (runId: string) => void
   onOpenArtifact: (runId: string) => void
+  onChatRunLinked: (runId: string | undefined) => void
 }
 
-export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRun, onOpenArtifact }: ChatPanelProps): ReactElement {
+export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRun, onOpenArtifact, onChatRunLinked }: ChatPanelProps): ReactElement {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
-  const controller = useChatController({ state, client, lang, t, onSnapshot, notify, inputRef })
+  const controller = useChatController({ state, client, lang, t, onSnapshot, notify, inputRef, onRunLinked: onChatRunLinked })
   const { overview } = controller
   const scroll = useChatScroll(scrollRef, overview.turns.length, overview.lastProgress, state.activeChatSessionId)
   return (
     <div className="orch-chat">
       <style>{CHAT_ARTIFACT_CSS}</style>
-      <ChatSessionBar state={state} client={client} t={t} lang={lang} onSnapshot={onSnapshot} notify={notify} onSessionSwitched={controller.resetDraft} />
+      <ChatSessionBar state={state} client={client} t={t} lang={lang} onSnapshot={onSnapshot} notify={notify} onSessionSwitched={controller.resetDraft} onRunLinked={onChatRunLinked} />
       <div className="orch-chat-scroll" ref={scrollRef} onScroll={scroll.onScroll}>
         <ChatThread
           state={state} turns={overview.turns} leadTitle={overview.leadTitle} existingRun={overview.existingRun} t={t} lang={lang}

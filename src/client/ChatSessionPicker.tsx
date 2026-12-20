@@ -1,9 +1,10 @@
-/** DSH-style custom chat-session picker: 32px trigger + popover listbox with keyboard support. */
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react'
+/** DSH-style custom chat-session picker: 32px trigger + popover listbox with keyboard support and per-chat delete. */
+import { useRef, type ReactElement } from 'react'
 import type { ChatSessionSummary } from '../core/types.ts'
 import { Icon } from './icons.tsx'
 import { clip } from './model.ts'
 import { chatMessagesLabel, type ChatSessionCopy } from './chat-session-strings.ts'
+import { useSessionMenu } from './chat/useSessionMenu.ts'
 import type { Lang } from './strings.ts'
 import { CHAT_SESSION_CSS } from './chat-session-styles.ts'
 
@@ -14,11 +15,87 @@ export interface ChatSessionPickerProps {
   copy: ChatSessionCopy
   lang: Lang
   disabled: boolean
+  deleting: boolean
   onSelect: (sessionId: string) => void
+  onDelete: (sessionId: string) => void
+}
+
+interface SessionRowProps {
+  session: ChatSessionSummary
+  activeId: string
+  copy: ChatSessionCopy
+  lang: Lang
+  disabled: boolean
+  deleting: boolean
+  canDelete: boolean
+  confirming: boolean
+  onSelect: (sessionId: string) => void
+  onAskDelete: (sessionId: string) => void
+  onCancelDelete: () => void
+  onConfirmDelete: (sessionId: string) => void
 }
 
 function titleOf(session: ChatSessionSummary, fallback: string): string {
   return session.title.trim() === '' ? fallback : clip(session.title.trim(), 48)
+}
+
+function SessionConfirm({ copy, deleting, onCancel, onConfirm }: { copy: ChatSessionCopy; deleting: boolean; onCancel: () => void; onConfirm: () => void }): ReactElement {
+  return (
+    <div className="orch-chat-session-confirm" role="group" aria-label={copy.deleteConfirm}>
+      <span className="orch-chat-session-confirm-text">{copy.deleteConfirm}</span>
+      <span className="orch-chat-session-confirm-actions">
+        <button type="button" className="orch-btn orch-btn-danger orch-btn-sm" disabled={deleting} onClick={onConfirm}>
+          {deleting ? copy.deleting : copy.deleteYes}
+        </button>
+        <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" disabled={deleting} onClick={onCancel}>
+          {copy.deleteNo}
+        </button>
+      </span>
+    </div>
+  )
+}
+
+function SessionRow(props: SessionRowProps): ReactElement {
+  const { session, activeId, copy, lang, disabled, deleting, canDelete, confirming, onSelect, onAskDelete, onCancelDelete, onConfirmDelete } = props
+  const title = titleOf(session, copy.untitled)
+  if (confirming) {
+    return (
+      <div className="orch-chat-session-row" role="presentation">
+        <SessionConfirm copy={copy} deleting={deleting} onCancel={onCancelDelete} onConfirm={() => { onConfirmDelete(session.id) }} />
+      </div>
+    )
+  }
+  return (
+    <div className="orch-chat-session-row" role="presentation">
+      <button
+        type="button"
+        role="option"
+        aria-selected={session.id === activeId}
+        className="orch-chat-session-option"
+        disabled={disabled}
+        title={title}
+        onClick={() => { onSelect(session.id) }}
+      >
+        <span className="orch-chat-session-option-body">
+          <span className="orch-chat-session-option-title">{title}</span>
+          <span className="orch-chat-session-option-meta">{chatMessagesLabel(lang, session.turnCount)}</span>
+        </span>
+        <Icon name="check" size={13} className="orch-chat-session-option-check" />
+      </button>
+      {canDelete ? (
+        <button
+          type="button"
+          className="orch-chat-session-delete"
+          aria-label={copy.deleteAria + ': ' + title}
+          title={copy.deleteAria}
+          disabled={disabled || deleting}
+          onClick={() => { onAskDelete(session.id) }}
+        >
+          <Icon name="x" size={13} />
+        </button>
+      ) : null}
+    </div>
+  )
 }
 
 function SessionMenu({
@@ -27,41 +104,47 @@ function SessionMenu({
   copy,
   lang,
   disabled,
+  deleting,
+  confirmId,
   onKeyDown,
   onSelect,
+  onAskDelete,
+  onCancelDelete,
+  onConfirmDelete,
 }: {
   sessions: readonly ChatSessionSummary[]
   activeId: string
   copy: ChatSessionCopy
   lang: Lang
   disabled: boolean
-  onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void
+  deleting: boolean
+  confirmId: string | null
+  onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void
   onSelect: (sessionId: string) => void
+  onAskDelete: (sessionId: string) => void
+  onCancelDelete: () => void
+  onConfirmDelete: (sessionId: string) => void
 }): ReactElement {
+  const canDelete = sessions.length > 1
   return (
     <div id="orch-chat-session-menu" className="orch-chat-session-menu" role="listbox" aria-label={copy.aria} tabIndex={-1} onKeyDown={onKeyDown}>
-      {sessions.map(session => {
-        const title = titleOf(session, copy.untitled)
-        const selected = session.id === activeId
-        return (
-          <button
-            key={session.id}
-            type="button"
-            role="option"
-            aria-selected={selected}
-            className="orch-chat-session-option"
-            disabled={disabled}
-            title={title}
-            onClick={() => { onSelect(session.id) }}
-          >
-            <span className="orch-chat-session-option-body">
-              <span className="orch-chat-session-option-title">{title}</span>
-              <span className="orch-chat-session-option-meta">{chatMessagesLabel(lang, session.turnCount)}</span>
-            </span>
-            <Icon name="check" size={13} className="orch-chat-session-option-check" />
-          </button>
-        )
-      })}
+      {sessions.map(session => (
+        <SessionRow
+          key={session.id}
+          session={session}
+          activeId={activeId}
+          copy={copy}
+          lang={lang}
+          disabled={disabled}
+          deleting={deleting}
+          canDelete={canDelete}
+          confirming={confirmId === session.id}
+          onSelect={onSelect}
+          onAskDelete={onAskDelete}
+          onCancelDelete={onCancelDelete}
+          onConfirmDelete={onConfirmDelete}
+        />
+      ))}
     </div>
   )
 }
@@ -99,81 +182,36 @@ function SessionTrigger(props: {
 }
 
 /** Trigger + popover; closes on outside click/Escape and restores trigger focus. */
-export function ChatSessionPicker({ sessions, activeId, activeTitle, copy, lang, disabled, onSelect }: ChatSessionPickerProps): ReactElement {
-  const [open, setOpen] = useState(false)
-  const [focusOnOpen, setFocusOnOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
+export function ChatSessionPicker({ sessions, activeId, activeTitle, copy, lang, disabled, deleting, onSelect, onDelete }: ChatSessionPickerProps): ReactElement {
+  const rootRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
-  const openMenu = (focus: boolean): void => {
-    if (disabled) return
-    setFocusOnOpen(focus)
-    setOpen(true)
-  }
-  const closeMenu = (restoreFocus: boolean): void => {
-    setOpen(false)
-    setFocusOnOpen(false)
-    if (restoreFocus) triggerRef.current?.focus()
-  }
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (event: PointerEvent): void => {
-      if (event.target instanceof Node && rootRef.current?.contains(event.target) === true) return
-      closeMenu(false)
-    }
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      closeMenu(true)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
-  useEffect(() => {
-    if (!open || !focusOnOpen) return
-    const frame = window.requestAnimationFrame(() => {
-      rootRef.current?.querySelector<HTMLButtonElement>('.orch-chat-session-option[aria-selected="true"]')?.focus()
-    })
-    return () => { window.cancelAnimationFrame(frame) }
-  }, [open, focusOnOpen])
-  const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    const options = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('.orch-chat-session-option:not([disabled])')]
-    if (options.length === 0) return
-    const current = options.indexOf(document.activeElement as HTMLButtonElement)
-    const focusAt = (index: number): void => { options[((index % options.length) + options.length) % options.length]?.focus() }
-    switch (event.key) {
-      case 'ArrowDown': event.preventDefault(); focusAt(current + 1); break
-      case 'ArrowUp': event.preventDefault(); focusAt(current - 1); break
-      case 'Home': event.preventDefault(); focusAt(0); break
-      case 'End': event.preventDefault(); focusAt(options.length - 1); break
-      case 'Escape': event.preventDefault(); closeMenu(true); break
-      default: break
-    }
-  }
+  const menu = useSessionMenu({ rootRef, triggerRef, disabled, activeId, onSelect, onDelete })
   return (
     <div className="orch-chat-session-picker" ref={rootRef}>
       <style>{CHAT_SESSION_CSS}</style>
       <SessionTrigger
-        open={open}
+        open={menu.open}
         title={activeTitle}
         copy={copy}
         disabled={disabled}
-        setTrigger={element => { triggerRef.current = element }}
-        onClick={() => { if (open) closeMenu(false); else openMenu(false) }}
-        onOpen={() => { openMenu(true) }}
+        setTrigger={menu.setTrigger}
+        onClick={menu.toggle}
+        onOpen={menu.openWithFocus}
       />
-      {open ? (
+      {menu.open ? (
         <SessionMenu
           sessions={sessions}
           activeId={activeId}
           copy={copy}
           lang={lang}
           disabled={disabled}
-          onKeyDown={onMenuKeyDown}
-          onSelect={sessionId => { closeMenu(false); if (sessionId !== activeId) onSelect(sessionId) }}
+          deleting={deleting}
+          confirmId={menu.confirmId}
+          onKeyDown={menu.onMenuKeyDown}
+          onSelect={menu.select}
+          onAskDelete={menu.askDelete}
+          onCancelDelete={menu.cancelDelete}
+          onConfirmDelete={menu.confirmDelete}
         />
       ) : null}
     </div>

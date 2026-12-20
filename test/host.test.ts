@@ -89,7 +89,6 @@ test('store: built-in skills, role/settings updates, user skills, run persistenc
     await rm(dir, { recursive: true, force: true })
   }
 })
-
 test('store: corrupt run files are skipped without failing startup', async () => {
   const dir = await tempDir('orch-corrupt-')
   try {
@@ -110,7 +109,6 @@ test('store: corrupt run files are skipped without failing startup', async () =>
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
 }
-
 test('Jev client: auto-probes System One candidates and maps normalized answers', async () => {
   const calls: { url: string; init?: RequestInit }[] = []
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -163,7 +161,6 @@ test('Jev client: auto-probes System One candidates and maps normalized answers'
   const auth = new Headers(post.init?.headers)
   assert.equal(auth.get('authorization'), null, 'a key is never sent to an auto-discovered host')
 })
-
 test('Jev client: auto mode ignores AutoJev 9527 and falls back; explicit openai mode uses the LLM gateway', async () => {
   const urls: string[] = []
   const fetchImpl: typeof fetch = async (input) => {
@@ -293,6 +290,7 @@ function makeFakeService() {
     openArtifact: async (input: { runId: string; editor?: string }) => { calls.push('openArtifact:' + (input.editor ?? 'default')); return { runId: input.runId, editor: input.editor ?? 'vscode', app: 'Visual Studio Code', path: '/tmp/readme.md', opened: true, materialized: true } },
     requestArtifactRevision: async (input: { runId: string }) => { calls.push('requestArtifactRevision'); return { revision: { id: 'rev-1', sourceRunId: input.runId, revisionRunId: 'run-rev', comments: [], createdAt: '2026-12-19T00:00:00.000Z', status: 'running', planSource: 'heuristic', plannedRoleId: 'backend-dev', plannedSkillIds: [], planRationale: 'test', taskTitle: 'Revise' }, run: { id: 'run-rev', status: 'running' }, sourceRun: { id: input.runId }, state } },
     sendChatMessage: async (input: { message: string; mode?: string }) => { calls.push('sendChatMessage'); return { turn: { id: 'chat-1', roleId: 'teamlead', text: input.message, runId: 'run-chat', mode: input.mode ?? 'live', createdAt: '2026-12-19T00:00:00.000Z' }, run: { id: 'run-chat', status: 'running' }, state } },
+    deleteChatSession: async (input: { sessionId: string }) => { calls.push('deleteChatSession:' + input.sessionId); return { state } },
     updateSettings: async () => { calls.push('updateSettings'); return { state } },
     testJev: async () => { calls.push('testJev'); return { status: { configured: true, reachable: false, mode: 'auto' }, state } },
   }
@@ -377,6 +375,8 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
   assert.equal(chatBody.turn.roleId, 'teamlead')
   assert.equal(chatBody.run.id, 'run-chat')
   assert.ok(fake.calls.includes('sendChatMessage'))
+  const chatDelete = await request(API_ROUTES.chatSessionDelete, { method: 'POST', body: JSON.stringify({ sessionId: 'chat-1' }) })
+  assert.equal(chatDelete.status, 200); assert.ok(fake.calls.includes('deleteChatSession:chat-1'))
   const settings = await request(API_ROUTES.settings, { method: 'POST', body: JSON.stringify({ jev: { mode: 'heuristic' } }) })
   assert.equal(settings.status, 200)
   const jev = await request(API_ROUTES.jevTest, { method: 'POST', body: JSON.stringify({}) })

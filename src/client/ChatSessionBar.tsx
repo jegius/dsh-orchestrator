@@ -1,11 +1,12 @@
-/** Chat header with DSH-style session picker: new session resets the visible context; old sessions stay available. */
-import { useState, type ReactElement } from 'react'
+/** Chat header with DSH-style session picker: sessions are deletable (with their runs); new session resets context. */
+import type { ReactElement } from 'react'
 import type { ChatSessionSummary, OrchestratorState } from '../core/types.ts'
-import { errorMessage, type OrchestratorClient } from './api.ts'
+import type { OrchestratorClient } from './api.ts'
 import { Icon } from './icons.tsx'
 import type { Lang, Translate } from './strings.ts'
 import { chatSessionCopy } from './chat-session-strings.ts'
 import { ChatSessionPicker } from './ChatSessionPicker.tsx'
+import { useChatSessionActions } from './useChatSessionActions.ts'
 
 export interface ChatSessionBarProps {
   state: OrchestratorState
@@ -15,6 +16,7 @@ export interface ChatSessionBarProps {
   onSnapshot: (state: OrchestratorState) => void
   notify: (kind: 'success' | 'error' | 'info', message: string) => void
   onSessionSwitched: () => void
+  onRunLinked: (runId: string | undefined) => void
 }
 
 function sessionList(state: OrchestratorState): ChatSessionSummary[] {
@@ -36,38 +38,11 @@ function resolveChatState(state: OrchestratorState, fallbackTitle: string): { se
   return { sessions, activeId, activeTitle: clipTitle(active?.title ?? '', fallbackTitle), turns: state.chat?.length ?? 0 }
 }
 
-/** Teamlead chat header: title, session picker and "New chat" (context reset). */
-export function ChatSessionBar({ state, client, t, lang, onSnapshot, notify, onSessionSwitched }: ChatSessionBarProps): ReactElement {
+/** Teamlead chat header: title, session picker, "New chat" (context reset) and per-chat delete. */
+export function ChatSessionBar({ state, client, t, lang, onSnapshot, notify, onSessionSwitched, onRunLinked }: ChatSessionBarProps): ReactElement {
   const copy = chatSessionCopy(lang)
-  const [busy, setBusy] = useState<'new' | 'select' | null>(null)
   const { sessions, activeId, activeTitle, turns } = resolveChatState(state, copy.untitled)
-  const createSession = async (): Promise<void> => {
-    if (busy !== null) return
-    setBusy('new')
-    try {
-      const result = await client.createChatSession({})
-      onSnapshot(result.state)
-      onSessionSwitched()
-      notify('success', copy.created)
-    } catch (error) {
-      notify('error', copy.error + ': ' + errorMessage(error))
-    } finally {
-      setBusy(null)
-    }
-  }
-  const selectSession = async (sessionId: string): Promise<void> => {
-    if (busy !== null || sessionId === activeId) return
-    setBusy('select')
-    try {
-      const result = await client.selectChatSession({ sessionId })
-      onSnapshot(result.state)
-      onSessionSwitched()
-    } catch (error) {
-      notify('error', copy.error + ': ' + errorMessage(error))
-    } finally {
-      setBusy(null)
-    }
-  }
+  const { busy, createSession, selectSession, deleteSession } = useChatSessionActions({ client, activeId, copy, onSnapshot, notify, onSessionSwitched, onRunLinked })
   return (
     <div className="orch-chat-head">
       <div className="orch-chat-head-main">
@@ -89,12 +64,14 @@ export function ChatSessionBar({ state, client, t, lang, onSnapshot, notify, onS
           copy={copy}
           lang={lang}
           disabled={busy !== null}
-          onSelect={sessionId => { void selectSession(sessionId) }}
+          deleting={busy === 'delete'}
+          onSelect={selectSession}
+          onDelete={deleteSession}
         />
         <button
           type="button"
           className="orch-btn orch-btn-secondary orch-btn-sm orch-chat-new"
-          onClick={() => { void createSession() }}
+          onClick={createSession}
           disabled={busy !== null}
           title={copy.newHint}
         >

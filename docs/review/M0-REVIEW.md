@@ -359,3 +359,12 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - Added `accept_final` (needs_human + all tasks done + reason >=3: builds artifact, run completed, events `run.manual_accept` + `run.completed`, gate audit preserved, works for no-final-gate manual-only runs too) and `retry_final_gate` (needs_human + all tasks done + final gate required: clears old gate record/decision, reruns final reviewer, tasks stay done); `cancel`/`delete_run` unchanged. UI: auto-open final-gate card with reason form, "Принять результат вручную", "Повторить финальный гейт", "Отменить запуск", resolve-tasks hint and manual-override note; hooks/model/strings split cleanly (useFinalGateActions, board-model, run-lifecycle strings).
 - Docs: README "Финальный гейт: как принять или отменить", DESIGN API/semantics, verification §3.30.
 - Tests: 154/154 (7 action tests + 4 SSR view tests); lint 431/0 new; arch PASS; preview smoke 16/16 + artifact 47/47; not live-clicked in real DSH (SSR + backend unit covered).
+
+---
+
+## Lead addendum 23 (2026-12-20 23:55 MSK): chat ↔ board linkage + deleting chats/runs from history
+
+- User: "сделай связку текущего чата с доской… так же в истории чатов лежат два запуска которые не удаляются — исправь".
+- Added chatBoardLink/runIsInChat, chat→board bar, board chat context bar with "Доска чата"/"К чату", auto-follow on board tab/session switch/new message, explicit run selection still wins until next board entry.
+- Added chat session deletion with cascade of linked terminal runs (POST /chat/sessions/delete, deleteChatSessionOp, ChatStore.deleteSession, 409 for active runs, last session protected), inline per-row delete + confirm in the session picker, mock parity, tests (chat-board 3, chat-delete 4, host route assertions, preview E2E 19/19).
+- Verified root cause of "runs in history not deleted": deleting a run from the top bar already purges turns from every session (new regression test); old runs were stuck because whole chat sessions could not be deleted and run deletion required selecting each run. Cleaned the two old chat sessions (chat-main, chat-d4668245) and their 4 linked runs after the offline cascade, keeping the active empty chat and the delivered run-b9d19760 artifact run; HMR reloaded the new client.

@@ -18,6 +18,7 @@ export interface AppNavigation {
   artifactOpen: boolean
   tabs: TabDef[]
   setTab: (tab: TabId) => void
+  linkChatRun: (runId: string | undefined) => void
   onTabKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => void
   selectRun: (runId: string) => void
   openRun: (runId: string) => void
@@ -59,8 +60,8 @@ function nextTabIndex(key: string, index: number): number | undefined {
  * from the run id it was opened for, so run switches/deletions hide it without
  * any state-syncing effects.
  */
-export function useAppNavigation(state: OrchestratorState | null, selection: AppSelection): AppNavigation {
-  const [tab, setTab] = useState<TabId>('chat')
+export function useAppNavigation(state: OrchestratorState | null, selection: AppSelection, chatRunId: string | undefined): AppNavigation {
+  const [tab, setTabState] = useState<TabId>('chat')
   const [newRunOpen, setNewRunOpen] = useState(false)
   const [artifactRunId, setArtifactRunId] = useState<string | null>(null)
   const { selectedRun, selectedTask, closeDetail, selectRun: selectRunInternal } = selection
@@ -87,8 +88,21 @@ export function useAppNavigation(state: OrchestratorState | null, selection: App
   const openRun = useCallback((runId: string): void => {
     selectRunInternal(runId)
     setArtifactRunId(null)
-    setTab('board')
+    setTabState('board')
   }, [selectRunInternal])
+  const applyTab = useCallback((next: TabId): void => {
+    setTabState(next)
+    if (next === 'board' && chatRunId !== undefined) {
+      selectRunInternal(chatRunId)
+      setArtifactRunId(null)
+    }
+  }, [chatRunId, selectRunInternal])
+  const linkChatRun = useCallback((runId: string | undefined): void => {
+    if (runId === undefined) return
+    selectRunInternal(runId)
+    setArtifactRunId(null)
+  }, [selectRunInternal])
+
   const openArtifact = useCallback((runId: string): void => {
     selectRunInternal(runId)
     setArtifactRunId(runId)
@@ -104,12 +118,12 @@ export function useAppNavigation(state: OrchestratorState | null, selection: App
     event.preventDefault()
     const target = TAB_ORDER[next]
     if (target === undefined) return
-    setTab(target)
+    applyTab(target)
     focusTab(target)
-  }, [])
+  }, [applyTab])
 
   return {
-    tab, newRunOpen, artifactOpen: effectiveArtifactOpen, tabs, setTab, onTabKeyDown,
+    tab, newRunOpen, artifactOpen: effectiveArtifactOpen, tabs, setTab: applyTab, linkChatRun, onTabKeyDown,
     selectRun, openRun, openArtifact, showRun, closeArtifact: () => { setArtifactRunId(null) },
     openNewRun: () => { setNewRunOpen(true) }, closeNewRun: () => { setNewRunOpen(false) }, onRevisionStarted: showRun,
   }

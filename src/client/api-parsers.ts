@@ -9,6 +9,7 @@ import {
   type ArtifactReadResponse,
   type ArtifactRevisionResponse,
   type ChatResponse,
+  type ChatSessionDeleteResponse,
   type ChatSessionResponse,
   type CreateRunResponse,
   type ImportSkillResponse,
@@ -107,6 +108,11 @@ export function parseChatResponse(value: unknown): ChatResponse {
   requireEntity(record['run'], 'chat response.run')
   requireEntity(record['turn'], 'chat response.turn')
   return { turn: record['turn'] as ChatResponse['turn'], run: record['run'] as ChatResponse['run'], state }
+}
+
+export function parseChatSessionDeleteResponse(value: unknown): ChatSessionDeleteResponse {
+  const record = asRecord(value, 'chat session delete response')
+  return { state: requireState(record['state'], 'chat session delete response.state') }
 }
 
 export function parseChatSessionResponse(value: unknown): ChatSessionResponse {

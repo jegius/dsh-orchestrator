@@ -25,8 +25,10 @@ import type {
   ArtifactRevisionResponse,
   ChatRequest,
   ChatResponse,
+  ChatSessionDeleteResponse,
   ChatSessionResponse,
   CreateChatSessionRequest,
+  DeleteChatSessionRequest,
   SelectChatSessionRequest,
   CreateRunRequest,
   CreateRunResponse,
@@ -78,7 +80,6 @@ export class MockOrchestratorClient implements OrchestratorClient {
   private skillSeq = 0
   private chatSeq = 0
   private readonly chat: MockChat
-
   constructor(options: MockOrchestratorClientOptions = {}) {
     this.delayMs = options.delayMs ?? 70
     this.state = buildInitialState(Date.now(), { empty: options.empty === true })
@@ -92,7 +93,6 @@ export class MockOrchestratorClient implements OrchestratorClient {
     }
     this.chat = new MockChat(host)
   }
-
   private async wait(signal?: AbortSignal, ms?: number): Promise<void> {
     await waitForSignal(signal, ms ?? this.delayMs)
   }
@@ -460,11 +460,13 @@ export class MockOrchestratorClient implements OrchestratorClient {
   async createChatSession(input: CreateChatSessionRequest = {}, signal?: AbortSignal): Promise<ChatSessionResponse> {
     return this.chat.createChatSession(input, signal)
   }
-
   async selectChatSession(input: SelectChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionResponse> {
     return this.chat.selectChatSession(input, signal)
   }
 
+  deleteChatSession(input: DeleteChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionDeleteResponse> {
+    return this.chat.deleteChatSession(input, signal)
+  }
   async readArtifact(input: ArtifactReadRequest, signal?: AbortSignal): Promise<ArtifactReadResponse> {
     await this.wait(signal, 90)
     const run = this.state.runs.find(item => item.id === input.runId)
@@ -477,7 +479,6 @@ export class MockOrchestratorClient implements OrchestratorClient {
       files: selected.bundle.files, revisions: run.artifactRevisions ?? [], root: selected.bundle.root, rootName: selected.bundle.rootName, mainFile: selected.bundle.mainFile, tree: selected.bundle.tree,
     }
   }
-
   async openArtifact(input: ArtifactOpenRequest, signal?: AbortSignal): Promise<ArtifactOpenResponse> {
     await this.wait(signal, 120)
     const run = this.state.runs.find(item => item.id === input.runId)
@@ -492,7 +493,6 @@ export class MockOrchestratorClient implements OrchestratorClient {
       materialized: true,
     }
   }
-
   async requestArtifactRevision(input: ArtifactRevisionRequest, signal?: AbortSignal): Promise<ArtifactRevisionResponse> {
     await this.wait(signal, 420)
     const source = this.state.runs.find(item => item.id === input.runId)

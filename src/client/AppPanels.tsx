@@ -40,6 +40,9 @@ export interface AppPanelsProps {
   onStartDemo: () => void
   onNewRun: () => void
   onRefresh: () => void
+  onOpenChat: () => void
+  onFollowChatRun: () => void
+  onChatRunLinked: (runId: string | undefined) => void
 }
 
 function ConnectionBanner({ t, pollError, onRefresh }: { t: Translate; pollError: unknown; onRefresh: () => void }): ReactElement {
@@ -57,7 +60,7 @@ function ConnectionBanner({ t, pollError, onRefresh }: { t: Translate; pollError
 
 function PanelBody(props: AppPanelsProps): ReactElement | null {
   const { tab, state, selectedRun, selectedTask, client, t, lang, nowMs, onSnapshot, notify, onOpenRun, onOpenArtifact } = props
-  if (tab === 'chat') return <ChatTab state={state} client={client} t={t} lang={lang} onSnapshot={onSnapshot} notify={notify} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact} />
+  if (tab === 'chat') return <ChatTab state={state} client={client} t={t} lang={lang} onSnapshot={onSnapshot} notify={notify} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact} onOpenBoard={props.onFollowChatRun} onChatRunLinked={props.onChatRunLinked} />
   if (tab === 'board') {
     return (
       <BoardTab
@@ -65,6 +68,7 @@ function PanelBody(props: AppPanelsProps): ReactElement | null {
         starting={props.demoPending} startError={props.demoError}
         onSelectTask={props.onSelectTask} onCloseDetail={props.onCloseDetail} onCancelRun={props.onCancelRun} finalGate={props.finalGate}
         onRetry={props.onRetry} onManualAccept={props.onManualAccept} onStartDemo={props.onStartDemo} onNewRun={props.onNewRun}
+        onOpenChat={props.onOpenChat} onFollowChatRun={props.onFollowChatRun}
       />
     )
   }

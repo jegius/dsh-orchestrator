@@ -1,6 +1,6 @@
 /** In-memory preview chat sessions (mirrors the host ChatStore/chat-service contract). */
 import { OrchestratorApiError } from '../src/client/api.ts'
-import type { ChatRequest, ChatResponse, ChatSessionResponse, CreateChatSessionRequest, SelectChatSessionRequest } from '../src/core/chat-protocol.ts'
+import type { ChatRequest, ChatResponse, ChatSessionDeleteResponse, ChatSessionResponse, CreateChatSessionRequest, DeleteChatSessionRequest, SelectChatSessionRequest } from '../src/core/chat-protocol.ts'
 import type { ChatSession, ChatSessionSummary, ChatTurn } from '../src/core/runtime-types.ts'
 import type { OrchestratorState, PlaybookId, Run, RunMode } from '../src/core/types.ts'
 import { clone } from './mock-data.ts'
@@ -73,6 +73,28 @@ export class MockChat {
     }
     this.sync()
     return changed
+  }
+
+  /** Delete a session and its linked terminal runs (mirrors the host cascade). */
+  async deleteChatSession(input: DeleteChatSessionRequest, signal?: AbortSignal): Promise<ChatSessionDeleteResponse> {
+    await this.host.wait(signal, 160)
+    const session = this.sessions.find(item => item.id === input.sessionId)
+    if (session === undefined) throw new OrchestratorApiError('bad_request', 'Unknown chat session: ' + input.sessionId, 400)
+    if (this.sessions.length <= 1) throw new OrchestratorApiError('bad_request', 'Cannot delete the only chat session.', 400)
+    const runIds = [...new Set(session.turns.map(turn => turn.runId))]
+    const linked = runIds.map(runId => this.host.state.runs.find(run => run.id === runId)).filter(run => run !== undefined)
+    const active = linked.find(run => run.status === 'planning' || run.status === 'running')
+    if (active !== undefined) throw new OrchestratorApiError('conflict', 'Cancel the active run before deleting this chat: ' + active.id, 409)
+    this.host.state.runs = this.host.state.runs.filter(run => !runIds.includes(run.id))
+    if (this.host.state.activeRunId !== undefined && runIds.includes(this.host.state.activeRunId)) this.host.state.activeRunId = this.host.state.runs[0]?.id
+    this.sessions = this.sessions.filter(item => item.id !== input.sessionId)
+    if (this.activeId === input.sessionId) {
+      const newest = [...this.sessions].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))[0]
+      this.activeId = newest?.id ?? ''
+    }
+    this.sync()
+    this.host.touch()
+    return { state: this.host.snapshot() }
   }
 
   async sendChatMessage(input: ChatRequest, signal?: AbortSignal): Promise<ChatResponse> {
