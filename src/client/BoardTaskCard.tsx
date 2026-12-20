@@ -92,7 +92,7 @@ function TaskCardDeps({ deps }: { deps: TaskCardModel['deps'] }): ReactElement |
   )
 }
 
-function TaskCardFooter({ view }: { view: TaskCardModel }): ReactElement {
+function TaskCardFooter({ view, t }: { view: TaskCardModel; t: Translate }): ReactElement {
   return (
     <span className="orch-card-foot">
       <TaskCardDeps deps={view.deps} />
@@ -103,6 +103,12 @@ function TaskCardFooter({ view }: { view: TaskCardModel }): ReactElement {
         </span>
       ) : null}
       <span className="orch-card-foot-spacer" />
+      {view.artifactChip !== undefined ? (
+        <span className="orch-card-foot-item orch-card-artifact-chip" title={t('board.artifacts.cardChipTitle')}>
+          <Icon name="file" size={11} />
+          {view.artifactChip}
+        </span>
+      ) : null}
       {view.attempts !== undefined ? (
         <span className="orch-card-foot-item" title={view.attempts.title}>
           <Icon name="rotate" size={11} />
@@ -137,7 +143,7 @@ export function TaskCard({ view, selected, onSelect, t }: TaskCardProps): ReactE
       <TaskCardStatusRow view={view} t={t} />
       <TaskCardNote note={view.note} t={t} />
       <TaskCardSkills skills={view.skills} />
-      <TaskCardFooter view={view} />
+      <TaskCardFooter view={view} t={t} />
       <span className="orch-sr-only">{view.srText}</span>
     </button>
   )

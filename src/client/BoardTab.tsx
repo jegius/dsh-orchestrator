@@ -1,10 +1,12 @@
-/** Board tab: chat-linked board context, run board + task inspector or the empty state. */
+/** Board tab: chat-linked board context, run board + task inspector, artifacts browser or the empty state. */
 import type { ReactElement } from 'react'
 import type { OrchestratorState, Run, Task, TaskId } from '../core/types.ts'
-import { BoardView, EmptyState } from './Board.tsx'
+import { BoardArtifactsModal } from './BoardArtifactsModal.tsx'
 import { BoardChatLink } from './BoardChatLink.tsx'
+import { BoardView, EmptyState } from './Board.tsx'
 import type { Lang, Translate } from './strings.ts'
 import { TaskDetail } from './TaskDetail.tsx'
+import { useBoardArtifacts } from './useBoardArtifacts.ts'
 import type { FinalGateActions } from './useFinalGateActions.ts'
 
 export interface BoardTabProps {
@@ -20,6 +22,7 @@ export interface BoardTabProps {
   onCloseDetail: () => void
   onCancelRun: () => Promise<boolean>
   finalGate: FinalGateActions
+  onOpenArtifact: (runId: string) => void
   onRetry: (taskId: TaskId) => Promise<{ ok: boolean; error?: string }>
   onManualAccept: (taskId: TaskId, reason?: string) => Promise<{ ok: boolean; error?: string }>
   onStartDemo: () => void
@@ -29,7 +32,8 @@ export interface BoardTabProps {
 }
 
 export function BoardTab(props: BoardTabProps): ReactElement {
-  const { state, run, selectedTask, t, lang, nowMs, starting, startError, onSelectTask, onCloseDetail, onCancelRun, finalGate, onRetry, onManualAccept, onStartDemo, onNewRun, onOpenChat, onFollowChatRun } = props
+  const { state, run, selectedTask, t, lang, nowMs, starting, startError, onSelectTask, onCloseDetail, onCancelRun, finalGate, onOpenArtifact, onRetry, onManualAccept, onStartDemo, onNewRun, onOpenChat, onFollowChatRun } = props
+  const artifacts = useBoardArtifacts(run)
   return (
     <div className="orch-board-tab">
       <BoardChatLink state={state} run={run} t={t} lang={lang} onFollowChatRun={onFollowChatRun} onOpenChat={onOpenChat} />
@@ -46,6 +50,7 @@ export function BoardTab(props: BoardTabProps): ReactElement {
           onSelectTask={taskId => { onSelectTask(taskId) }}
           onCancelRun={onCancelRun}
           finalGate={finalGate}
+          onOpenArtifacts={artifacts.openAll}
           detailOpen={selectedTask !== undefined}
           onCloseDetail={onCloseDetail}
           inspector={selectedTask !== undefined ? (
@@ -60,10 +65,24 @@ export function BoardTab(props: BoardTabProps): ReactElement {
               onRetry={onRetry}
               onManualAccept={onManualAccept}
               onCancelRun={onCancelRun}
+              onViewArtifact={taskId => { artifacts.openTask(taskId) }}
             />
           ) : undefined}
         />
       )}
+      {run !== undefined && artifacts.open ? (
+        <BoardArtifactsModal
+          run={run}
+          entries={artifacts.entries}
+          selectedKey={artifacts.selectedKey}
+          selected={artifacts.selected}
+          t={t}
+          onSelect={artifacts.select}
+          onClose={artifacts.close}
+          onOpenFinal={runId => { artifacts.close(); onOpenArtifact(runId) }}
+          onOpenTask={taskId => { artifacts.close(); onSelectTask(taskId) }}
+        />
+      ) : null}
     </div>
   )
 }

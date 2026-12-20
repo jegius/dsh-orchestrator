@@ -13,6 +13,8 @@ export interface TaskArtifactSectionProps {
   artifact: ArtifactViewModel | undefined
   onToggleContent: () => void
   t: Translate
+  title?: string
+  onOpenFull?: () => void
 }
 
 function ArtifactContentBlock({ content, t, onToggleContent }: { content: ArtifactContentModel; t: Translate; onToggleContent: () => void }): ReactElement {
@@ -108,12 +110,13 @@ function ArtifactBody({ artifact, t, onToggleContent }: { artifact: ArtifactView
   )
 }
 
-export function TaskArtifactSection({ artifact, onToggleContent, t }: TaskArtifactSectionProps): ReactElement {
+export function TaskArtifactSection({ artifact, onToggleContent, t, title, onOpenFull }: TaskArtifactSectionProps): ReactElement {
+  const heading = title ?? t('detail.artifact')
   return (
-    <section className="orch-section" aria-label={t('detail.artifact')}>
+    <section className="orch-section" aria-label={heading}>
       <div className="orch-section-title">
         <Icon name="file" size={11} />
-        {t('detail.artifact')}
+        {heading}
         {artifact?.demo === true ? (
           <span className="orch-pill orch-pill-xs" data-tone="violet">{t('detail.artifactDemo')}</span>
         ) : null}
@@ -121,7 +124,14 @@ export function TaskArtifactSection({ artifact, onToggleContent, t }: TaskArtifa
       {artifact === undefined ? (
         <div className="orch-artifact-empty">{t('detail.artifactEmpty')}</div>
       ) : (
-        <ArtifactBody artifact={artifact} t={t} onToggleContent={onToggleContent} />
+        <>
+          <ArtifactBody artifact={artifact} t={t} onToggleContent={onToggleContent} />
+          {onOpenFull !== undefined ? (
+            <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm orch-artifact-full-btn" onClick={onOpenFull}>
+              <Icon name="eye" size={12} />{t('detail.openArtifact')}
+            </button>
+          ) : null}
+        </>
       )}
     </section>
   )

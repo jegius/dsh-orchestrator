@@ -85,6 +85,7 @@ export interface TaskCardModel {
   checks: TaskCardChecks | undefined
   attempts: TaskCardAttempts | undefined
   manualAccepted: string | undefined
+  artifactChip: string | undefined
   openTitle: string
   srText: string
 }
@@ -213,6 +214,7 @@ export function taskCardView(input: TaskCardInput): TaskCardModel {
     checks: taskCardChecks(review, t),
     attempts: taskCardAttempts(task, t),
     manualAccepted: task.status === 'done' && review?.source === 'manual' ? t('card.manualAccepted') : undefined,
+    artifactChip: task.artifact !== undefined ? t('board.artifacts.cardChip') : undefined,
     openTitle: t('card.open'),
     srText: `${t(taskStatusKey(task.status))}. ${t(taskHintKey(task.status))}`,
   }

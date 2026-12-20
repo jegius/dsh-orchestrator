@@ -30,9 +30,10 @@ export interface TaskDetailProps extends TaskActionHandlers {
   t: Translate
   lang: Lang
   onClose: () => void
+  onViewArtifact?: (taskId: TaskId) => void
 }
 
-export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManualAccept, onCancelRun }: TaskDetailProps): ReactElement {
+export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManualAccept, onCancelRun, onViewArtifact }: TaskDetailProps): ReactElement {
   const panelRef = useRef<HTMLElement>(null)
   const detail = useTaskDetail({ state, run, task, t, lang, panelRef, onRetry, onManualAccept })
   const { view, actions } = detail
@@ -51,7 +52,12 @@ export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManu
         <TaskDetailIntro task={task} t={t} />
         {view.criteria.length > 0 ? <TaskCriteriaSection rows={view.criteria} hasReview={view.review !== undefined} t={t} /> : null}
         <TaskUsagePanel task={task} run={run} t={t} lang={lang} />
-        <TaskArtifactSection artifact={view.artifact} onToggleContent={detail.onToggleContent} t={t} />
+        <TaskArtifactSection
+          artifact={view.artifact}
+          onToggleContent={detail.onToggleContent}
+          t={t}
+          {...(onViewArtifact !== undefined ? { onOpenFull: () => { onViewArtifact(task.id) } } : {})}
+        />
         <TaskLatestReviewSection view={view} state={state} t={t} lang={lang} />
         <TaskReviewHistorySection
           task={task}

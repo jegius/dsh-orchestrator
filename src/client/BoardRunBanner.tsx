@@ -1,6 +1,7 @@
 /** Presentational run banner: routing, request, stats, progress, notices and pipeline. */
 import type { ReactElement } from 'react'
 import type { OrchestratorState, Run } from '../core/types.ts'
+import { boardArtifactCount } from './board-artifacts-model.ts'
 import { ROUTE_ICON, runBannerView, type RunBannerModel } from './board-model.ts'
 import { BoardPipelineStrip } from './BoardPipelineStrip.tsx'
 import { Icon } from './icons.tsx'
@@ -15,6 +16,7 @@ export interface RunBannerProps {
   lang: Lang
   nowMs: number
   onCancelRun: () => Promise<boolean>
+  onOpenArtifacts: () => void
 }
 
 function BannerKicker({ run, view, t }: { run: Run; view: RunBannerModel; t: Translate }): ReactElement {
@@ -77,9 +79,10 @@ function BannerLead({ run, view, t, lang }: { run: Run; view: RunBannerModel; t:
   )
 }
 
-function BannerProgress({ run, view, t, onCancelRun }: { run: Run; view: RunBannerModel; t: Translate; onCancelRun: () => Promise<boolean> }): ReactElement {
+function BannerProgress({ run, view, t, onCancelRun, onOpenArtifacts }: { run: Run; view: RunBannerModel; t: Translate; onCancelRun: () => Promise<boolean>; onOpenArtifacts: () => void }): ReactElement {
   const { stats } = view
   const active = run.status === 'planning' || run.status === 'running'
+  const artifactCount = boardArtifactCount(run)
   return (
     <>
       <div className="orch-progress-row">
@@ -88,7 +91,18 @@ function BannerProgress({ run, view, t, onCancelRun }: { run: Run; view: RunBann
           <span>{t('stats.done')}</span>
           <span className="orch-progress-pct">{stats.percent}%</span>
         </div>
-        <CancelRunButton run={run} t={t} onCancel={onCancelRun} />
+        <div className="orch-banner-actions">
+          <button
+            type="button"
+            className="orch-btn orch-btn-secondary orch-btn-sm"
+            onClick={onOpenArtifacts}
+            disabled={artifactCount === 0}
+            title={artifactCount === 0 ? t('board.artifacts.noneHint') : t('board.artifacts.listAria')}
+          >
+            <Icon name="file" size={12} />{t('board.artifacts.button', { n: artifactCount })}
+          </button>
+          <CancelRunButton run={run} t={t} onCancel={onCancelRun} />
+        </div>
       </div>
       <div
         className="orch-progress-bar"
@@ -144,10 +158,10 @@ function BannerStats({ view, t, lang }: { view: RunBannerModel; t: Translate; la
   )
 }
 
-function BannerSide({ run, view, t, lang, onCancelRun }: { run: Run; view: RunBannerModel; t: Translate; lang: Lang; onCancelRun: () => Promise<boolean> }): ReactElement {
+function BannerSide({ run, view, t, lang, onCancelRun, onOpenArtifacts }: { run: Run; view: RunBannerModel; t: Translate; lang: Lang; onCancelRun: () => Promise<boolean>; onOpenArtifacts: () => void }): ReactElement {
   return (
     <div className="orch-banner-side">
-      <BannerProgress run={run} view={view} t={t} onCancelRun={onCancelRun} />
+      <BannerProgress run={run} view={view} t={t} onCancelRun={onCancelRun} onOpenArtifacts={onOpenArtifacts} />
       <BannerStats view={view} t={t} lang={lang} />
     </div>
   )
@@ -178,13 +192,13 @@ function BannerNotes({ run, view, t }: { run: Run; view: RunBannerModel; t: Tran
   )
 }
 
-export function RunBanner({ state, run, t, lang, nowMs, onCancelRun }: RunBannerProps): ReactElement {
+export function RunBanner({ state, run, t, lang, nowMs, onCancelRun, onOpenArtifacts }: RunBannerProps): ReactElement {
   const view = runBannerView({ state, run, t, nowMs })
   return (
     <section className="orch-banner" aria-label={t('run.selection')}>
       <div className="orch-banner-main">
         <BannerLead run={run} view={view} t={t} lang={lang} />
-        <BannerSide run={run} view={view} t={t} lang={lang} onCancelRun={onCancelRun} />
+        <BannerSide run={run} view={view} t={t} lang={lang} onCancelRun={onCancelRun} onOpenArtifacts={onOpenArtifacts} />
       </div>
       <BannerNotes run={run} view={view} t={t} />
       <BoardPipelineStrip stages={view.pipeline} t={t} />

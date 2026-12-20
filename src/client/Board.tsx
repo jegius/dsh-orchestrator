@@ -26,6 +26,7 @@ export interface BoardViewProps {
   onSelectTask: (taskId: TaskId) => void
   onCancelRun: () => Promise<boolean>
   finalGate: FinalGateActions
+  onOpenArtifacts: () => void
   detailOpen: boolean
   onCloseDetail: () => void
   inspector?: ReactNode
@@ -41,6 +42,7 @@ export function BoardView({
   onSelectTask,
   onCancelRun,
   finalGate,
+  onOpenArtifacts,
   detailOpen,
   onCloseDetail,
   inspector,
@@ -48,7 +50,7 @@ export function BoardView({
   const { columns } = useBoardView({ state, run, t, detailOpen, selectedTaskId })
   return (
     <div className="orch-board-view">
-      <RunBanner state={state} run={run} t={t} lang={lang} nowMs={nowMs} onCancelRun={onCancelRun} />
+      <RunBanner state={state} run={run} t={t} lang={lang} nowMs={nowMs} onCancelRun={onCancelRun} onOpenArtifacts={onOpenArtifacts} />
       <BoardFinalGate state={state} run={run} t={t} lang={lang} actions={finalGate} onCancelRun={onCancelRun} />
       {run.tasks.length === 0 ? (
         <div className="orch-board-empty" role="status">

@@ -371,3 +371,12 @@ This addendum records work done after the reviewer signed off on the 20:50 snaps
 - Added chat session deletion with cascade of linked terminal runs (POST /chat/sessions/delete, deleteChatSessionOp, ChatStore.deleteSession, 409 for active runs, last session protected), inline per-row delete + confirm in the session picker, mock parity, tests (chat-board 3, chat-delete 6 incl. reconcile, host route assertions, preview E2E 19/19).
 - Root cause of stuck history: whole chat sessions could not be deleted; deleting a run required selecting it; and sessions with turns pointing to missing runs stayed forever. Added boot-time reconcileRunLinks (prunes dangling turns, drops orphaned sessions, keeps one empty chat, repairs active session) called from service init.
 - Cleanup: 4 old chat runs removed; old in-memory plugin overwrote chat.json with orphaned sessions after an offline delete, so reconcile on the next HMR removed the live/old sessions with dangling turns; final state: only active empty chat (chat-e76316f6), delivered run-b9d19760 kept, backups under /tmp/orch-chat-cleanup-*. HMR reloaded client and host; 163 tests, lint 431/0 new, arch PASS, verify PASS.
+
+---
+
+## Lead addendum 24 (2026-12-21 00:45 MSK): artifacts browser on the board
+
+- User: "сделай еще возможность просматривать артефакты на борде".
+- Added board "Артефакты (N)" button in run banner, BoardArtifactsModal (final + task artifacts list, full content/files/links/evidence, final → full directory viewer, task → open inspector task), "Открыть в просмотрщике" in task inspector artifact section, and artifact chip on cards with artifacts.
+- Pure model board-artifacts-model (entries/count), hook useBoardArtifacts (anchor by runId/key), modal with dialog focus + capture Escape so inspector stays, wiring through RunBanner/BoardView/TaskDetail/BoardTab/AppPanels, RU/EN strings, CSS.
+- Tests: test/board-artifacts.test.ts (5, incl. SSR), preview E2E /tmp/board-artifacts-e2e.cjs 15/15; regressions green; 168 tests, lint 431/0 new, arch PASS, verify PASS. Screenshot docs/assets/dsh-board-artifacts.png.
