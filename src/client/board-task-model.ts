@@ -86,6 +86,7 @@ export interface TaskCardModel {
   attempts: TaskCardAttempts | undefined
   manualAccepted: string | undefined
   artifactChip: string | undefined
+  traceChip: string | undefined
   openTitle: string
   srText: string
 }
@@ -174,6 +175,12 @@ function taskCardChecks(review: Review | undefined, t: Translate): TaskCardCheck
   }
 }
 
+function taskCardTraceChip(task: Task, t: Translate): string | undefined {
+  const trace = task.agentTrace
+  if (trace === undefined) return undefined
+  return trace.entries.length > 0 ? t('card.traceChip') : undefined
+}
+
 function taskCardAttempts(task: Task, t: Translate): TaskCardAttempts | undefined {
   const show = task.attempts > 1 || task.status === 'in_review' || task.status === 'in_progress'
   if (!show) return undefined
@@ -215,6 +222,7 @@ export function taskCardView(input: TaskCardInput): TaskCardModel {
     attempts: taskCardAttempts(task, t),
     manualAccepted: task.status === 'done' && review?.source === 'manual' ? t('card.manualAccepted') : undefined,
     artifactChip: task.artifact !== undefined ? t('board.artifacts.cardChip') : undefined,
+    traceChip: taskCardTraceChip(task, t),
     openTitle: t('card.open'),
     srText: `${t(taskStatusKey(task.status))}. ${t(taskHintKey(task.status))}`,
   }

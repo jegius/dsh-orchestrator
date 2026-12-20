@@ -5,6 +5,8 @@
  */
 import { useRef, type ReactElement } from 'react'
 import type { OrchestratorState, Run, Task, TaskId } from '../core/types.ts'
+import { AgentTraceModal } from './AgentTraceModal.tsx'
+import { agentTraceCopy } from './agent-trace-strings.ts'
 import type { Lang, Translate } from './strings.ts'
 import { TaskActions } from './TaskActions.tsx'
 import { TaskArtifactSection } from './TaskArtifactSection.tsx'
@@ -14,6 +16,7 @@ import { TaskDetailIntro } from './TaskDetailIntro.tsx'
 import { TaskEventsSection } from './TaskEventsSection.tsx'
 import { TaskIdentitySection } from './TaskIdentitySection.tsx'
 import { TaskLatestReviewSection, TaskReviewHistorySection } from './TaskReviewSections.tsx'
+import { TaskTraceSection } from './TaskTraceSection.tsx'
 import { TaskUsagePanel } from './TaskUsagePanel.tsx'
 import { useTaskDetail } from './useTaskDetail.ts'
 
@@ -37,7 +40,9 @@ export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManu
   const panelRef = useRef<HTMLElement>(null)
   const detail = useTaskDetail({ state, run, task, t, lang, panelRef, onRetry, onManualAccept })
   const { view, actions } = detail
+  const traceCopy = agentTraceCopy(lang)
   return (
+    <>
     <aside
       className="orch-inspector"
       ref={panelRef}
@@ -52,6 +57,7 @@ export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManu
         <TaskDetailIntro task={task} t={t} />
         {view.criteria.length > 0 ? <TaskCriteriaSection rows={view.criteria} hasReview={view.review !== undefined} t={t} /> : null}
         <TaskUsagePanel task={task} run={run} t={t} lang={lang} />
+        <TaskTraceSection trace={task.agentTrace} copy={traceCopy} onOpen={detail.onOpenTrace} />
         <TaskArtifactSection
           artifact={view.artifact}
           onToggleContent={detail.onToggleContent}
@@ -85,5 +91,7 @@ export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManu
         />
       ) : null}
     </aside>
+    {detail.traceOpen ? <AgentTraceModal task={task} trace={task.agentTrace} copy={traceCopy} onClose={detail.onCloseTrace} /> : null}
+    </>
   )
 }

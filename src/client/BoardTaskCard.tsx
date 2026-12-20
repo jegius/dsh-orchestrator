@@ -103,6 +103,12 @@ function TaskCardFooter({ view, t }: { view: TaskCardModel; t: Translate }): Rea
         </span>
       ) : null}
       <span className="orch-card-foot-spacer" />
+      {view.traceChip !== undefined ? (
+        <span className="orch-card-foot-item orch-card-trace-chip" title={t('card.traceChipTitle')}>
+          <Icon name="sparkles" size={11} />
+          {view.traceChip}
+        </span>
+      ) : null}
       {view.artifactChip !== undefined ? (
         <span className="orch-card-foot-item orch-card-artifact-chip" title={t('board.artifacts.cardChipTitle')}>
           <Icon name="file" size={11} />

@@ -19,6 +19,7 @@ import type {
   VerificationCommand,
 } from '../core/types.ts'
 import type { ModelUsage } from '../core/model-usage.ts'
+import type { AgentTraceEvent } from '../core/agent-trace.ts'
 import { demoDelay } from './demo-util.ts'
 
 export interface TaskRunInput {
@@ -31,6 +32,8 @@ export interface TaskRunInput {
   cwd?: string
   /** Incremental token/activity deltas observed from the child activation (live DSH only). */
   onUsage?: (usage: ModelUsage) => void
+  /** Reasoning/messages/tool calls observed from the child activation (live DSH only). */
+  onTrace?: (event: AgentTraceEvent) => void
 }
 
 export interface ReviewRunInput {
@@ -45,6 +48,8 @@ export interface ReviewRunInput {
   cwd?: string
   /** Incremental token/activity deltas observed from the child activation (live DSH only). */
   onUsage?: (usage: ModelUsage) => void
+  /** Reasoning/messages/tool calls observed from the child activation (live DSH only). */
+  onTrace?: (event: AgentTraceEvent) => void
 }
 
 export interface FinalReviewInput {

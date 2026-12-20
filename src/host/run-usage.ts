@@ -2,17 +2,24 @@
 import { mergeModelUsage } from '../core/model-usage.ts'
 import type { ModelUsage } from '../core/model-usage.ts'
 import type { Run, Task } from '../core/types.ts'
+import { appendAgentTrace } from '../core/agent-trace.ts'
+import type { AgentTraceEvent, AgentTraceMeta } from '../core/agent-trace.ts'
 
 export interface UsageSink {
   record: (usage: ModelUsage) => void
   take: () => ModelUsage | undefined
 }
 
+/** Trace sink: every observed event is appended to the task's agent trace. */
+export interface TraceSink {
+  trace: (event: AgentTraceEvent) => void
+}
+
 export interface TaskUsageHandle {
   /** Author attempts for this task. */
-  author: UsageSink
+  author: UsageSink & TraceSink
   /** One review phase (all retries/attempts) for this task. */
-  review: () => UsageSink
+  review: () => UsageSink & TraceSink
 }
 
 export interface RunUsageHandle {
@@ -34,9 +41,16 @@ export function createRunUsageHandle(run: Run): RunUsageHandle {
         task.usage = mergeModelUsage(task.usage, usage)
         mergeRun(usage)
       }
+      const trace = (meta: AgentTraceMeta): ((event: AgentTraceEvent) => void) => (event: AgentTraceEvent): void => {
+        task.agentTrace = appendAgentTrace(task.agentTrace, meta, event)
+      }
       return {
-        author: { record: mergeTask, take: () => task.usage },
-        review: (): UsageSink => {
+        author: {
+          record: mergeTask,
+          take: () => task.usage,
+          trace: event => { trace({ stage: 'author', roleId: task.roleId, attempt: task.attempts })(event) },
+        },
+        review: (): UsageSink & TraceSink => {
           let local: ModelUsage | undefined
           return {
             record: (usage: ModelUsage): void => {
@@ -44,6 +58,7 @@ export function createRunUsageHandle(run: Run): RunUsageHandle {
               mergeTask(usage)
             },
             take: () => local,
+            trace: event => { trace({ stage: 'review', roleId: task.review.reviewerRoleId, round: task.reviews.length + 1 })(event) },
           }
         },
       }

@@ -151,6 +151,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
       prompt,
       signal: input.signal,
       ...(input.onUsage !== undefined ? { onUsage: input.onUsage } : {}),
+      ...(input.onTrace !== undefined ? { onTrace: input.onTrace } : {}),
     })
     const text = result.text.trim()
     if (text.length === 0) {
@@ -196,6 +197,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
       signal: input.signal,
       outputSchema: REVIEW_OUTPUT_SCHEMA,
       ...(input.onUsage !== undefined ? { onUsage: input.onUsage } : {}),
+      ...(input.onTrace !== undefined ? { onTrace: input.onTrace } : {}),
     })
     return {
       ...(result.structured !== undefined ? { payload: result.structured } : {}),

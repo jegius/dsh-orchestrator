@@ -30,8 +30,11 @@ export interface TaskDetailController extends TaskActionForm {
   view: TaskDetailView
   historyOpen: boolean
   contentExpanded: boolean
+  traceOpen: boolean
   onToggleHistory: () => void
   onToggleContent: () => void
+  onOpenTrace: () => void
+  onCloseTrace: () => void
 }
 
 interface TaskActionFormInput {
@@ -110,6 +113,7 @@ export function useTaskDetail(input: TaskDetailHookInput): TaskDetailController 
   const { state, run, task, t, lang, panelRef, onRetry, onManualAccept } = input
   const [historyOpen, setHistoryOpen] = useState(false)
   const [contentExpanded, setContentExpanded] = useState(false)
+  const [traceOpen, setTraceOpen] = useState(false)
 
   useEffect(() => {
     panelRef.current?.focus({ preventScroll: true })
@@ -121,6 +125,8 @@ export function useTaskDetail(input: TaskDetailHookInput): TaskDetailController 
   const form = useTaskActionForm({ task, run, t, onRetry, onManualAccept })
   const onToggleHistory = (): void => { setHistoryOpen(value => !value) }
   const onToggleContent = (): void => { setContentExpanded(value => !value) }
+  const onOpenTrace = (): void => { setTraceOpen(true) }
+  const onCloseTrace = (): void => { setTraceOpen(false) }
 
-  return { view, historyOpen, contentExpanded, onToggleHistory, onToggleContent, ...form }
+  return { view, historyOpen, contentExpanded, traceOpen, onToggleHistory, onToggleContent, onOpenTrace, onCloseTrace, ...form }
 }

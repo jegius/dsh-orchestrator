@@ -2,6 +2,7 @@
  * Seed-task and event builders shared by the seeded preview runs.
  */
 import type { Artifact, Review, RunEvent, Task, TaskStatus } from '../../src/core/types.ts'
+import type { AgentTrace } from '../../src/core/agent-trace.ts'
 import { REVIEWER_ID, iso } from './shared.ts'
 
 export interface SeedTask {
@@ -18,6 +19,7 @@ export interface SeedTask {
   attempts: number
   reviewRound: number
   artifact?: Artifact
+  agentTrace?: AgentTrace
   reviews: Review[]
   latestReviewId?: string
   revisionFeedback?: string
@@ -55,6 +57,7 @@ export function buildRunTasks(runId: string, seeds: SeedTask[], limits: { maxRev
     attempts: seed.attempts,
     reviewRound: seed.reviewRound,
     ...(seed.artifact !== undefined ? { artifact: seed.artifact } : {}),
+    ...(seed.agentTrace !== undefined ? { agentTrace: seed.agentTrace } : {}),
     reviews: seed.reviews,
     ...(seed.latestReviewId !== undefined ? { latestReviewId: seed.latestReviewId } : {}),
     ...(seed.revisionFeedback !== undefined ? { revisionFeedback: seed.revisionFeedback } : {}),

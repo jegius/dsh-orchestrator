@@ -7,6 +7,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ModelBinding, RoleConfig, Run, Task } from '../core/types.ts'
 import type { ModelUsage } from '../core/model-usage.ts'
+import type { AgentTraceEvent } from '../core/agent-trace.ts'
 import { bindingLabel, bindingToAgentOptions, contentText, modelCandidates, raceWithAbort, safeName } from './runner-utils.ts'
 import { observeChildSession } from './child-observer.ts'
 
@@ -20,6 +21,8 @@ export interface ChildRunSpec {
   outputSchema?: unknown
   /** Receives incremental token/activity deltas for this child (including failed attempts). */
   onUsage?: (usage: ModelUsage) => void
+  /** Receives observed reasoning/messages/tool calls/results for this child. */
+  onTrace?: (event: AgentTraceEvent) => void
 }
 
 export interface ChildRunRequest extends ChildRunSpec {
@@ -122,6 +125,7 @@ async function runAttempt(request: ChildRunRequest, binding: ModelBinding): Prom
     childId: activation.childId,
     model: bindingLabel(binding),
     ...(request.onUsage !== undefined ? { onUsage: request.onUsage } : {}),
+    ...(request.onTrace !== undefined ? { onTrace: request.onTrace } : {}),
     onLoop: (reason: string) => {
       loopReason = reason
       rejectLoop?.(new Error('Loop guard: ' + reason))

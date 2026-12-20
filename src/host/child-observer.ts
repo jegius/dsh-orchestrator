@@ -7,6 +7,8 @@
 import { activitySample, addTokenSample, mergeModelUsage, tokenSampleFromRaw } from '../core/model-usage.ts'
 import { emptyLoopGuard, observeLoopEvent, type LoopGuardLimits, type LoopGuardState } from '../core/loop-guard.ts'
 import type { ModelUsage, TokenSample } from '../core/model-usage.ts'
+import type { AgentTraceEvent } from '../core/agent-trace.ts'
+import { assistantTraceEvents, attemptTraceEvents, toolCallTraceEvent, toolResultTraceEvent } from './agent-trace-events.ts'
 
 interface RawEvent {
   type: string
@@ -27,6 +29,8 @@ export interface ObserveChildOptions {
   model: string
   onUsage?: (usage: ModelUsage) => void
   onLoop?: (reason: string) => void
+  /** Observed reasoning/messages/tool calls/results for the task's agent trace. */
+  onTrace?: (event: AgentTraceEvent) => void
   limits?: LoopGuardLimits
 }
 
@@ -40,7 +44,9 @@ interface HandlerContext {
   state: LoopGuardState
   options: ObserveChildOptions
   emit: (delta: ModelUsage | undefined) => void
+  emitTrace: (event: AgentTraceEvent) => void
   checkLoop: (event: { type: 'step' | 'tool'; name?: string; arguments?: string }) => void
+  toolNames: Map<string, string>
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -74,20 +80,47 @@ function handleStep(context: HandlerContext): void {
   context.checkLoop({ type: 'step' })
 }
 
+interface ToolFields {
+  name?: string
+  args?: string
+  callId?: string
+}
+
+function toolFields(data: Record<string, unknown> | undefined): ToolFields {
+  return {
+    ...(typeof data?.['name'] === 'string' ? { name: data['name'] } : {}),
+    ...(typeof data?.['arguments'] === 'string' ? { args: data['arguments'] } : {}),
+    ...(typeof data?.['callId'] === 'string' ? { callId: data['callId'] } : {}),
+  }
+}
+
 function handleTool(context: HandlerContext, data: Record<string, unknown> | undefined): void {
-  const name = typeof data?.['name'] === 'string' ? data['name'] : undefined
-  const args = typeof data?.['arguments'] === 'string' ? data['arguments'] : undefined
+  const { name, args, callId } = toolFields(data)
+  if (callId !== undefined && name !== undefined) context.toolNames.set(callId, name)
+  const trace = toolCallTraceEvent(data, context.options.model)
+  if (trace !== undefined) context.emitTrace(trace)
   context.emit(activitySample(true))
   context.checkLoop({ type: 'tool', ...(name !== undefined ? { name } : {}), ...(args !== undefined ? { arguments: args } : {}) })
+}
+
+function handleToolResult(context: HandlerContext, data: Record<string, unknown> | undefined): void {
+  const callId = typeof data?.['message'] === 'object' && data?.['message'] !== null
+    ? (data['message'] as Record<string, unknown>)['toolCallId']
+    : undefined
+  const toolName = typeof callId === 'string' ? context.toolNames.get(callId) : undefined
+  const trace = toolResultTraceEvent(data, toolName, context.options.model)
+  if (trace !== undefined) context.emitTrace(trace)
 }
 
 function handleMessage(context: HandlerContext, data: Record<string, unknown> | undefined): void {
   const model = routeLabel(data?.['message']) ?? context.options.model
   emitSample(context, data?.['usage'] ?? streamUsage(data?.['stream']), model)
+  for (const event of assistantTraceEvents(data, context.options.model)) context.emitTrace(event)
 }
 
 function handleAttempt(context: HandlerContext, data: Record<string, unknown> | undefined): void {
   emitSample(context, streamUsage(data?.['stream']), context.options.model)
+  for (const event of attemptTraceEvents(data, context.options.model)) context.emitTrace(event)
 }
 
 /** Attach an observer to the child session; returns a disposer and inspection helpers. */
@@ -109,13 +142,16 @@ export function observeChildSession(ctx: unknown, options: ObserveChildOptions):
     loopReason = reason
     options.onLoop?.(reason)
   }
-  const context: HandlerContext = { state, options, emit, checkLoop }
+  const toolNames = new Map<string, string>()
+  const emitTrace = (event: AgentTraceEvent): void => { options.onTrace?.(event) }
+  const context: HandlerContext = { state, options, emit, emitTrace, checkLoop, toolNames }
   const handle = (session: RawSession, event: RawEvent): void => {
     if (disposed || session.id !== options.childId) return
     if (event.type === 'step/start') { handleStep(context); return }
     if (event.type === 'tool/call') { handleTool(context, asRecord(event.data)); return }
     if (event.type === 'assistant/message') { handleMessage(context, asRecord(event.data)); return }
-    if (event.type === 'assistant/attempt') handleAttempt(context, asRecord(event.data))
+    if (event.type === 'assistant/attempt') { handleAttempt(context, asRecord(event.data)); return }
+    if (event.type === 'tool/result') handleToolResult(context, asRecord(event.data))
   }
   const off = typeof source?.on === 'function' ? source.on('session/event', handle) : undefined
   return {

@@ -56,6 +56,17 @@ export function rootCauseSeed(ctx: RunContext): SeedTask {
     ),
     reviews: [tzRootCauseReview(ctx)],
     latestReviewId: 'rev-tz-rc-1',
+    agentTrace: {
+      entries: [
+        { id: 'author:backend-dev:a1:1', kind: 'reasoning', at: ctx.minutes(167), stage: 'author', roleId: 'backend-dev', attempt: 1, model: 'deepseek-account/deepseek-flash', step: 1, text: 'The totals are off only for orders created near midnight UTC. Let me inspect the billing report aggregation first and find where the month bucket is built.' },
+        { id: 'author:backend-dev:a1:2', kind: 'tool_call', at: ctx.minutes(166.5), stage: 'author', roleId: 'backend-dev', attempt: 1, model: 'deepseek-account/deepseek-flash', step: 1, toolName: 'run_code', toolCallId: 'call-1', arguments: '{"command":"rg -n getMonth apps/api/src/billing/report.ts"}' },
+        { id: 'author:backend-dev:a1:3', kind: 'tool_result', at: ctx.minutes(166), stage: 'author', roleId: 'backend-dev', attempt: 1, model: 'deepseek-account/deepseek-flash', step: 1, toolName: 'run_code', toolCallId: 'call-1', ok: true, text: 'apps/api/src/billing/report.ts:54: const month = new Date(order.createdAt).getMonth() // local timezone' },
+        { id: 'author:backend-dev:a1:4', kind: 'reasoning', at: ctx.minutes(165), stage: 'author', roleId: 'backend-dev', attempt: 1, model: 'deepseek-account/deepseek-flash', step: 2, text: 'Found it: report.ts parses the ISO timestamp and then calls getMonth(), which uses the local timezone. A UTC year-month key derived from the ISO string keeps the March boundary correct. Let me verify no other bucket path exists before changing it.' },
+        { id: 'author:backend-dev:a1:5', kind: 'message', at: ctx.minutes(164), stage: 'author', roleId: 'backend-dev', attempt: 1, model: 'deepseek-account/deepseek-flash', step: 2, text: 'Root cause: report.ts buckets orders with Date#getMonth() after parsing UTC; orders created 23:30-00:15 UTC land in the previous/next local month.' },
+        { id: 'review:reviewer:r1:1', kind: 'reasoning', at: ctx.minutes(163), stage: 'review', roleId: 'reviewer', round: 1, model: 'deepseek-account/deepseek-flash', step: 1, text: 'I will verify the line reference, confirm the UTC year-month key covers the midnight boundary, and check that no schema change is needed.' },
+        { id: 'review:reviewer:r1:2', kind: 'message', at: ctx.minutes(162.5), stage: 'review', roleId: 'reviewer', round: 1, model: 'deepseek-account/deepseek-flash', step: 1, text: 'Pass. The faulty local-time bucket is identified at report.ts:54 and the UTC year-month key fixes the midnight boundary without schema changes.' },
+      ],
+    },
     createdAt: ctx.minutes(167.5),
     startedAt: ctx.minutes(167.5),
     finishedAt: ctx.minutes(162),

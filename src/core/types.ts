@@ -340,7 +340,7 @@ export interface Task {
   /** Lease metadata reserved for remote workers; unused in local M0/M1. */
   lease?: TaskLease
   /** Model tokens/activity spent on this task (author attempts + task reviews). */
-  usage?: ModelUsage | undefined
+  usage?: ModelUsage | undefined; agentTrace?: import('./agent-trace.ts').AgentTrace | undefined
 
   createdAt: IsoDate
   startedAt?: IsoDate | undefined

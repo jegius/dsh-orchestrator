@@ -234,7 +234,6 @@ export class OrchestratorService extends Service {
     await this.persistChain.catch(() => undefined)
     this.waiters.clear()
   }
-
   // ---------------------------------------------------------------------
   // Tools and public state
   // ---------------------------------------------------------------------
@@ -334,7 +333,6 @@ export class OrchestratorService extends Service {
     }
     return this.dshAdapter
   }
-
   // ---------------------------------------------------------------------
   // Persistence and events
   // ---------------------------------------------------------------------
@@ -683,6 +681,7 @@ export class OrchestratorService extends Service {
           signal: taskSignal,
           ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
           onUsage: usage.author.record,
+          onTrace: usage.author.trace,
         })
       })
       const verification = await runVerificationOp(task, run.cwd, signal)
@@ -723,6 +722,7 @@ export class OrchestratorService extends Service {
               signal: reviewSignal,
               ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
               onUsage: reviewUsage.record,
+              onTrace: reviewUsage.trace,
             })
           })
         } catch (error) {
