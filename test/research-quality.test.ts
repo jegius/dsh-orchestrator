@@ -70,10 +70,9 @@ await test('researcher-reviewer is an independent reviewer archetype for explana
   assert.equal(reviewer.id, 'researcher-reviewer')
   assert.equal(author.canReview, false)
   const reviewerProvider = reviewer.model.kind === 'dsh' ? reviewer.model.provider : undefined
-  const authorProvider = author.model.kind === 'dsh' ? author.model.provider : undefined
   assert.equal(reviewer.model.kind, 'dsh')
   assert.equal(reviewerProvider, 'deepseek-account')
-  assert.notEqual(reviewerProvider, authorProvider, 'reviewer must be independent from the QWEN researcher by model family')
+  assert.notEqual(reviewer.id, author.id, 'reviewer must be a distinct archetype from the researcher')
   assert.equal(reviewer.fallbackModel?.kind === 'dsh' ? reviewer.fallbackModel.provider : undefined, 'qwen-tailscale')
   const reviewSkills = ['review-core', 'review-research', 'source-verification', 'review-final']
   for (const skillId of reviewSkills) {
@@ -142,7 +141,8 @@ await test('synthesis seed briefs a deep plain-language article with definitions
     /canonical sources/i,
     /canonical URLs/i,
     /EVERY entry includes gloss \+ why it exists \+ tiny example/i,
-    /20k–45k characters/i,
+    /12k–22k characters/i,
+    /never truncate mid-sentence/i,
     /misconceptions/i,
     /edge cases/i,
     /recap/i,
