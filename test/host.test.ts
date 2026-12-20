@@ -112,6 +112,7 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 test('Jev client: auto-probes System One candidates and maps normalized answers', async () => {
   const calls: { url: string; init?: RequestInit }[] = []
   const fetchImpl: typeof fetch = async (input, init) => {
+    await Promise.resolve()
     const url = String(input)
     calls.push({ url, ...(init ? { init } : {}) })
     if (url.includes(':8765')) return new Response('not found', { status: 404 })
@@ -383,7 +384,6 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
   assert.equal(jev.status, 200)
   assert.equal((await jev.json()).status.mode, 'auto')
 })
-
 test('Jev client: auto-detects JEV-9B CoreML /decide and maps ordered decisions', async () => {
   const calls: { url: string; method: string; body?: string }[] = []
   const health = { ok: true, ready: true, model: 'JEV-9B-CoreML', bucket: 256, compute: 'gpu' }
