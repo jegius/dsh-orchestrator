@@ -67,13 +67,16 @@ await test('boardArtifactEntries: final artifact first, then tasks with artifact
 })
 
 await test('boardArtifactEntries: works with tasks-only, final-only and no artifacts', () => {
-  const tasksOnly = boardArtifactEntries(run({ artifact: undefined }))
+  const withoutFinal = run()
+  delete withoutFinal.artifact
+  const tasksOnly = boardArtifactEntries(withoutFinal)
   assert.deepEqual(tasksOnly.map(entry => entry.key), ['task-t1'])
-  assert.equal(boardArtifactCount(run({ artifact: undefined })), 1)
+  assert.equal(boardArtifactCount(withoutFinal), 1)
   const finalOnly = boardArtifactEntries(run({ tasks: [task('t1')] }))
   assert.deepEqual(finalOnly.map(entry => entry.key), ['final'])
   assert.equal(boardArtifactCount(run({ tasks: [task('t1')] })), 1)
-  const none = run({ artifact: undefined, tasks: [task('t1'), task('t2', { status: 'blocked' })] })
+  const none = run({ tasks: [task('t1'), task('t2', { status: 'blocked' })] })
+  delete none.artifact
   assert.deepEqual(boardArtifactEntries(none), [])
   assert.equal(boardArtifactCount(none), 0)
 })
