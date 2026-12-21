@@ -96,6 +96,8 @@ import { createChatSession as createChatSessionOp, selectChatSession as selectCh
 import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
 import { createTaskProgress } from './task-progress.ts'
+import { createRoleGuard } from './role-guard.ts'
+import { applyLeadFollowUps } from './lead-additions.ts'
 import { buildRunArtifact } from '../core/run-artifact.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
 import { openArtifactOp, readArtifactOp } from './artifact-ops.ts'
@@ -533,7 +535,6 @@ export class OrchestratorService extends Service {
     this.drive(runId)
     return { run, state: this.getState() }
   }
-
   async startDemo(input: StartDemoRequest = {}): Promise<CreateRunResponse> {
     const request = typeof input.request === 'string' && input.request.trim() !== '' ? input.request.trim() : DEFAULT_DEMO_REQUEST
     const req: CreateRunRequest = {
@@ -544,11 +545,9 @@ export class OrchestratorService extends Service {
     }
     return this.createRun(req, { modeOverride: 'demo' })
   }
-
   // ---------------------------------------------------------------------
   // Run driver: waves of tasks, mandatory review, final gate
   // ---------------------------------------------------------------------
-
   private drive(runId: RunId): void {
     if (this.shuttingDown) return
     if (this.drivers.has(runId)) return
@@ -581,7 +580,6 @@ export class OrchestratorService extends Service {
       })
     this.driverPromises.set(runId, promise)
   }
-
   private async driveLoop(runId: RunId, signal: AbortSignal): Promise<void> {
     const inFlight = new Map<TaskId, Promise<void>>()
     let idleIterations = 0
@@ -626,7 +624,6 @@ export class OrchestratorService extends Service {
       return
     }
   }
-
   private async processTask(run: Run, taskId: TaskId, signal: AbortSignal): Promise<void> {
     if (run.status !== 'running' || signal.aborted) return
     const task = run.tasks.find(candidate => candidate.id === taskId)
@@ -646,7 +643,8 @@ export class OrchestratorService extends Service {
         attempt: task.attempts,
       })
       await this.persist(run)
-
+      const guard = createRoleGuard({ roleId: role.id, stage: task.stage, taskScopes: task.writeScopes, hasQa: run.tasks.some(candidate => candidate.roleId === 'tester'), cwd: run.cwd, enabled: run.mode === 'live' })
+      const before = guard.snapshot()
       const progress = createTaskProgress({
         task,
         emit: (type, message, data) => { this.emit(run, type, message, taskId, data) },
@@ -664,16 +662,17 @@ export class OrchestratorService extends Service {
             role: currentRole,
             skills: this.skillsFor([...currentRole.skillIds, ...task.skillIds]),
             ...(feedback !== undefined ? { feedback } : {}),
-            signal: AbortSignal.any([taskSignal, progress.signal]),
+            signal: AbortSignal.any([taskSignal, progress.signal, guard.signal]),
             ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
             onUsage: event => { usage.author.record(event); progress.onUsage() },
-            onTrace: event => { usage.author.trace(event); progress.onTrace(event) },
+            onTrace: event => { usage.author.trace(event); progress.onTrace(event); guard.onTrace(event) },
             comments: this.chatStore.commentsForRun(run.id),
           })
         })
       } finally {
         progress.stop()
       }
+      guard.assertClean(before)
       const verification = await runVerificationOp(task, run.cwd, signal)
       if (verification.evidence.length > 0) {
         artifact.evidence = [...(artifact.evidence ?? []), ...verification.evidence]
@@ -689,7 +688,6 @@ export class OrchestratorService extends Service {
         this.emit(run, 'task.model_fallback', 'Model fallback for ' + task.key + ': ' + fallbackNote.value, taskId, { value: fallbackNote.value })
       }
       await this.persist(run)
-
       const round = task.reviews.length + 1
       const reviewUsage = usage.review()
       let resolved: { ok: true; review: Review } | { ok: false; errors: string[] } | undefined
@@ -759,6 +757,9 @@ export class OrchestratorService extends Service {
       } else {
         this.emit(run, 'task.blocked', 'Task blocked: ' + decision.reasons.join('; '), taskId, { outcome: decision.outcome, round })
       }
+      if (task.roleId === 'teamlead' && (task.stage === 'planning' || task.stage === 'lead_review')) {
+        await applyLeadFollowUps({ run, task, roles: this.store.getRoles(), now: nowIso(), emit: (type, message, addedTaskId, data) => { this.emit(run, type, message, addedTaskId, data) }, persist: () => this.persist(run) })
+      }
       await this.persist(run)
     } catch (error) {
       if (signal.aborted || isCancelledRun(run) || this.shuttingDown) return
@@ -766,7 +767,6 @@ export class OrchestratorService extends Service {
       await this.blockTask(run, taskId, 'Execution failed: ' + message)
     }
   }
-
   private async withDeadline<T>(parent: AbortSignal, ms: number, label: string, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     if (parent.aborted) throw new Error(parent.reason instanceof Error ? parent.reason.message : 'aborted')
     const controller = new AbortController()

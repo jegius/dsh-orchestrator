@@ -9,12 +9,12 @@ import type {
   VerificationSpec,
 } from './types.ts'
 import {
-  ARCH_REVIEW_SKILLS,
-  CODE_REVIEW_SKILLS,
   RESEARCH_REVIEW_SKILLS,
   getPlaybook,
 } from './playbooks-catalog.ts'
 import { reviewOnlySeeds, roleDesignSeeds, toolPrSeeds } from './extra-playbooks.ts'
+import { codingSeeds, fullstackSeeds } from './pipeline-coding.ts'
+import { bugfixSeeds, designSeeds } from './pipeline-fixes.ts'
 export { BUILTIN_PLAYBOOKS, PLAYBOOK_IDS, getPlaybook } from './playbooks-catalog.ts'
 function clip(text: string, max: number): string {
   if (text.length <= max) return text
@@ -53,7 +53,6 @@ function developerRoles(route: RoutingDecision, request: string): { frontend: bo
   return { frontend, backend, single }
 }
 
-function codeVerification(requireDiff = true): VerificationSpec { return { commands: [], ...(requireDiff ? { requireDiff: true } : {}) } }
 function sourceVerification(): VerificationSpec { return { commands: [], requireSources: true } }
 
 function baseSeed(key: string, title: string, description: string, roleId: string, stage: string, dependsOnKeys: string[], taskSkillIds: string[], acceptanceCriteria: string[], writeScopes: string[], reviewSkillIds: string[], depth: ReviewDepth, options: { verification?: VerificationSpec; producesCode?: boolean; reviewerRoleId?: string; maxRevisions?: number } = {}): TaskSeed {
@@ -145,348 +144,17 @@ export function expandPlaybook(playbookOrId: Playbook | PlaybookId, route: Routi
       ]
     }
 
-    case 'design': {
-      return [
-        baseSeed(
-          'analysis',
-          'Requirements and constraints',
-          'Extract the functional and non-functional requirements, actors, flows, edge cases, constraints and assumptions for the request. Define testable acceptance criteria for the design.\n\n' + ctx,
-          'system-analyst',
-          'analysis',
-          [],
-          taskSkillIds,
-          [
-            'Requirements, actors, flows and edge cases are explicit.',
-            'Assumptions and open questions are listed instead of hidden.',
-            'Acceptance criteria are testable and traceable to the request.',
-          ],
-          [],
-          ['review-core', 'review-architecture'],
-          depth,
-        ),
-        baseSeed(
-          'architecture',
-          'Architecture and contracts',
-          'Design the solution: components/boundaries, data flow, interfaces/contracts, error handling, security, trade-offs, alternatives and risks. Record decisions so an engineer could implement them without guessing.\n\n' + ctx,
-          'solution-architect',
-          'architecture',
-          ['analysis'],
-          taskSkillIds,
-          [
-            'Components, boundaries, data flow and interfaces/contracts are specified.',
-            'Error handling, security, failure modes and migration/rollout concerns are addressed where relevant.',
-            'Trade-offs, rejected alternatives and risks are recorded; the design fits existing constraints.',
-          ],
-          [],
-          ARCH_REVIEW_SKILLS,
-          depth,
-        ),
-      ]
-    }
+    case 'design':
+      return designSeeds({ ctx, taskSkillIds, dev, depth })
 
-    case 'bugfix': {
-      const devRole = dev.single
-      return [
-        baseSeed(
-          'reproduce',
-          'Reproduce and characterize the defect',
-          'Reproduce the defect from the report, identify the failing path and record the exact reproduction steps, expected vs actual behavior and affected files. If it cannot be reproduced, say exactly what was tried.\n\n' + ctx,
-          'tester',
-          'reproduce',
-          [],
-          taskSkillIds,
-          [
-            'The defect is reproduced or a precise reproduction gap is documented.',
-            'Expected vs actual behavior and affected paths are recorded.',
-            'The reproduction is small enough to turn into a regression test.',
-          ],
-          ['tests/'],
-          ['review-core', 'review-tests'],
-          'strict',
-          { producesCode: true },
-        ),
-        baseSeed(
-          'root-cause',
-          'Find the root cause',
-          'Trace the defect to its root cause. Explain the causal chain, identify the faulty assumption/code path and list the minimal fix options with risks. Do not patch symptoms.\n\n' + ctx,
-          devRole,
-          'rootcause',
-          ['reproduce'],
-          taskSkillIds,
-          [
-            'The causal chain from trigger to failure is explained and checked against the code.',
-            'Alternative explanations were considered and ruled out or noted.',
-            'The proposed fix targets the root cause and states its blast radius.',
-          ],
-          [],
-          ['review-core', 'review-code'],
-          'strict',
-        ),
-        baseSeed(
-          'fix',
-          'Implement the fix',
-          'Implement the minimal correct fix for the root cause. Add or update a regression test that fails before and passes after the fix. Keep unrelated changes out. Report commands and results.\n\n' + ctx,
-          devRole,
-          'fix',
-          ['root-cause'],
-          taskSkillIds,
-          [
-            'The root cause is fixed, not just the symptom.',
-            'A regression test covers the defect path.',
-            'Tests/typecheck/build evidence is recorded; no unrelated behavior is broken.',
-          ],
-          ['src/', 'test/'],
-          CODE_REVIEW_SKILLS,
-          'strict',
-          { verification: codeVerification(true), producesCode: true },
-        ),
-        baseSeed(
-          'regression',
-          'Regression verification',
-          'Start as soon as the fix artifact is available (in parallel with its review). Verify the fix with the reproduction plus broader checks: run relevant tests, inspect the diff for unintended changes and confirm the original expected behavior. Record exact commands and outcomes.\n\n' + ctx,
-          'tester',
-          'regression',
-          ['fix'],
-          taskSkillIds,
-          [
-            'The original reproduction now passes and the regression test is present.',
-            'Relevant existing tests/checks were run and results recorded.',
-            'The diff contains no unrelated behavior changes or leftover debug artifacts.',
-          ],
-          ['tests/'],
-          ['review-core', 'review-tests'],
-          'strict',
-          { verification: codeVerification(true), producesCode: true },
-        ),
-      ]
-    }
+    case 'bugfix':
+      return bugfixSeeds({ ctx, taskSkillIds, dev, depth })
 
-    case 'coding': {
-      const impls: TaskSeed[] = []
-      const implKeys: string[] = []
-      const plan = baseSeed(
-        'plan',
-        'Plan the implementation',
-        'Decompose the request into concrete implementation tasks with owners, dependencies, write scopes and acceptance criteria. Call out risks, unknowns and what will be verified. Keep the plan as small as possible while covering the request; every task must end in review.\n\n' + ctx,
-        'teamlead',
-        'planning',
-        [],
-        taskSkillIds,
-        [
-          'The plan covers the full request and names concrete files/components and verification steps.',
-          'Tasks have clear owners, dependencies, write scopes and acceptance criteria.',
-          'Risks, unknowns and out-of-scope items are stated explicitly.',
-        ],
-        [],
-        ['review-core'],
-        depth,
-      )
-      const architecture = baseSeed(
-        'architecture',
-        'Technical design',
-        'Design the implementation within the existing codebase: modules, contracts, data shapes, error handling, edge cases and test strategy. Keep it proportionate to the change.\n\n' + ctx,
-        'solution-architect',
-        'architecture',
-        ['plan'],
-        taskSkillIds,
-        [
-          'Interfaces, data flow and error handling are specified for the change.',
-          'Edge cases and compatibility with existing behavior are addressed.',
-          'The design includes a concrete verification/test approach.',
-        ],
-        [],
-        ARCH_REVIEW_SKILLS,
-        depth,
-      )
-      if (dev.frontend) {
-        implKeys.push('impl-frontend')
-        impls.push(baseSeed(
-          'impl-frontend',
-          'Implement frontend changes',
-          'Implement the frontend part of the design. Cover loading, error and empty states, accessibility and responsiveness. Add or update tests where the project supports them. Report files changed, commands run and results.\n\n' + ctx,
-          'frontend-dev',
-          'implementation',
-          ['architecture'],
-          taskSkillIds,
-          [
-            'Requested UI behavior is implemented within the agreed write scope.',
-            'Loading, error, empty and edge states are handled; accessibility and responsiveness are respected.',
-            'Evidence of tests/typecheck/build or a clear explanation of any skipped check is recorded.',
-          ],
-          ['src/frontend/', 'src/components/', 'app/'],
-          CODE_REVIEW_SKILLS,
-          'strict',
-          { verification: codeVerification(true), producesCode: true },
-        ))
-      }
-      if (dev.backend) {
-        implKeys.push('impl-backend')
-        impls.push(baseSeed(
-          'impl-backend',
-          'Implement backend changes',
-          'Implement the backend part of the design: API/domain/data behavior, validation, error handling and tests. Respect existing contracts and data shapes. Report files changed, commands run and results.\n\n' + ctx,
-          'backend-dev',
-          'implementation',
-          ['architecture'],
-          taskSkillIds,
-          [
-            'Requested backend behavior is implemented within the agreed write scope.',
-            'Validation, error paths, edge cases and security-relevant concerns are handled.',
-            'Evidence of tests/typecheck/build or a clear explanation of any skipped check is recorded.',
-          ],
-          ['src/backend/', 'src/api/', 'server/'],
-          CODE_REVIEW_SKILLS,
-          'strict',
-          { verification: codeVerification(true), producesCode: true },
-        ))
-      }
-      const tests = baseSeed(
-        'tests',
-        'Verify the implementation',
-        'Start as soon as implementation artifacts are available — you work in parallel with their reviews. Design and run verification for the change: happy path, error path and important edge cases. Inspect the implementation artifacts/diff, run the relevant test/typecheck/build commands and record evidence. Work in test/ only; report any failing or skipped check honestly.\n\n' + ctx,
-        'tester',
-        'testing',
-        [...implKeys],
-        taskSkillIds,
-        [
-          'Tests cover the happy path, error paths and at least one edge case.',
-          'Relevant test/typecheck/build commands were run and evidence is recorded.',
-          'Skipped checks are explained; no failing check is reported as green.',
-        ],
-        ['test/', 'tests/'],
-        ['review-core', 'review-tests'],
-        'strict',
-        { verification: codeVerification(true), producesCode: true },
-      )
-      return [plan, architecture, ...impls, tests]
-    }
+    case 'coding':
+      return codingSeeds({ ctx, taskSkillIds, dev, depth })
 
-    case 'fullstack': {
-      const analysis = baseSeed(
-        'analysis',
-        'Analyze requirements and flows',
-        'Define the end-to-end user flow, requirements, data/API contracts, edge cases and acceptance criteria for the full-stack feature. State assumptions and open questions.\n\n' + ctx,
-        'system-analyst',
-        'analysis',
-        [],
-        taskSkillIds,
-        [
-          'End-to-end user flow, data/API contract and edge cases are explicit.',
-          'Acceptance criteria are testable across UI and backend.',
-          'Assumptions and open questions are listed.',
-        ],
-        [],
-        ['review-core', 'review-architecture'],
-        depth,
-      )
-      const architecture = baseSeed(
-        'architecture',
-        'Design the full-stack architecture',
-        'Design frontend/backend boundaries, API contract, data model, error states, security and integration strategy. Record trade-offs and risks.\n\n' + ctx,
-        'solution-architect',
-        'architecture',
-        ['analysis'],
-        taskSkillIds,
-        [
-          'Frontend/backend responsibilities, API contract and data model are specified.',
-          'Error states, security and integration failure modes are addressed.',
-          'Trade-offs and risks are recorded; the design fits existing conventions.',
-        ],
-        [],
-        ['review-core', 'review-architecture'],
-        depth,
-      )
-      const plan = baseSeed(
-        'plan',
-        'Plan the delivery',
-        'Turn the design into an execution plan: backend and frontend tasks, dependencies, write scopes, integration and QA. Keep parallel work disjoint and every task reviewable.\n\n' + ctx,
-        'teamlead',
-        'planning',
-        ['architecture'],
-        taskSkillIds,
-        [
-          'Backend/frontend/integration/QA tasks have owners, dependencies and write scopes.',
-          'Parallel tasks do not overlap write scopes.',
-          'Verification and integration steps are explicit.',
-        ],
-        [],
-        ['review-core'],
-        depth,
-      )
-      const backend = baseSeed(
-        'impl-backend',
-        'Implement backend/API/data',
-        'Implement the backend/API/data part of the design with validation, error handling and tests. Respect the API contract and existing conventions. Report files, commands and results.\n\n' + ctx,
-        'backend-dev',
-        'implementation',
-        ['plan'],
-        taskSkillIds,
-        [
-          'API/domain/data behavior matches the agreed contract.',
-          'Validation, error paths, edge cases and security-relevant concerns are handled.',
-          'Tests/typecheck/build evidence is recorded or skipped checks are explained.',
-        ],
-        ['src/backend/', 'src/api/', 'server/'],
-        CODE_REVIEW_SKILLS,
-        'strict',
-        { verification: codeVerification(true), producesCode: true },
-      )
-      const frontend = baseSeed(
-        'impl-frontend',
-        'Implement frontend/UI',
-        'Implement the frontend/UI part of the design: components, state, loading/error/empty states, accessibility and tests. Integrate with the agreed API contract. Report files, commands and results.\n\n' + ctx,
-        'frontend-dev',
-        'implementation',
-        ['plan'],
-        taskSkillIds,
-        [
-          'UI behavior matches the design and acceptance criteria.',
-          'Loading, error, empty and edge states are handled; accessibility and responsiveness are respected.',
-          'Tests/typecheck/build evidence is recorded or skipped checks are explained.',
-        ],
-        ['src/frontend/', 'src/components/', 'app/'],
-        CODE_REVIEW_SKILLS,
-        'strict',
-        { verification: codeVerification(true), producesCode: true },
-      )
-      const integration = baseSeed(
-        'integration',
-        'Integrate frontend and backend',
-        'Wire the frontend to the backend contract, verify end-to-end data flow and error handling, and resolve contract mismatches. Record the integration checks and evidence.\n\n' + ctx,
-        'backend-dev',
-        'integration',
-        ['impl-backend', 'impl-frontend'],
-        taskSkillIds,
-        [
-          'Frontend and backend are wired end-to-end using the agreed contract.',
-          'Error and loading states behave consistently across the boundary.',
-          'Integration checks/evidence are recorded; no known mismatch remains.',
-        ],
-        ['src/'],
-        CODE_REVIEW_SKILLS,
-        'strict',
-        { verification: codeVerification(true), producesCode: true },
-      )
-      const qa = baseSeed(
-        'tests',
-        'QA and regression verification',
-        'Start as soon as both implementation artifacts are available — you work in parallel with their reviews and with the integration task. Verify the feature end-to-end: happy path, error paths, edge cases, API contract and regression risk. Run relevant checks and record evidence; if integration is still landing, test what is available in tests/ and state which integration checks remain; do not modify src/. Report failures honestly.\n\n' + ctx,
-        'tester',
-        'testing',
-        ['impl-backend', 'impl-frontend'],
-        taskSkillIds,
-        [
-          'End-to-end tests cover happy path, error paths and key edge cases.',
-          'API/UI contract mismatches and regressions are checked.',
-          'Commands and observed results are recorded; skipped checks are explained.',
-        ],
-        ['test/', 'tests/'],
-        ['review-core', 'review-tests'],
-        'strict',
-        { verification: codeVerification(true), producesCode: true },
-      )
-      return [analysis, architecture, plan, backend, frontend, integration, qa]
-    }
+    case 'fullstack':
+      return fullstackSeeds({ ctx, taskSkillIds, dev, depth })
 
     case 'review_only':
       return reviewOnlySeeds(ctx, taskSkillIds)

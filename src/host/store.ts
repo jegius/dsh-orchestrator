@@ -23,7 +23,7 @@ import type {
   SkillTrust,
 } from '../core/types.ts'
 import { DEFAULT_SETTINGS, mergeSettings, type SettingsMergePatch } from '../core/settings.ts'
-import { BUILTIN_ROLES, mergeRoleConfig } from '../core/roles.ts'
+import { BUILTIN_ROLES, mergeRoleConfig, migrateRoleOverride } from '../core/roles.ts'
 import { repairRunArtifact } from '../core/run-artifact.ts'
 import { loadBuiltinSkills, skillFromMarkdown, skillHash, slugifySkillId } from './skills.ts'
 import { atomicWrite, readJsonFile } from './store-fs.ts'
@@ -99,7 +99,7 @@ export class StateStore {
       for (const override of saved) {
         if (!override || typeof override.id !== 'string') continue
         const base = byId.get(override.id)
-        byId.set(override.id, base ? mergeRoleConfig(base, override) : override)
+        byId.set(override.id, base ? migrateRoleOverride(base, override) : override)
       }
     }
     this.roles = [...byId.values()]

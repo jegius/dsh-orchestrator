@@ -99,7 +99,7 @@ export interface RoleConfig {
   description: string
   kind: RoleKind
   /** Built-in role instruction used when the role works a task or reviews it. */
-  systemPrompt: string
+  systemPrompt: string; archetypeVersion?: number | undefined
   model: ModelBinding
   /** Optional degraded-mode model used when the primary provider fails (e.g. corporate VPN is off). */
   fallbackModel?: ModelBinding

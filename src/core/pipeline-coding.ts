@@ -1,0 +1,147 @@
+/** Role-separated coding and full-stack pipelines: teamlead → analyst → architect → backend/frontend → QA → lead review. */
+import type { ReviewDepth, TaskSeed } from './types.ts'
+import {
+  ANALYSIS_SCOPES, ARCHITECTURE_SCOPES, BACKEND_TASK_SCOPES, FOLLOW_UP_CONTRACT, FRONTEND_TASK_SCOPES, LEAD_REVIEW_SCOPES,
+  PLAN_SCOPES, TEST_TASK_SCOPES, pipelineSeed,
+} from './pipeline-common.ts'
+
+export interface PipelineInput {
+  ctx: string
+  taskSkillIds: readonly string[]
+  dev: { frontend: boolean; backend: boolean; single: string }
+  depth: ReviewDepth
+}
+
+const PLAN_REVIEW = ['review-core']
+const ARCH_REVIEW = ['review-core', 'review-architecture']
+const CODE_REVIEW = ['review-core', 'review-code', 'review-tests']
+const TEST_REVIEW = ['review-core', 'review-tests']
+
+function planSeed(input: PipelineInput, description: string): TaskSeed {
+  return pipelineSeed({
+    key: 'plan', title: 'Decompose and distribute the work', roleId: 'teamlead', stage: 'planning',
+    description: description + '\n\n' + FOLLOW_UP_CONTRACT + '\n\n' + input.ctx,
+    skills: input.taskSkillIds, writeScopes: PLAN_SCOPES, reviewSkills: PLAN_REVIEW,
+    acceptance: [
+      'The plan decomposes the request into a verifiable task graph with explicit owners, dependencies, write scopes and acceptance criteria inside each role competence.',
+      'Every task is assigned to the right archetype (analyst → analysis, architect → architecture, backend/frontend → their layer, tester → tests/verification); no specialist is asked to do another role\'s work.',
+      'Handoffs between stages are explicit; follow-up tasks are added only for real gaps and pass the follow-up contract (or no follow-ups are needed).',
+      'No code, tests, architecture or analysis is produced by the teamlead in this task.',
+    ],
+  })
+}
+
+function analysisSeed(input: PipelineInput, dependsOn: readonly string[]): TaskSeed {
+  return pipelineSeed({
+    key: 'analysis', title: 'System analysis: requirements, flows, edge cases', roleId: 'system-analyst', stage: 'analysis',
+    description: 'Perform system analysis of the request for the whole chain: actors, end-to-end flows, functional/non-functional requirements, constraints, edge cases, assumptions and testable acceptance criteria. Do NOT design the architecture, write code or tests, or run implementation checks. Hand off requirements and criteria to the architect, developers, QA and teamlead.\n\n' + input.ctx,
+    dependsOn, skills: input.taskSkillIds, writeScopes: ANALYSIS_SCOPES, reviewSkills: ARCH_REVIEW, depth: input.depth,
+    acceptance: [
+      'Actors, flows, requirements, constraints, edge cases and assumptions are explicit; open questions are listed instead of hidden.',
+      'Acceptance criteria are testable and traceable to the request for every downstream layer.',
+      'No architecture decisions, code or tests are included; the analysis is a handoff for the architect and QA.',
+    ],
+  })
+}
+
+function architectureSeed(input: PipelineInput, dependsOn: readonly string[]): TaskSeed {
+  return pipelineSeed({
+    key: 'architecture', title: 'Architecture and contracts (design only)', roleId: 'solution-architect', stage: 'architecture',
+    description: 'Design the solution from the system analysis: components/boundaries, interfaces/contracts, data flow, error handling, security, trade-offs, rejected alternatives and risks. Make it implementable by backend/frontend engineers without guessing. Do NOT write product code, scratch source files, tests or algorithms; do NOT implement or run verification loops — this stage delivers the design only and hands off to teamlead/developers/QA.\n\n' + input.ctx,
+    dependsOn, skills: input.taskSkillIds, writeScopes: ARCHITECTURE_SCOPES, reviewSkills: ARCH_REVIEW, depth: input.depth,
+    acceptance: [
+      'Components, boundaries, data flow and interfaces/contracts are specified and consistent with the analysis.',
+      'Error handling, failure modes, security and trade-offs/risks are addressed where relevant.',
+      'The design is implementable by the backend/frontend roles without guessing; handoff notes name what each implementer and QA must do.',
+      'NO production code, scratch source files, tests or implementation/verification work were performed at this stage.',
+    ],
+  })
+}
+
+function backendSeed(input: PipelineInput, dependsOn: readonly string[]): TaskSeed {
+  return pipelineSeed({
+    key: 'impl-backend', title: 'Implement backend layer', roleId: 'backend-dev', stage: 'implementation',
+    description: 'Implement the backend/API/domain/data part of the architecture contract in your backend write scope. Do NOT write tests (QA owns tests), do NOT edit frontend/client files, do NOT redesign the architecture, do NOT do QA verification. Hand off changed files, contract notes and evidence to QA and lead review.\n\n' + input.ctx,
+    dependsOn, skills: input.taskSkillIds, writeScopes: BACKEND_TASK_SCOPES, reviewSkills: CODE_REVIEW, depth: input.depth,
+    producesCode: true, requireDiff: true,
+    acceptance: [
+      'API/domain/data behavior matches the agreed architecture contract and acceptance criteria.',
+      'Validation, error paths, edge cases and security-relevant concerns are handled in the backend scope.',
+      'No frontend/client files and no test files are modified by this task.',
+      'Files, commands and evidence are reported; skipped checks are explained.',
+    ],
+  })
+}
+
+function frontendSeed(input: PipelineInput, dependsOn: readonly string[]): TaskSeed {
+  return pipelineSeed({
+    key: 'impl-frontend', title: 'Implement frontend layer', roleId: 'frontend-dev', stage: 'implementation',
+    description: 'Implement the frontend/UI part of the architecture contract in your frontend write scope: components, client state, loading/error/empty states, accessibility, responsiveness. Do NOT write tests (QA owns tests), do NOT edit backend/server/API/domain files, do NOT redesign the architecture, do NOT do QA verification. Hand off changed files and evidence to QA and lead review.\n\n' + input.ctx,
+    dependsOn, skills: input.taskSkillIds, writeScopes: FRONTEND_TASK_SCOPES, reviewSkills: CODE_REVIEW, depth: input.depth,
+    producesCode: true, requireDiff: true,
+    acceptance: [
+      'UI behavior matches the architecture contract and acceptance criteria; loading, error, empty and edge states are handled.',
+      'Accessibility and responsiveness are respected; the frontend stays inside its write scope.',
+      'No backend/server files and no test files are modified by this task.',
+      'Files, commands and evidence are reported; skipped checks are explained.',
+    ],
+  })
+}
+
+function testsSeed(input: PipelineInput, dependsOn: readonly string[], scopeNote: string): TaskSeed {
+  return pipelineSeed({
+    key: 'tests', title: 'QA: write and run verification tests', roleId: 'tester', stage: 'testing',
+    description: 'Own QA for the chain: write and run tests in the test scope — happy path, error paths, edge cases, contract/integration checks and regressions. Verify acceptance criteria against the real implementation, record commands/outputs, and report defects honestly. Do NOT modify production code (src/, server/, app/) and do NOT fix defects; the author gets them via review/revision or the teamlead adds a follow-up task. ' + scopeNote + '\n\n' + input.ctx,
+    dependsOn, skills: input.taskSkillIds, writeScopes: TEST_TASK_SCOPES, reviewSkills: TEST_REVIEW, depth: input.depth,
+    producesCode: true, requireDiff: true,
+    acceptance: [
+      'Tests cover the happy path, error paths and key edge cases; acceptance criteria are traced to evidence.',
+      'Relevant checks were actually run and the commands/outputs are recorded; skipped checks are explained.',
+      'Defects and contract mismatches are reported with reproduction/evidence; no failing check is reported as green.',
+      'No production code is modified by QA — only tests/fixtures and test artifacts in the test scope.',
+    ],
+  })
+}
+
+function leadReviewSeed(input: PipelineInput, dependsOn: readonly string[]): TaskSeed {
+  return pipelineSeed({
+    key: 'lead-review', title: 'Teamlead chain review and handoff', roleId: 'teamlead', stage: 'lead_review',
+    description: 'Review the whole chain end to end: plan, system analysis, architecture, implementation artifacts, QA tests/evidence and their reviews. Check that every task stayed inside its role competence and write scope, that handoffs are complete and acceptance criteria are covered, and that no gaps remain for the final gate. Do NOT edit code or tests and do NOT redo the specialists\' work. If you find a real gap, add follow-up tasks using the contract below; otherwise state explicitly that no follow-ups are needed and hand off to the final gate.\n\n' + FOLLOW_UP_CONTRACT + '\n\n' + input.ctx,
+    dependsOn, skills: input.taskSkillIds, writeScopes: LEAD_REVIEW_SCOPES, reviewSkills: ['review-core', 'review-final'], depth: input.depth,
+    acceptance: [
+      'Every stage artifact is reviewed against the request/acceptance criteria; role boundaries and handoffs are verified.',
+      'Gaps are covered by valid follow-up tasks (follow-up contract) or the artifact explicitly states that none are needed.',
+      'No code/tests/design are authored by the teamlead; final-gate readiness and remaining risks are stated.',
+    ],
+  })
+}
+
+/** coding: plan → system analysis → architecture → backend and/or frontend → QA tests → lead review. */
+export function codingSeeds(input: PipelineInput): TaskSeed[] {
+  const implKeys: string[] = []
+  const impls: TaskSeed[] = []
+  if (input.dev.frontend) { implKeys.push('impl-frontend'); impls.push(frontendSeed(input, ['architecture'])) }
+  if (input.dev.backend) { implKeys.push('impl-backend'); impls.push(backendSeed(input, ['architecture'])) }
+  if (impls.length === 0) { implKeys.push('impl-backend'); impls.push(backendSeed(input, ['architecture'])) }
+  return [
+    planSeed(input, 'Decompose the coding request and distribute it along the chain: system analysis → architecture → backend/frontend implementation → QA tests → your chain review. Confirm owners, dependencies, write scopes and acceptance criteria; add follow-up tasks only for real gaps. Do not write code, tests or the design yourself.'),
+    analysisSeed(input, ['plan']),
+    architectureSeed(input, ['analysis']),
+    ...impls,
+    testsSeed(input, implKeys, 'Run the project checks/tests relevant to the changed layers; do not edit implementation files.'),
+    leadReviewSeed(input, ['tests']),
+  ]
+}
+
+/** fullstack: plan → system analysis → architecture → backend + frontend → QA end-to-end tests → lead review. */
+export function fullstackSeeds(input: PipelineInput): TaskSeed[] {
+  return [
+    planSeed(input, 'Decompose the full-stack feature and distribute it along the chain: system analysis → architecture → backend and frontend implementation → QA end-to-end verification → your chain review. Keep backend/frontend write scopes disjoint; add follow-up tasks only for real gaps. Do not write code, tests or the design yourself.'),
+    analysisSeed(input, ['plan']),
+    architectureSeed(input, ['analysis']),
+    backendSeed(input, ['architecture']),
+    frontendSeed(input, ['architecture']),
+    testsSeed(input, ['impl-backend', 'impl-frontend'], 'Verify the end-to-end integration: API/UI contract, data flow, error/loading states and regression risk; run both backend and frontend checks where available.'),
+    leadReviewSeed(input, ['tests']),
+  ]
+}

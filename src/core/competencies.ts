@@ -1,0 +1,220 @@
+/**
+ * Strict role archetypes and chain contracts.
+ *
+ * Each built-in archetype owns one stage of the delivery chain and must not do another role's work:
+ * teamlead plans/distributes/reviews and adds follow-up tasks; system analyst analyses; solution architect
+ * designs; backend/frontend implement their own layer; QA writes/runs tests and verifies; researchers
+ * research; reviewers only review. The same contract drives prompts, reviewer checks and the write guard.
+ */
+import type { AgentTraceEvent } from './agent-trace.ts'
+
+export interface RoleCompetence {
+  roleId: string
+  title: string
+  /** What this archetype is responsible for. */
+  owns: string[]
+  /** Work of other archetypes that this role must never do. */
+  forbidden: string[]
+  /** What this role hands to the next link of the chain. */
+  handoff: string
+  /** Allowed repository path scopes (relative to cwd); task write scopes can only narrow these. */
+  domains: string[]
+  /** Test scopes a developer may use only when the run has no QA task (single-expert runs). */
+  testDomains?: string[]
+  /** Reviewer archetypes must never modify workspace files. */
+  readOnly?: boolean
+}
+
+export const ROLE_COMPETENCIES: Record<string, RoleCompetence> = {
+  teamlead: {
+    roleId: 'teamlead', title: 'Team lead',
+    owns: ['decompose the request into a small verifiable task graph', 'assign every task to a role inside its competence with dependencies, write scopes and acceptance criteria', 'distribute work along the chain (analyst → architect → developers → QA)', 'add follow-up tasks when a gap is found', 'review the chain at plan and lead-review and hand off to the final gate'],
+    forbidden: ['writing product code', 'writing tests', 'designing the architecture in place of the architect', 'performing system analysis, implementation or QA work', 'editing files outside docs/plans or docs/reviews'],
+    handoff: 'Task graph and owner assignments to system-analyst, solution-architect, backend-dev, frontend-dev and tester; then a chain review with follow-up tasks or an explicit "no follow-ups" handoff to the final gate.',
+    domains: ['docs/', 'notes/'],
+  },
+  'system-analyst': {
+    roleId: 'system-analyst', title: 'System analyst',
+    owns: ['system analysis of the request: actors, flows, requirements, constraints, edge cases and assumptions', 'testable acceptance criteria and open questions'],
+    forbidden: ['designing architecture or contracts', 'implementing code', 'writing or running tests as QA', 'editing production or test files'],
+    handoff: 'Requirements and acceptance criteria to teamlead, solution-architect, developers and QA.',
+    domains: ['docs/', 'notes/'],
+  },
+  'solution-architect': {
+    roleId: 'solution-architect', title: 'Solution architect',
+    owns: ['architecture design: components, boundaries, contracts, data flow, failure modes, trade-offs, risks and decisions', 'an implementation-ready design that engineers can follow without guessing'],
+    forbidden: ['implementing code (including solving the algorithm or writing scratch source files)', 'writing or editing tests', 'running implementation/verification loops or fixing defects', 'replacing the teamlead, analyst, developers or QA', 'editing files outside docs/notes'],
+    handoff: 'Architecture and contracts to teamlead, backend/frontend developers and QA; no implementation is done at this stage.',
+    domains: ['docs/', 'notes/'],
+  },
+  'frontend-dev': {
+    roleId: 'frontend-dev', title: 'Frontend developer',
+    owns: ['UI, components, client state, styling, accessibility, responsiveness and frontend code inside the frontend write scope', 'implementing the architecture contract in the client layer'],
+    forbidden: ['backend/API/server/domain/database code', 'editing core/shared backend modules or server files', 'writing tests when the run has a QA/tester task (QA owns tests)', 'designing architecture or writing requirements instead of the architect/analyst', 'performing QA verification as a separate role'],
+    handoff: 'Frontend implementation, changed files and verification evidence to QA, teamlead review and the final gate.',
+    domains: ['src/frontend/', 'src/components/', 'src/client/', 'app/', 'web/', 'frontend/', 'public/', 'styles/'],
+    testDomains: ['test/', 'tests/', 'e2e/', '__tests__/', 'test-results/', '**/*.test.*', '**/*.spec.*'],
+  },
+  'backend-dev': {
+    roleId: 'backend-dev', title: 'Backend developer',
+    owns: ['server/API/domain/data/error handling/security/backend code inside the backend write scope', 'implementing the architecture contract in the server layer'],
+    forbidden: ['frontend/UI/client code', 'editing src/frontend, src/client, src/components or web/app UI files', 'writing tests when the run has a QA/tester task (QA owns tests)', 'designing architecture or writing requirements instead of the architect/analyst', 'performing QA verification as a separate role'],
+    handoff: 'Backend implementation, changed files and verification evidence to QA, teamlead review and the final gate.',
+    domains: ['server/', 'src/backend/', 'src/api/', 'src/host/', 'src/server/', 'src/core/', 'api/', 'backend/', 'db/', 'migrations/'],
+    testDomains: ['test/', 'tests/', 'e2e/', '__tests__/', 'test-results/', '**/*.test.*', '**/*.spec.*'],
+  },
+  tester: {
+    roleId: 'tester', title: 'QA / tester',
+    owns: ['writing and running tests: happy path, error paths, edge cases, regression and end-to-end verification', 'recording commands, outputs, defects and visible evidence', 'reproducing defects and adding regression tests'],
+    forbidden: ['changing production code (src/, server/, app/, core modules)', 'fixing defects in implementation files instead of reporting them', 'designing architecture or writing requirements', 'rewriting the implementation to make tests pass'],
+    handoff: 'Tests, execution evidence and defect reports to the implementing role (for a fix/revision via review), teamlead review and the final gate.',
+    domains: ['test/', 'tests/', 'e2e/', '__tests__/', 'test-results/', 'coverage/', 'playwright-report/'],
+  },
+  researcher: {
+    roleId: 'researcher', title: 'Researcher',
+    owns: ['finding, verifying and synthesizing external facts with sources, quotes and dates'],
+    forbidden: ['implementing code', 'writing tests', 'designing architecture', 'editing production or test files'],
+    handoff: 'Sourced research answer/artifact to the requester, reviewer and final gate.',
+    domains: ['docs/', 'notes/', 'research/'],
+  },
+  reviewer: {
+    roleId: 'reviewer', title: 'Independent reviewer',
+    owns: ['adversarially verifying artifacts against acceptance criteria, role boundaries and evidence', 'returning a structured verdict and actionable findings'],
+    forbidden: ['editing the artifact, product code, tests or any workspace file', 'implementing fixes or doing the author role work', 'accepting unverified claims or out-of-competence work'],
+    handoff: 'Verdict, findings and required fixes to the author, teamlead and final gate.',
+    domains: [],
+    readOnly: true,
+  },
+  'researcher-reviewer': {
+    roleId: 'researcher-reviewer', title: 'Researcher reviewer',
+    owns: ['adversarially verifying explanatory research articles: definitions, sourcing, examples and completeness', 'returning a structured verdict and actionable findings'],
+    forbidden: ['editing the article or any workspace file', 'implementing fixes or writing the article', 'accepting unsupported claims or unresolved major findings'],
+    handoff: 'Verdict, findings and required fixes to the researcher and teamlead.',
+    domains: [],
+    readOnly: true,
+  },
+}
+
+/** Stages that must stay non-code: only docs/notes writes are allowed, and developer roles become read-only. */
+export const NON_CODE_STAGES: ReadonlySet<string> = new Set(['planning', 'lead_review', 'analysis', 'architecture', 'rootcause'])
+
+/** Stages that may be added as teamlead follow-ups (planning/lead_review/review themselves are not addable). */
+export const ADDABLE_STAGES: ReadonlySet<string> = new Set(['analysis', 'architecture', 'implementation', 'fix', 'rootcause', 'testing', 'regression', 'reproduce'])
+
+/** Which roles may own which stage (used to validate teamlead follow-up tasks and chain tests). */
+export const STAGE_ROLES: Record<string, readonly string[]> = {
+  planning: ['teamlead'],
+  lead_review: ['teamlead'],
+  analysis: ['system-analyst'],
+  architecture: ['solution-architect'],
+  implementation: ['backend-dev', 'frontend-dev'],
+  fix: ['backend-dev', 'frontend-dev'],
+  rootcause: ['backend-dev', 'frontend-dev'],
+  testing: ['tester'],
+  regression: ['tester'],
+  reproduce: ['tester'],
+  integration: ['tester'],
+  answer: ['system-analyst', 'researcher', 'backend-dev', 'frontend-dev', 'solution-architect'],
+  research: ['researcher'],
+  synthesis: ['researcher'],
+  review: ['reviewer', 'researcher-reviewer', 'solution-architect', 'teamlead'],
+  role_design: ['teamlead', 'reviewer'],
+  skill_review: ['teamlead', 'reviewer'],
+  tool_pr: ['teamlead', 'reviewer'],
+}
+
+const STAGE_RULES: Record<string, string> = {
+  planning: 'Decompose the request into tasks, assign each task to a role inside its competence, define dependencies, write scopes and acceptance criteria. Add follow-up tasks only when the baseline chain leaves a real gap. Do NOT write code, tests, architecture or analysis yourself.',
+  lead_review: 'Review the chain outputs end to end (plan, analysis, design, implementation, tests) against the request and acceptance criteria; check role boundaries and handoffs. Add follow-up tasks only for real gaps. Do NOT edit code/tests or redo the specialists\' work; hand off to the final gate.',
+  analysis: 'Produce system analysis only: actors, flows, requirements, constraints, edge cases, assumptions and testable acceptance criteria. Do NOT design the architecture, write code or tests, or run implementation checks.',
+  architecture: 'Produce architecture decisions only: boundaries, contracts, data flow, failure modes, trade-offs, risks and rejected alternatives. The design must be implementable by engineers. Do NOT write product code, scratch source files, tests, or solve the implementation/algorithm; do NOT run implementation or verification loops.',
+  implementation: 'Implement only your layer (frontend or backend) within the architecture and your write scope. Do NOT write tests (QA owns tests), do NOT redesign the architecture, do NOT do QA work, do NOT edit the other layer. Hand off files and evidence to QA and lead review.',
+  fix: 'Implement the minimal fix in your layer within the root-cause findings and write scope. Do NOT edit tests (QA owns the regression test), do NOT make unrelated changes, do NOT do QA work. Hand off the fix and evidence to QA.',
+  rootcause: 'Diagnose only: causal chain, faulty path, minimal fix options, blast radius. This stage is READ-ONLY: do not create or edit any workspace file. Hand off the diagnosis to the implementing developer and QA.',
+  reproduce: 'Reproduce the defect and add a minimal reproduction test in the test scope. Do NOT modify production code or fix the defect. Hand off reproduction steps and the failing test to the developer.',
+  testing: 'Write and run tests: happy path, error paths, edge cases, API/UI contract, integration and regression risk. Record exact commands, outputs and defects. Do NOT modify production code or fix defects. Hand off tests, evidence and defects to the author/teamlead.',
+  regression: 'Add the regression test, run the relevant checks and confirm the original expected behavior. Do NOT modify production code or fix defects. Hand off tests and evidence to the teamlead.',
+  integration: 'Verify end-to-end wiring and contract behavior with tests/evidence. Do NOT modify production code. Hand off evidence and defects.',
+  research: 'Research only within the request; gather sourced facts with URLs, quotes and dates. Do NOT implement code or tests.',
+  synthesis: 'Synthesize the sourced research answer. Do NOT implement code or tests.',
+  answer: 'Answer within your competence. Developers may include code only inside their own layer/write scope; analysts, architects and researchers must not implement production code or tests. If the request needs implementation, state the handoff instead of doing another role\'s job.',
+  review: 'Review only: inspect, verify and return a verdict with evidence. Never edit the artifact or workspace files and never implement fixes.',
+}
+
+export function competenceFor(roleId: string): RoleCompetence | undefined {
+  return ROLE_COMPETENCIES[roleId]
+}
+
+export function stageRule(stage: string): string {
+  return STAGE_RULES[stage] ?? 'Do only the work of this task and stage; do not take over another role\'s work; hand your artifact to the next link of the chain.'
+}
+
+export function stageRoleAllowed(roleId: string, stage: string): boolean {
+  const roles = STAGE_ROLES[stage]
+  return roles === undefined ? competenceFor(roleId) !== undefined : roles.includes(roleId)
+}
+
+/** Strict prompt block injected for every expert author, independent of editable role text. */
+export function competencePromptBlock(roleId: string, stage: string, allowedScopes: readonly string[] | undefined): string[] {
+  const comp = competenceFor(roleId)
+  const lines: string[] = ['# Competence boundary (strict — enforced)']
+  if (comp === undefined) {
+    lines.push('Custom role: stay within this task stage and write scope; do not take over other roles\' work; hand your artifact to the next link of the chain.')
+  } else {
+    lines.push('Archetype: ' + comp.title + ' (' + roleId + ').')
+    lines.push('You own: ' + comp.owns.join('; ') + '.')
+    lines.push('You MUST NOT do other roles\' work: ' + comp.forbidden.join('; ') + '.')
+    lines.push('Handoff: ' + comp.handoff)
+  }
+  lines.push('Stage contract (' + stage + '): ' + stageRule(stage))
+  if (allowedScopes !== undefined) {
+    lines.push(allowedScopes.length === 0
+      ? 'Allowed file writes: NONE (read-only stage/role). Do not create or modify workspace files; use your artifact text and /tmp for scratch if truly needed.'
+      : 'Allowed file writes (hard guard): ' + allowedScopes.join(', ') + '. Any write/edit outside this list is a competence violation: the child is aborted and the task is blocked.')
+  }
+  lines.push('Out-of-competence work is a violation, not a shortcut: if the task needs another role\'s work, do NOT do it — state the gap/handoff in your artifact and let the next role handle it.')
+  return lines
+}
+
+/** Reviewer-facing boundary contract: what the owner role may and may not do. */
+export function reviewerBoundaryBlock(roleId: string, stage: string, allowedScopes: readonly string[] | undefined): string[] {
+  const comp = competenceFor(roleId)
+  const lines: string[] = ['# Role boundary and chain check (blocking)']
+  lines.push('Task owner: ' + (comp?.title ?? roleId) + ' (' + roleId + ') · stage: ' + stage + '.')
+  if (comp !== undefined) {
+    lines.push('Owner owns: ' + comp.owns.join('; ') + '.')
+    lines.push('Owner must NOT: ' + comp.forbidden.join('; ') + '.')
+    lines.push('Expected handoff: ' + comp.handoff)
+  }
+  lines.push('Stage contract: ' + stageRule(stage))
+  if (allowedScopes !== undefined) lines.push('Allowed write scope: ' + (allowedScopes.length === 0 ? 'read-only (no writes)' : allowedScopes.join(', ')) + '.')
+  lines.push('Verify that the artifact and the changed files stay inside the owner\'s competence, stage and write scope, and that the artifact is complete enough for the next role. Doing another role\'s work, rewriting code outside the scope, or skipping the handoff is a BLOCKING finding (major/blocker), even if the output looks useful.')
+  return lines
+}
+
+/** Final-gate check: the whole chain must respect role boundaries and handoffs. */
+export function finalGateBoundaryLines(): string[] {
+  return [
+    '# Chain and boundary compliance (blocking)',
+    '- teamlead plans/decomposes/reviews and does not implement; system-analyst analyses; solution-architect designs without implementing; backend-dev/frontend-dev implement only their layer; tester writes/runs tests and does not change production code; reviewer never edits.',
+    '- Treat out-of-competence work, missing handoffs, unowned changes or a task that did another role\'s job as blocking findings even when the final result looks plausible.',
+  ]
+}
+
+const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(['write', 'edit', 'multi_edit', 'apply_patch', 'notebook_edit', 'create_file', 'str_replace', 'delete_file'])
+
+/** Extract a file path from a write/edit tool call trace event (bash/run_code writes are caught by the workspace diff). */
+export function toolWritePath(event: AgentTraceEvent): string | undefined {
+  if (event.kind !== 'tool_call' || event.toolName === undefined || !WRITE_TOOL_NAMES.has(event.toolName)) return undefined
+  if (event.arguments === undefined || event.arguments.trim() === '') return undefined
+  try {
+    const args = JSON.parse(event.arguments) as Record<string, unknown>
+    for (const key of ['file_path', 'path', 'target', 'filename']) {
+      const value = args[key]
+      if (typeof value === 'string' && value.trim() !== '') return value.trim()
+    }
+  } catch {
+    // Non-JSON arguments: let the workspace diff catch the edit instead.
+  }
+  return undefined
+}

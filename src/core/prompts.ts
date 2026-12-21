@@ -1,6 +1,8 @@
 /** Prompt builders for experts, reviewers and the final delivery gate. Pure string assembly. */
 import type { Artifact, Review, RoleConfig, Run, SkillRecord, Task } from './types.ts'
 import { renderSkillBlock } from './skills.ts'
+import { competencePromptBlock, finalGateBoundaryLines, reviewerBoundaryBlock } from './competencies.ts'
+import { allowedScopesLabel, effectiveAllowedScopes } from './write-guard.ts'
 import { REVIEW_OUTPUT_SCHEMA } from './review.ts'
 
 function clip(text: string, max: number): string {
@@ -52,6 +54,35 @@ function verificationRequirements(task: Task): string {
   return lines.join('\n')
 }
 
+function hasQaTask(run: Run): boolean {
+  return run.tasks.some(candidate => candidate.roleId === 'tester')
+}
+
+function allowedForTrace(run: Run, task: Task): string[] | undefined {
+  return effectiveAllowedScopes({ roleId: task.roleId, stage: task.stage, taskScopes: task.writeScopes, hasQa: hasQaTask(run) })
+}
+
+/** Upstream artifacts handed over by previous stages (direct dependencies first), bounded to keep prompts usable. */
+function handoffBlock(run: Run, task: Task): string[] {
+  const direct = new Set(task.dependsOn)
+  const upstream = run.tasks
+    .filter(candidate => candidate.id !== task.id && candidate.status === 'done' && candidate.artifact !== undefined)
+    .sort((a, b) => Number(direct.has(b.id)) - Number(direct.has(a.id)))
+  if (upstream.length === 0) return ['(none) — you are the first stage; produce an artifact the next role can use without guessing.']
+  const lines: string[] = []
+  let budget = 14_000
+  for (const dep of upstream.slice(0, 4)) {
+    const artifact = dep.artifact
+    if (artifact === undefined || budget <= 0) continue
+    const body = clip(artifactBlock(artifact), Math.min(6_000, budget))
+    budget -= body.length
+    lines.push('### ' + dep.key + ' — ' + dep.title + ' (' + dep.roleId + ' · ' + dep.stage + ')')
+    lines.push(body)
+    lines.push('')
+  }
+  return lines
+}
+
 function userCommentsBlock(comments: readonly string[] | undefined): string[] {
   if (comments === undefined || comments.length === 0) return []
   return [
@@ -76,6 +107,8 @@ export function buildExpertPrompt(input: {
   lines.push('# Role: ' + role.title + ' (' + role.id + ')')
   lines.push(role.systemPrompt)
   lines.push('')
+  lines.push(...competencePromptBlock(role.id, task.stage, allowedForTrace(run, task)))
+  lines.push('')
   lines.push('# Run context')
   lines.push('User request:')
   lines.push(clip(run.request, 6000))
@@ -89,14 +122,17 @@ export function buildExpertPrompt(input: {
   lines.push('')
   lines.push(task.description)
   lines.push('')
+  lines.push('# Handoff from previous stages (read; do not redo their work)')
+  lines.push(...handoffBlock(run, task))
+  lines.push('')
   lines.push('# Acceptance criteria (your artifact will be reviewed against each)')
   lines.push(bullets(task.acceptanceCriteria))
-  if (task.writeScopes.length > 0) {
-    lines.push('')
-    lines.push('# Write scope')
-    lines.push(bullets(task.writeScopes))
-    lines.push('Stay inside this scope. If a required change lies outside it, say so explicitly in your result instead of silently widening the change.')
-  }
+  const allowedScopes = allowedForTrace(run, task)
+  lines.push('')
+  lines.push('# Write scope (hard guard)')
+  lines.push('Task write scopes: ' + (task.writeScopes.length > 0 ? task.writeScopes.join(', ') : '(role default)'))
+  lines.push('Effective allowed writes: ' + allowedScopesLabel(allowedScopes))
+  lines.push('Do not edit files outside the task write scope. Writes outside the effective scope abort the child and block the task as a role boundary violation (write/edit tool calls are stopped immediately; bash writes are caught by a workspace diff). Use /tmp for scratch; if a required change lies outside scope, state it in your artifact instead of silently widening the change.')
   const skillBlock = renderSkillBlock(skills)
   if (skillBlock) {
     lines.push('')
@@ -124,6 +160,9 @@ export function buildExpertPrompt(input: {
   lines.push('- Verify your own work before answering: run or inspect relevant checks, re-read changed files and compare against every acceptance criterion.')
   lines.push('- Do not edit files outside the task write scope. Do not take destructive actions (deleting data, force-pushing, changing unrelated config).')
   lines.push('- End with a concise "Result" section: what changed, files/links, commands run with outcomes, and anything skipped or uncertain.')
+  lines.push('- Do only your role and stage (see Competence boundary): never take over another role\'s work. If something is outside your competence, state the handoff/blocker instead of doing it.')
+  lines.push('- Teamlead plan/lead-review: follow the follow-up tasks contract when the task asks for it; every added task must stay inside the assignee\'s competence.')
+  lines.push('- Your artifact must be complete enough for the next link of the chain: what you did, files/evidence, and what remains for the next role.')
   lines.push('- A fresh independent reviewer will inspect the artifact and evidence. Unsupported claims will be rejected.')
   return lines.join('\n')
 }
@@ -152,6 +191,8 @@ export function buildReviewerPrompt(input: {
   lines.push(clip(run.request, 5000))
   lines.push('Playbook: ' + run.playbookId + ' · working directory: ' + (run.cwd ?? '(not set)'))
   lines.push(...userCommentsBlock(input.comments))
+  lines.push('')
+  lines.push(...reviewerBoundaryBlock(task.roleId, task.stage, allowedForTrace(run, task)))
   lines.push('')
   lines.push('# Task under review: ' + task.key + ' — ' + task.title)
   lines.push('Stage: ' + task.stage + ' · author role: ' + task.roleId + ' · attempt: ' + task.attempts + ' · review round: ' + round)
@@ -206,6 +247,7 @@ export function buildFinalReviewPrompt(input: { run: Run; role: RoleConfig; skil
   lines.push('')
   lines.push('Playbook: ' + run.playbookId + ' · run: ' + run.id + ' · working directory: ' + (run.cwd ?? '(not set)'))
   lines.push(...userCommentsBlock(input.comments))
+  lines.push(...finalGateBoundaryLines())
   lines.push('')
   lines.push('# Tasks and reviews')
   for (const task of run.tasks) {

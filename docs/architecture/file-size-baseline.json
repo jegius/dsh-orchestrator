@@ -1,6 +1,5 @@
 {
   "preview/mock-client.ts": 670,
-  "src/core/playbooks.ts": 584,
   "src/core/protocol.ts": 326,
   "src/core/review.ts": 563,
   "src/core/router.ts": 515,

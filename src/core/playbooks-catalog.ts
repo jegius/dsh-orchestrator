@@ -38,9 +38,9 @@ const RESEARCH: Playbook = {
 const DESIGN: Playbook = {
   id: 'design',
   title: 'Design',
-  description: 'Requirements analysis followed by architecture, risks and contracts; reviewed for completeness and architecture quality.',
+  description: 'Role-separated design chain: teamlead plan → system analysis → architecture (design only) → teamlead chain review; no implementation is done. Reviewed for completeness and architecture quality.',
   whenToUse: 'Designing a feature or system, writing an ADR/contract, or planning architecture before implementation.',
-  stages: ['analysis', 'architecture'],
+  stages: ['planning', 'analysis', 'architecture', 'lead_review'],
   reviewDepth: 'standard',
   finalReview: finalPolicy(true, 'teamlead', FINAL_ARCH_SKILLS, 1),
 }
@@ -48,9 +48,9 @@ const DESIGN: Playbook = {
 const BUGFIX: Playbook = {
   id: 'bugfix',
   title: 'Bug fix',
-  description: 'Reproduce, find root cause, fix, review code and tests, run regression verification and pass the final gate.',
+  description: 'Role-separated bugfix chain: teamlead plan → QA reproduce → developer root-cause (read-only) and fix → QA regression test/verification → teamlead chain review; QA owns tests, the developer owns production code.',
   whenToUse: 'A defect, crash, regression or broken behavior that must be fixed in code.',
-  stages: ['reproduce', 'rootcause', 'fix', 'regression'],
+  stages: ['planning', 'reproduce', 'rootcause', 'fix', 'regression', 'lead_review'],
   reviewDepth: 'strict',
   finalReview: finalPolicy(true, 'teamlead', FINAL_CODE_SKILLS, 1),
 }
@@ -58,9 +58,9 @@ const BUGFIX: Playbook = {
 const CODING: Playbook = {
   id: 'coding',
   title: 'Coding',
-  description: 'Plan and design, implement with the relevant developer roles, verify with tests, review every artifact and pass the final gate.',
+  description: 'Role-separated coding chain: teamlead plan → system analysis → architecture (design only) → backend/frontend implementation in their own scope → QA tests → teamlead chain review → final gate.',
   whenToUse: 'Implementing a feature or change in one layer (frontend, backend, library or CLI), or refactoring code.',
-  stages: ['planning', 'architecture', 'implementation', 'testing'],
+  stages: ['planning', 'analysis', 'architecture', 'implementation', 'testing', 'lead_review'],
   reviewDepth: 'strict',
   finalReview: finalPolicy(true, 'teamlead', FINAL_CODE_SKILLS, 1),
 }
@@ -68,9 +68,9 @@ const CODING: Playbook = {
 const FULLSTACK: Playbook = {
   id: 'fullstack',
   title: 'Full-stack feature',
-  description: 'Analysis and architecture, a lead plan, parallel frontend/backend implementation, integration, QA and final delivery review.',
+  description: 'Role-separated full-stack chain: teamlead plan → system analysis → architecture → backend and frontend implementation in their own scopes → QA end-to-end tests/integration verification → teamlead chain review → final gate.',
   whenToUse: 'A feature spanning UI and API/server/data layers, especially when integration risk is real.',
-  stages: ['analysis', 'architecture', 'planning', 'implementation', 'integration', 'testing'],
+  stages: ['planning', 'analysis', 'architecture', 'implementation', 'testing', 'lead_review'],
   reviewDepth: 'strict',
   finalReview: finalPolicy(true, 'teamlead', FINAL_CODE_SKILLS, 1),
 }
