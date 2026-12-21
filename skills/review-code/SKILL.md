@@ -57,3 +57,13 @@ Choose **pass** only when no blocker or major remains, required checks were obse
 ## Evidence and findings
 
 Cite file:line, the diff hunk, the failing test name, or the command and its output. State impact and a realistic trigger for each finding. One defect per finding, deduplicated, with observed facts separate from inference. Do not ask for unrelated rewrites, do not demand 100% coverage, and do not re-report a closed finding without checking whether the fix holds. Do not rubber-stamp because the diff looks small, the tests are green, or the author sounds confident.
+
+## Algorithmic efficiency, memory and pattern fit (always check)
+
+- **Claim vs code.** Compare the stated time O(...) and space O(...) with the actual loops, lookups, sorts, allocations, recursion and I/O; check against the original constraints/data volumes. A missing complexity statement for a non-trivial path is at least minor; a wrong claim or a budget violation is major.
+- **Hidden cost.** Look for Array.find/includes/indexOf in loops, nested loops, repeated sort/serialize/render recomputation, O(n) lookups in hot paths, recursive traversal without bounds, and DB N+1/full scans/OFFSET deep paging where the change is backend. Name the concrete line and the better structure (Map/Set/index, heap, batch, memo/bounded cache, streaming).
+- **Memory.** Check auxiliary space and growth: unbounded caches/maps/logs/queues/buffers, whole-file/table loads, leaked listeners/timers/observers/workers/object URLs, recursion depth, copies per item. A leak or unbounded growth in a long-lived path is major; if memory is a stated constraint, require measurement evidence.
+- **Evidence.** For performance/memory-sensitive changes require a bounded benchmark, Profiler/Memory measurement or EXPLAIN/query-plan evidence (or an explicit unverified marker with reason); reject slow/unbounded stress tests. Do not accept "fast"/"O(1)" without matching code or measurement.
+- **Pattern fit.** If a design pattern is used, verify it addresses a real present force, a simpler alternative was considered, interfaces are at real seams, and no speculative abstraction/Singleton/Service Locator/ceremonial layers were added. Pattern ceremony, over-layering or hidden N+1 behind a Repository is a finding; missing justification for an architectural pattern is major. A simple solution with no pattern is fine when it is cohesive and testable.
+- **Trade-offs.** State time-vs-memory, cache staleness, batching latency and concurrency bounds; an unstated trade-off that violates a constraint is a finding. Prefer the simplest optimal algorithm; do not demand micro-optimization.
+

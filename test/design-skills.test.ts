@@ -85,7 +85,7 @@ const CONTENT_CHECKS: readonly (readonly [string, RegExp])[] = [
 ]
 
 await test('design pack: five curated built-in skills with metadata, guidelines and references', () => {
-  assert.equal(skills.length, 27)
+  assert.equal(skills.length, 31)
   for (const id of DESIGN_IDS) {
     const skill = byId.get(id)
     assert.ok(skill !== undefined, 'missing skill ' + id)
@@ -96,7 +96,7 @@ await test('design pack: five curated built-in skills with metadata, guidelines 
     assert.ok(skill.tags.length >= 5, id + ' tags')
   }
   for (const [id, pattern] of CONTENT_CHECKS) assert.match(byId.get(id)?.content ?? '', pattern, id)
-  assert.equal(MAX_SKILL_CHARS, 56_000)
+  assert.equal(MAX_SKILL_CHARS, 96_000)
   assert.equal(MAX_SKILLS_PER_TASK, 4)
 })
 

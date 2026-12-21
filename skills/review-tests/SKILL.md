@@ -42,3 +42,10 @@ Write findings ordered by severity; each gives concrete evidence and, for blocke
 - **reject** — test evidence is fabricated or tests were deliberately disabled or weakened to force green; the test strategy cannot verify the high-risk change; the author misunderstood what must be proven. Recommend replanning the verification approach.
 
 Never equate a large test count or high coverage percentage with safety. Never accept skipped tests as passing, never treat retries as a flake fix, and never rubber-stamp a suite because it ran quickly or because the failures are "unrelated". Conversely, do not demand unit tests for every line or reject a pragmatic test plan that covers the real risks.
+
+## Complexity and memory verification
+
+- Verify stated time/space complexity against code and constraints when the task changes non-trivial algorithms, data paths, queries, lists or caches; missing complexity analysis or a claim that contradicts the implementation is a finding.
+- Require bounded evidence: large/adversarial-but-realistic inputs, query/index/N+1 checks, long-list/render scaling (Profiler), cache/queue/buffer bounds; do not accept unbounded stress loops, flaky timing-only thresholds or "fast" claims without measurement.
+- Regression tests should catch the algorithmic failure mode where feasible (e.g., N+1 query count, O(n^2) lookup proxy, unbounded cache/leak detection, virtualization of long lists); report performance/memory issues with reproduction and numbers, and mark unverified claims unverified.
+

@@ -57,7 +57,7 @@ export function reviewOnlySeeds(ctx: string, taskSkillIds: readonly string[]): T
         'Findings include severity, concrete evidence and required fixes where applicable.',
         'The verdict follows from the findings; no unverified claim is treated as passed.',
       ],
-      reviewSkills: ['review-core', 'review-code', 'review-tests', 'review-final'],
+      reviewSkills: ['review-core', 'review-code', 'review-tests', 'review-final', 'algorithmic-complexity', 'design-patterns'],
       reviewerRoleId: 'teamlead',
       maxRevisions: 1,
     }),

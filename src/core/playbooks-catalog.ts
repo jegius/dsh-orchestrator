@@ -4,11 +4,11 @@
  */
 import type { FinalReviewPolicy, Playbook, PlaybookId } from './types.ts'
 
-export const CODE_REVIEW_SKILLS = ['review-core', 'review-code', 'review-tests']
+export const CODE_REVIEW_SKILLS = ['review-core', 'review-code', 'review-tests', 'algorithmic-complexity', 'design-patterns']
 export const RESEARCH_REVIEW_SKILLS = ['review-core', 'review-research', 'source-verification']
-export const ARCH_REVIEW_SKILLS = ['review-core', 'review-architecture']
-const FINAL_CODE_SKILLS = ['review-core', 'review-final', 'web-design-review', 'review-code', 'clean-code', 'clean-readability', 'dry-kiss-solid-yagni', 'tdd', 'review-tests', 'delivery']
-const FINAL_ARCH_SKILLS = ['review-core', 'review-architecture', 'web-design-review', 'review-final', 'delivery']
+export const ARCH_REVIEW_SKILLS = ['review-core', 'review-architecture', 'algorithmic-complexity', 'design-patterns']
+const FINAL_CODE_SKILLS = ['review-core', 'review-final', 'web-design-review', 'review-code', 'clean-code', 'clean-readability', 'dry-kiss-solid-yagni', 'tdd', 'review-tests', 'algorithmic-complexity', 'design-patterns', 'delivery']
+const FINAL_ARCH_SKILLS = ['review-core', 'review-architecture', 'web-design-review', 'review-final', 'algorithmic-complexity', 'design-patterns', 'delivery']
 const FINAL_RESEARCH_SKILLS = ['review-core', 'review-research', 'source-verification', 'review-final']
 
 function finalPolicy(required: boolean, reviewerRoleId: string, skillIds: string[], maxRevisions = 1): FinalReviewPolicy {
