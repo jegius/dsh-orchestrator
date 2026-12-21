@@ -10,6 +10,8 @@ import { initRunDelivery, onTaskPassed, prepareTaskPullRequests } from '../src/h
 import { approveMergeAction, completeDeliveryAfterGate } from '../src/host/pr-merge.ts'
 import { codingRun, git, initRepo, markAllDone, put, recorder, setArtifact, show, taskOf, type Recorder } from './pr-test-helpers.ts'
 
+// English human-gate/PR-doc expectations are explicit; RU behavior is covered by human-gate-language.test.ts.
+process.env['ORCHESTRATOR_LANGUAGE'] = 'en'
 const NOW = '2026-12-21T15:00:00.000Z'
 
 async function readyRun(repo: string, humanGate = true): Promise<{ run: ReturnType<typeof codingRun>; rec: Recorder }> {

@@ -11,6 +11,8 @@ import { initRunDelivery, prepareTaskPullRequests } from '../src/host/pr-deliver
 import { buildOrchestratorRunInput } from '../src/host/tools.ts'
 import { codingRun, initRepo, put, recorder, setArtifact, taskOf, type Recorder } from './pr-test-helpers.ts'
 
+// English human-gate/PR-doc expectations are explicit; RU behavior is covered by human-gate-language.test.ts.
+process.env['ORCHESTRATOR_LANGUAGE'] = 'en'
 const NOW = '2026-12-21T15:00:00.000Z'
 
 function roleOf(id: string): RoleConfig {

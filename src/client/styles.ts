@@ -17,6 +17,7 @@ import { HEADER_CSS } from './styles/header.ts'
 import { CONTROLS_CSS } from './styles/controls.ts'
 import { RUN_BANNER_CSS } from './styles/run-banner.ts'
 import { PIPELINE_CSS } from './styles/pipeline.ts'
+import { FINAL_GATE_CSS } from './styles/final-gate.ts'
 import { BOARD_CSS } from './styles/board.ts'
 import { TASK_CARD_CSS } from './styles/task-card.ts'
 import { PILLS_CSS } from './styles/pills.ts'
@@ -45,6 +46,7 @@ export const ORCHESTRATOR_CSS = [
   CONTROLS_CSS,
   RUN_BANNER_CSS,
   PIPELINE_CSS,
+  FINAL_GATE_CSS,
   BOARD_CSS,
   TASK_CARD_CSS,
   PILLS_CSS,

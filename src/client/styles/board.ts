@@ -10,8 +10,12 @@ export const BOARD_CSS = `
 .orch-board-scroll {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
-  padding: 1px 2px 10px;
+  overflow-y: auto;
+  overflow-x: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 1px 2px 14px;
   margin: 0 -2px;
   /* Container for board density: shrinks when the inspector opens (margin-right),
      so the six columns re-pack and stay inside the visible scroll region. */
@@ -19,7 +23,7 @@ export const BOARD_CSS = `
   container-name: orch-board;
 }
 @media (min-width: 1181px) {
-  .orch-board-region[data-detail="true"] .orch-board-scroll {
+  .orch-board-view[data-detail="true"] .orch-board-scroll {
     margin-right: 484px;
   }
 }

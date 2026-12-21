@@ -105,6 +105,8 @@ async function open({ width = 1680, height = 1050, query = '', locale = 'en-US' 
   const page = await context.newPage()
   watch(page, query || 'default')
   await page.goto(base + '/' + query, { waitUntil: 'networkidle', timeout: 30000 })
+  const boardTab = page.locator('.orch-tab').filter({ hasText: /Доска|Board/ })
+  if ((await boardTab.count()) > 0) await boardTab.first().click()
   await page.waitForSelector('.orch-card, .orch-empty', { timeout: 15000 })
   await page.waitForTimeout(750)
   return { context, page }
@@ -163,9 +165,66 @@ async function shot(page, name) {
 // 6. RU board
 {
   const { context, page } = await open({ query: '?lang=ru', locale: 'ru-RU' })
-  check((await page.locator('.orch-tab').first().innerText()).includes('Доска'), 'RU UI renders')
+  const tabTexts = await page.locator('.orch-tab').allInnerTexts()
+  check(tabTexts.some(text => text.includes('Доска')), 'RU UI renders')
   console.log('5. board (RU)')
   await shot(page, 'canvas-preview-ru.png')
+  await context.close()
+}
+
+// 6b. Verbose final gate: compact plaque (<=500 chars), scrollable modal, whole-board scroll
+{
+  const { context, page } = await open({ width: 1440, height: 760, query: '?lang=ru', locale: 'ru-RU' })
+  await page.selectOption('.orch-run-picker select', 'run-verbose-final-5e2a')
+  const boardTab = page.locator('.orch-tab').filter({ hasText: /Доска|Board/ })
+  if ((await boardTab.count()) > 0) await boardTab.first().click()
+  await page.waitForSelector('.orch-final-compact', { timeout: 8000 })
+  await page.waitForTimeout(350)
+  const compact = await page.evaluate(() => {
+    const brief = document.querySelector('.orch-final-brief')?.textContent ?? ''
+    const scroll = document.querySelector('.orch-board-scroll')
+    return {
+      briefLen: Array.from(brief).length,
+      hasFull: document.body.textContent.includes('Этот длинный текст нужен, чтобы проверить'),
+      button: document.querySelector('[data-open-final-gate]')?.textContent ?? '',
+      pageScrolls: scroll ? scroll.scrollHeight > scroll.clientHeight : false,
+    }
+  })
+  check(compact.briefLen > 0 && compact.briefLen <= 500, 'final-gate plaque brief is <= 500 characters (' + String(compact.briefLen) + ')')
+  check(!compact.hasFull, 'verbose verdict is not rendered in the compact plaque')
+  check(compact.button.includes('Подробнее'), 'compact plaque has a details button')
+  check(compact.pageScrolls, 'board page scrolls as a whole')
+  await shot(page, 'final-gate-compact-ru.png')
+  await page.locator('[data-open-final-gate]').click()
+  await page.waitForSelector('.orch-final-modal', { timeout: 8000 })
+  await page.waitForTimeout(300)
+  const modal = await page.evaluate(() => {
+    const dialog = document.querySelector('.orch-final-modal')
+    const body = document.querySelector('.orch-final-modal-body')
+    return {
+      dialog: dialog?.getAttribute('role') === 'dialog' && dialog?.getAttribute('aria-modal') === 'true',
+      bodyScrolls: body ? body.scrollHeight > body.clientHeight : false,
+      hasFull: (dialog?.textContent ?? '').includes('Этот длинный текст нужен, чтобы проверить'),
+      hasActions: (dialog?.textContent ?? '').includes('Принять результат вручную') || (dialog?.textContent ?? '').includes('Решение человека'),
+    }
+  })
+  check(modal.dialog, 'final-gate details open in an accessible dialog')
+  check(modal.bodyScrolls, 'final-gate modal body scrolls internally')
+  check(modal.hasFull && modal.hasActions, 'modal shows the full verdict and human actions')
+  await shot(page, 'final-gate-modal-ru.png')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(250)
+  check((await page.locator('.orch-final-modal').count()) === 0, 'Escape closes the final-gate modal')
+  await page.evaluate(() => { const scroll = document.querySelector('.orch-board-scroll'); if (scroll) scroll.scrollTop = scroll.scrollHeight })
+  await page.waitForTimeout(250)
+  const scrolled = await page.evaluate(() => { const scroll = document.querySelector('.orch-board-scroll'); return scroll ? scroll.scrollTop > 0 && scroll.scrollTop >= scroll.scrollHeight - scroll.clientHeight - 2 : false })
+  check(scrolled, 'whole board scrolls to the bottom')
+  await page.locator('.orch-card').last().click()
+  await page.waitForSelector('.orch-inspector', { timeout: 8000 })
+  await page.waitForTimeout(300)
+  const inspectorVisible = await page.evaluate(() => { const rect = document.querySelector('.orch-inspector')?.getBoundingClientRect(); return rect ? rect.top >= 0 && rect.top < innerHeight && rect.bottom > 0 : false })
+  check(inspectorVisible, 'inspector stays visible when opened after scrolling the board')
+  await page.keyboard.press('Escape')
   await context.close()
 }
 

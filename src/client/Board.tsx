@@ -51,18 +51,18 @@ export function BoardView({
   const { columns, archived } = useBoardView({ state, run, t, detailOpen, selectedTaskId })
   const hasActiveTasks = run.tasks.some(task => task.status !== 'cancelled')
   return (
-    <div className="orch-board-view">
-      <RunBanner state={state} run={run} t={t} lang={lang} nowMs={nowMs} onCancelRun={onCancelRun} onOpenArtifacts={onOpenArtifacts} />
-      <BoardFinalGate state={state} run={run} t={t} lang={lang} actions={finalGate} onCancelRun={onCancelRun} />
-      {run.tasks.length === 0 ? (
-        <div className="orch-board-empty" role="status">
-          <Icon name="layers" size={22} />
-          <div className="orch-board-empty-title">{t('board.emptyRun')}</div>
-          <div className="orch-board-empty-sub">{t('board.emptyRunHint')}</div>
-        </div>
-      ) : (
-        <div className="orch-board-region" data-detail={detailOpen ? 'true' : undefined}>
-          <div className="orch-board-scroll">
+    <div className="orch-board-view" data-detail={detailOpen ? 'true' : undefined}>
+      <div className="orch-board-scroll">
+        <RunBanner state={state} run={run} t={t} lang={lang} nowMs={nowMs} onCancelRun={onCancelRun} onOpenArtifacts={onOpenArtifacts} />
+        <BoardFinalGate state={state} run={run} t={t} lang={lang} actions={finalGate} onCancelRun={onCancelRun} />
+        {run.tasks.length === 0 ? (
+          <div className="orch-board-empty" role="status">
+            <Icon name="layers" size={22} />
+            <div className="orch-board-empty-title">{t('board.emptyRun')}</div>
+            <div className="orch-board-empty-sub">{t('board.emptyRunHint')}</div>
+          </div>
+        ) : (
+          <div className="orch-board-region">
             {hasActiveTasks ? (
               <div className="orch-board" role="group" aria-label={t('board.aria')}>
                 {columns.map(column => (
@@ -78,18 +78,18 @@ export function BoardView({
             ) : null}
             <BoardArchive cards={archived} allCancelled={!hasActiveTasks} selectedTaskId={selectedTaskId} onSelectTask={onSelectTask} t={t} />
           </div>
-          {detailOpen ? (
-            <button
-              type="button"
-              className="orch-inspector-backdrop"
-              aria-label={t('detail.close')}
-              tabIndex={-1}
-              onClick={onCloseDetail}
-            />
-          ) : null}
-          {inspector}
-        </div>
-      )}
+        )}
+      </div>
+      {detailOpen ? (
+        <button
+          type="button"
+          className="orch-inspector-backdrop"
+          aria-label={t('detail.close')}
+          tabIndex={-1}
+          onClick={onCloseDetail}
+        />
+      ) : null}
+      {inspector}
     </div>
   )
 }

@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { PullRequest, RunDelivery } from '../src/core/delivery.ts'
 import type { Review, Run, Task } from '../src/core/types.ts'
 import { BoardFinalGate } from '../src/client/BoardFinalGate.tsx'
+import { BoardFinalGateModal } from '../src/client/FinalGateModal.tsx'
 import { finalGateView } from '../src/client/board-model.ts'
 import { finalGateSummaryKey } from '../src/client/model/pipeline.ts'
 import { NewRunModal } from '../src/client/NewRunModal.tsx'
@@ -49,16 +50,29 @@ function render(target: Run): string {
   return renderToStaticMarkup(createElement(BoardFinalGate, { state, run: target, t, lang: 'ru', actions, onCancelRun: () => Promise.resolve(true) }))
 }
 
-await test('final gate card: escalated run offers manual accept, retry and cancel, open by default', () => {
-  const html = render(run())
+function renderDetails(target: Run, actionOverride: FinalGateActions = actions): string {
+  const gate = finalGateView(target)
+  return renderToStaticMarkup(createElement(BoardFinalGateModal, { state, run: target, gate, t, lang: 'ru', actions: actionOverride, onCancelRun: () => Promise.resolve(true), onClose: () => undefined }))
+}
+
+await test('final gate card: compact plaque opens a modal with manual accept, retry and cancel', () => {
+  const target = run()
+  const html = render(target)
   assert.match(html, /data-state="attention"/)
-  assert.match(html, /<details[^>]*open/)
-  assert.match(html, /Решение человека/)
-  assert.match(html, /Принять результат вручную/)
-  assert.match(html, /Повторить финальный гейт/)
-  assert.match(html, /Отменить запуск/)
-  assert.match(html, /<textarea/)
   assert.match(html, /Финальный гейт эскалирован человеку/)
+  assert.match(html, /Нужна доработка вывода/)
+  assert.match(html, /Подробнее/)
+  assert.match(html, /data-open-final-gate="true"/)
+  assert.doesNotMatch(html, /<details|<textarea|Решение человека|Принять результат вручную/)
+  const details = renderDetails(target)
+  assert.match(details, /role="dialog"/)
+  assert.match(details, /aria-modal="true"/)
+  assert.match(details, /Подробности финального гейта/)
+  assert.match(details, /Решение человека/)
+  assert.match(details, /Принять результат вручную/)
+  assert.match(details, /Повторить финальный гейт/)
+  assert.match(details, /Отменить запуск/)
+  assert.match(details, /<textarea/)
 })
 
 await test('final gate card: completed manual override shows the recorded reason and no decision form', () => {
@@ -68,10 +82,13 @@ await test('final gate card: completed manual override shows the recorded reason
     events: [{ seq: 1, runId: 'run-final', at: STAMP, type: 'run.manual_accept', message: 'accepted', data: { reason } }, { seq: 2, runId: 'run-final', at: STAMP, type: 'run.completed', message: 'done' }],
     artifact: { summary: 'Accepted manually', content: '# Final' },
   })
-  const html = render(manualRun)
-  assert.match(html, /Результат принят вручную/)
+  const plaque = render(manualRun)
+  assert.match(plaque, /Результат принят вручную/)
+  assert.ok(plaque.includes(reason), 'recorded reason is shown in the compact plaque')
+  assert.doesNotMatch(plaque, /<textarea|Принять результат вручную|Решение человека/)
+  const html = renderDetails(manualRun)
   assert.match(html, /Переопределение владельца/)
-  assert.ok(html.includes(reason), 'recorded reason is displayed')
+  assert.ok(html.includes(reason), 'recorded reason is displayed in the modal')
   assert.doesNotMatch(html, /Принять результат вручную/)
   assert.doesNotMatch(html, /<textarea/)
   assert.doesNotMatch(html, /Решение человека/)
@@ -79,7 +96,7 @@ await test('final gate card: completed manual override shows the recorded reason
 
 await test('final gate card: blocked tasks hide accept/retry and show the resolve-tasks hint', () => {
   const blocked = { ...doneTask('t1'), status: 'blocked' as const }
-  const html = render(run({ tasks: [blocked] }))
+  const html = renderDetails(run({ tasks: [blocked] }))
   assert.match(html, /Сначала разберитесь с незавершёнными или заблокированными задачами/)
   assert.doesNotMatch(html, /Принять результат вручную/)
   assert.doesNotMatch(html, /Повторить финальный гейт/)
@@ -152,7 +169,7 @@ await test('human gate view: merge failure keeps the gate pending and surfaces t
   assert.equal(autoFailedView.canAccept, false)
   assert.equal(autoFailedView.canRetry, false)
   assert.equal(finalGateSummaryKey(autoFailed), 'run.humanGateMergeFailed')
-  const autoFailedHtml = render(autoFailed)
+  const autoFailedHtml = renderDetails(autoFailed)
   assert.match(autoFailedHtml, /Ошибка мержа PR — проверьте и подтвердите снова/)
   assert.match(autoFailedHtml, /Подтвердить и смержить PR/)
   assert.doesNotMatch(autoFailedHtml, /Принять результат вручную/)
@@ -180,9 +197,15 @@ await test('human gate view: approved and auto-approved deliveries resolve the g
 })
 
 await test('human gate card: pending PRs show PR list, limits, review note and approve & merge, hiding manual accept/retry', () => {
-  const html = render(passedRun({ delivery: delivery() }))
-  assert.match(html, /data-state="attention"/)
-  assert.match(html, /<details[^>]*open/)
+  const target = passedRun({ delivery: delivery() })
+  const plaque = render(target)
+  assert.match(plaque, /data-state="attention"/)
+  assert.match(plaque, /Human gate: проверьте и подтвердите PR/)
+  assert.match(plaque, /Готово к вашей проверке: 1 небольших PR в ветку main/)
+  assert.match(plaque, /Подробнее/)
+  assert.doesNotMatch(plaque, /<textarea|PR-01|Подтвердить и смержить PR/)
+  const html = renderDetails(target)
+  assert.match(html, /role="dialog"/)
   assert.match(html, /Human gate: проверьте и подтвердите PR/)
   assert.match(html, /PR-01/)
   assert.match(html, /Готов к мержу/)
@@ -208,7 +231,7 @@ await test('human gate card: merge failure shows the merge failure note and per-
       prs: [pr({ id: 'PR-01', status: 'merged' }), pr({ id: 'PR-02', title: 'Export tests', status: 'merge_failed', blockedReason: 'merge conflict' })],
     }),
   })
-  const html = render(failed)
+  const html = renderDetails(failed)
   assert.match(html, /Ошибка мержа PR — проверьте и подтвердите снова/)
   assert.match(html, /CONFLICT \(content\): Merge conflict in src\/orders\.ts/)
   assert.match(html, /Устраните причину в рабочей папке/)
@@ -221,7 +244,7 @@ await test('human gate card: completed approval shows the recorded human note an
     status: 'completed',
     delivery: delivery({ humanGateStatus: 'approved', humanReviewNote: 'Проверил diff и QA-отчёт.', humanReviewedAt: STAMP, prs: [pr({ status: 'merged', mergedAt: STAMP })] }),
   })
-  const html = render(approved)
+  const html = renderDetails(approved)
   assert.match(html, /PR подтверждены человеком и смержены/)
   assert.match(html, /Подтверждено человеком: Проверил diff и QA-отчёт\./)
   assert.doesNotMatch(html, /<textarea/)
@@ -231,14 +254,10 @@ await test('human gate card: completed approval shows the recorded human note an
 
 await test('human gate card: pending approval and action errors are visible', () => {
   const humanRun = passedRun({ delivery: delivery() })
-  const pendingHtml = renderToStaticMarkup(createElement(BoardFinalGate, {
-    state, run: humanRun, t, lang: 'ru', actions: { ...actions, pending: 'approve' }, onCancelRun: () => Promise.resolve(true),
-  }))
+  const pendingHtml = renderDetails(humanRun, { ...actions, pending: 'approve' })
   assert.match(pendingHtml, /Подтверждение и мерж…/)
   assert.match(pendingHtml, /<button[^>]*disabled=""[^>]*>[\s\S]*?Подтверждение и мерж…/)
-  const errorHtml = renderToStaticMarkup(createElement(BoardFinalGate, {
-    state, run: humanRun, t, lang: 'ru', actions: { ...actions, error: 'merge failed: conflict' }, onCancelRun: () => Promise.resolve(true),
-  }))
+  const errorHtml = renderDetails(humanRun, { ...actions, error: 'merge failed: conflict' })
   assert.match(errorHtml, /role="alert"[^>]*>[\s\S]*?merge failed: conflict/)
 })
 
@@ -258,14 +277,19 @@ await test('final gate card: no-final-gate run offers manual accept without retr
   const quick = run({ playbookId: 'quick_answer', finalReview: { required: false, reviewerRoleId: 'reviewer', skillIds: [], maxRevisions: 1 } })
   delete quick.finalReviewRecord
   delete quick.finalReviewDecision
-  const html = render(quick)
-  assert.match(html, /Результат требует решения человека/)
+  const plaque = render(quick)
+  assert.match(plaque, /Результат требует решения человека/)
+  assert.match(plaque, /Подробнее/)
+  assert.doesNotMatch(plaque, /<textarea|Принять результат вручную/)
+  const html = renderDetails(quick)
   assert.match(html, /Принять результат вручную/)
   assert.doesNotMatch(html, /Повторить финальный гейт/)
   const passed = run({ status: 'completed', finalReviewDecision: { outcome: 'pass', reasons: ['ok'], blockingFindingIds: [] } })
   passed.finalReviewRecord = { ...finalReview(), verdict: 'pass' }
   const passedHtml = render(passed)
   assert.match(passedHtml, /Финальный гейт пройден/)
-  assert.doesNotMatch(passedHtml, /Решение человека/)
-  assert.doesNotMatch(passedHtml, /<textarea/)
+  assert.match(passedHtml, /Подробнее/)
+  const passedDetails = renderDetails(passed)
+  assert.doesNotMatch(passedDetails, /Решение человека/)
+  assert.doesNotMatch(passedDetails, /<textarea/)
 })

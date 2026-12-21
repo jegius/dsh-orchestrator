@@ -73,8 +73,15 @@ export function detectSystemLanguage(options: LanguageDetectOptions = {}): Syste
   return envLanguage(env) ?? appleLanguage(options) ?? intlLanguage(options) ?? ENGLISH_LANGUAGE
 }
 
+let configuredLanguage: SystemLanguage | undefined
+
+/** Host boot configures the resolved system language for core prompt/artifact defaults without mutating process.env. */
+export function configureHumanLanguage(language: SystemLanguage): void {
+  configuredLanguage = language
+}
+
 export function systemLanguage(): SystemLanguage {
-  return detectSystemLanguage()
+  return configuredLanguage ?? detectSystemLanguage()
 }
 
 export interface HumanGateCopy {

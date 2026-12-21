@@ -1,6 +1,6 @@
 /** Host-side system language: env override -> macOS system language -> Intl -> English; sets ORCHESTRATOR_LANGUAGE for core defaults. */
 import { execFileSync } from 'node:child_process'
-import { detectSystemLanguage, type SystemLanguage } from '../core/human-gate-text.ts'
+import { configureHumanLanguage, detectSystemLanguage, type SystemLanguage } from '../core/human-gate-text.ts'
 
 let cached: SystemLanguage | undefined
 
@@ -18,7 +18,7 @@ function appleLanguages(): readonly string[] {
 export function systemLanguage(): SystemLanguage {
   if (cached !== undefined) return cached
   const language = detectSystemLanguage({ appleLanguages: appleLanguages() })
-  process.env['ORCHESTRATOR_LANGUAGE'] ??= language.code
+  configureHumanLanguage(language)
   cached = language
   return language
 }

@@ -154,7 +154,7 @@ export class OrchestratorService extends Service {
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'orchestrator')
     this.config = config ?? {}
-    process.env['ORCHESTRATOR_LANGUAGE'] ??= systemLanguage().code
+    void systemLanguage()
   }
   protected async [Service.init](): Promise<void> {
     const stateDir = resolveStateDir(this.config.stateDir)

@@ -48,6 +48,8 @@ function run(tasks: Task[], demo = false): Run {
   }
 }
 
+// English human-gate/PR-doc expectations are explicit; RU behavior is covered by human-gate-language.test.ts.
+process.env['ORCHESTRATOR_LANGUAGE'] = 'en'
 const ARTICLE = '# Замыкания в JavaScript — простым языком\n\n## Суть\n\nЗамыкание — это функция вместе с окружением.\n\n' + 'Текст статьи. '.repeat(300)
 const REVIEW_SUMMARY = 'All tasks passed review. Playbook quick_answer does not require a separate final gate.'
 

@@ -25,6 +25,7 @@ Query parameters:
   fixes, checks, criteria traces, artifacts, event history, roles, skills
   (including quarantined imports), playbooks, settings, and Jev status.
 - A second, completed bugfix run is Jev-routed and shows the final gate.
+- A third, verbose final-gate escalation run (`run-verbose-final-5e2a`) demonstrates the compact <=500-char plaque and the scrollable details modal.
 - Mutations are real against the in-memory state: role/skill/settings edits,
   skill import into quarantine, retry, manual accept with a reason, cancel run.
 - New demo runs advance one step per poll (1s while active), including one
@@ -58,6 +59,10 @@ node preview/screenshot.mjs
 | `docs/assets/canvas-preview-dark.png` | Dark theme board |
 | `docs/assets/canvas-preview-empty.png` | Empty state with demo CTA |
 | `docs/assets/canvas-preview-mobile.png` | Mobile board (horizontal scroll) |
+| `docs/assets/final-gate-compact-ru.png` | Compact final-gate plaque with a <=500-char plain brief (verbose run, RU) |
+| `docs/assets/final-gate-modal-ru.png` | Final-gate details modal: full verdict, findings, criteria, human actions (scrollable) |
+| `docs/assets/final-gate-board-scroll-ru.png` | Whole-board scroll with the inspector opened after scrolling |
+| `docs/assets/final-gate-modal-mobile-ru.png` | Mobile final-gate modal (internally scrollable) |
 
 Screenshots copied from other verification runs (`canvas-board-*.png`,
 `canvas-detail.png`, `team.png`, `skills.png`, `settings.png`,

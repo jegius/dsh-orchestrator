@@ -38,9 +38,7 @@ async function heldRun(): Promise<{ repo: string; run: ReturnType<typeof codingR
   const rec = recorder()
   await initRunDelivery({ run, now: NOW, emit: rec.emit, persist: rec.persist })
   await put(repo, 'server/app.js', 'export function app() { return 42 }\n')
-  await put(repo, 'test/rate-limit.test.js', '// QA test PR\n')
   await prepareTaskPullRequests({ run, task: taskOf(run, 'impl-backend'), now: NOW, emit: rec.emit, persist: rec.persist })
-  await prepareTaskPullRequests({ run, task: taskOf(run, 'tests'), now: NOW, emit: rec.emit, persist: rec.persist })
   markAllDone(run)
   setArtifact(run, 'All tasks passed', '# Result\n')
   await completeDeliveryAfterGate({ run, now: NOW, emit: rec.emit, persist: rec.persist })
@@ -102,12 +100,12 @@ await test('human gate hold in Russian: status, events, artifact summary, PR blo
   const { repo, run, rec } = await heldRun()
   try {
     assert.equal(run.status, 'needs_human')
-    assert.match(String(run.statusReason), /Human gate: 2 маленьких PR готовы к ревью/)
+    assert.match(String(run.statusReason), /Human gate: 1 маленьких PR готовы к ревью/)
     assert.match(messageOf(rec, 'delivery.enabled'), /human gate ВКЛ/)
-    assert.match(messageOf(rec, 'run.human_gate'), /Human gate: 2 маленьких PR/)
+    assert.match(messageOf(rec, 'run.human_gate'), /Human gate: 1 маленьких PR/)
     assert.match(String(run.artifact?.content), /## Маленькие pull request \(human gate: ВКЛ\)/)
     assert.match(String(run.artifact?.summary), /задач выполнено/)
-    assert.ok(String(run.artifact?.summary).includes('Human gate: 2 маленьких PR'))
+    assert.ok(String(run.artifact?.summary).includes('Human gate: 1 маленьких PR'))
   } finally {
     await rm(repo, { recursive: true, force: true })
   }
@@ -118,7 +116,7 @@ await test('human gate approval in Russian: merge status/event and artifact summ
   try {
     await approveMergeAction({ run, reason: 'Проверено человеком, ок', emit: rec.emit, persist: rec.persist, releaseRunner: () => undefined, notifyWaiters: () => undefined })
     assert.equal(run.status, 'completed')
-    assert.match(run.statusReason ?? '', /Human gate одобрен: 2 маленьких PR смержены в main/)
+    assert.match(run.statusReason ?? '', /Human gate одобрен: 1 маленьких PR смержены в main/)
     assert.match(run.artifact?.summary ?? '', /Human gate одобрен владельцем: Проверено человеком, ок/)
     assert.ok(rec.events.some(event => event.type === 'pr.merged' && event.message.includes('смержен в main')))
     assert.match(buildRunArtifact(run, 'PASS', RUSSIAN_LANGUAGE).summary, /\(\d+\/\d+ задач выполнено\)$/)

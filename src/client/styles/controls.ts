@@ -250,13 +250,12 @@ export const CONTROLS_CSS = `
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
   position: relative;
+  overflow: hidden;
 }
 .orch-board-region {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-height: 0;
-  position: relative;
   display: flex;
   flex-direction: column;
 }
