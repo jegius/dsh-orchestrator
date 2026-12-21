@@ -157,7 +157,7 @@ export class OrchestratorService extends Service {
     this.chatStore = new ChatStore(this.store.getRootDir())
     await this.chatStore.init()
     await this.chatStore.reconcileRunLinks(new Set(this.store.getRuns().map(run => run.id)))
-    this.activeRunId = await syncChatOnBoot({ chatStore: this.chatStore, store: this.store, activeRunId: this.activeRunId })
+    this.activeRunId = await syncChatOnBoot({ chatStore: this.chatStore, store: this.store, activeRunId: this.store.getActiveRunId() })
     this.jevStatus = initialJevStatus(this.store.getSettings())
     this.jevClient = new JevClient({
       config: () => this.store.getSettings().jev,

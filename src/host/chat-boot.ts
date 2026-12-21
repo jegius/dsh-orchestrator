@@ -23,7 +23,8 @@ export async function selectRunThread(chatStore: ChatStore, run: Pick<Run, 'id' 
 export async function syncChatOnBoot(deps: ChatBootDeps): Promise<string | undefined> {
   const { chatStore, store } = deps
   await chatStore.ensureRunSessions(store.getRuns())
-  const preferred = deps.activeRunId !== undefined ? store.getRun(deps.activeRunId) : undefined
+  const preferredId = deps.activeRunId ?? store.getActiveRunId()
+  const preferred = preferredId !== undefined ? store.getRun(preferredId) : undefined
   if (preferred !== undefined) {
     await store.setActiveRun(preferred.id)
     return selectRunThread(chatStore, preferred)
@@ -34,7 +35,7 @@ export async function syncChatOnBoot(deps: ChatBootDeps): Promise<string | undef
     await store.setActiveRun(bound.id)
     return selectRunThread(chatStore, bound)
   }
-  if (chatStore.activeTurns().length > 0) return deps.activeRunId
+  if (chatStore.activeTurns().length > 0) return preferredId
   const first = store.getRuns()[0]
   if (first === undefined) return undefined
   await store.setActiveRun(first.id)
