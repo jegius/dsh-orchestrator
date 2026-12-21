@@ -163,7 +163,7 @@ export function createRoleGuard(input: RoleGuardInput): RoleGuard {
     snapshot: () => (enabled ? snapshotWorkspace(cwd) : undefined),
     onTrace: (event: AgentTraceEvent): void => {
       if (enabled && !controller.signal.aborted) {
-        const execution = executionViolation(event, input.stage)
+        const execution = executionViolation(event, input.stage, allowed)
         if (execution !== undefined) {
           const message = 'role boundary violation: ' + input.roleId + ' at stage ' + input.stage + ' — ' + execution
           seen.push(message)

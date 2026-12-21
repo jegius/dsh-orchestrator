@@ -162,3 +162,23 @@ await test('role guard: read-only roles, outside-workspace paths, tmp scratch, c
     await rm(root, { recursive: true, force: true })
   }
 })
+await test('role guard: scoped mkdir/touch and read-only awk are allowed for the architect; mkdir outside docs is a violation', async () => {
+  const root = await workspace()
+  try {
+    const guard = createRoleGuard({ roleId: 'solution-architect', stage: 'architecture', taskScopes: ['docs/architecture/', 'docs/design/', 'docs/adr/'], hasQa: true, cwd: root, enabled: true })
+    const bash = (command: string): { kind: 'tool_call'; toolName: string; arguments: string } => ({ kind: 'tool_call', toolName: 'bash', arguments: JSON.stringify({ command }) })
+    guard.onTrace(bash('mkdir -p docs/design docs/architecture docs/adr && ls docs'))
+    assert.equal(guard.signal.aborted, false, 'mkdir -p inside the allowed docs scopes is benign setup and must not block the architect')
+    guard.onTrace(bash("awk '{ if (length($0) > 100) print }' docs/analysis/x.md"))
+    assert.equal(guard.signal.aborted, false, 'read-only awk inspection is allowed')
+    guard.onTrace(bash('touch docs/architecture/DESIGN.md'))
+    assert.equal(guard.signal.aborted, false, 'touch inside the allowed write scope is allowed')
+    guard.onTrace(bash('mkdir -p src/feature'))
+    assert.equal(guard.signal.aborted, true, 'mkdir outside the allowed scopes is still a role boundary violation')
+    const reason: unknown = guard.signal.reason
+    assert.ok(reason instanceof Error)
+    assert.match(reason.message, /role boundary violation: solution-architect at stage architecture — bash was not allowed \(mkdir target "src\/feature" is outside the allowed write scopes \(docs\/architecture\/, docs\/design\/, docs\/adr\/\)\)/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

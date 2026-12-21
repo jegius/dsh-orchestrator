@@ -173,7 +173,7 @@ export function competencePromptBlock(roleId: string, stage: string, allowedScop
   if (roleId === 'tester') lines.push('QA whole-app scope: verify the new behavior AND the existing application (existing regression suite/build/typecheck, adjacent/integration flows); report app-level defects, not only task-local acceptance criteria.')
   lines.push('Stage contract (' + stage + '): ' + stageRule(stage))
   if (DESIGN_ONLY_STAGES.has(stage)) {
-    lines.push('Execution guard: bash is READ-ONLY at this stage; run_code, interpreters/tests/oracles (node, python, deno, tsx, npm, pnpm, etc.), shell redirection/writes and /tmp scratch are blocked. Do not run prototypes or experiments: produce the stage deliverable on paper and hand implementation/validation to developers and QA.')
+    lines.push('Execution guard: bash is READ-ONLY inspection at this stage (ls/cat/grep/awk/sed -n/find/git status/wc/head/tail/...); mkdir -p and touch are allowed ONLY for paths inside the allowed write scopes above; run_code, interpreters/tests/oracles (node, python, deno, tsx, npm, pnpm, etc.), shell redirection/heredocs/sed -i, mutating git and /tmp scratch are blocked. Create/modify doc content with the write/edit tools (not shell redirection). Do not run prototypes or experiments: produce the stage deliverable on paper and hand implementation/validation to developers and QA.')
   }
   if (allowedScopes !== undefined) {
     lines.push(allowedScopes.length === 0

@@ -76,10 +76,39 @@ await test('bashViolation blocks code execution, prototypes, oracles, tests and 
   }
 })
 
+await test('bashViolation: mkdir/touch inside allowed scopes and read-only awk are allowed; outside targets and dangerous awk are blocked', () => {
+  const scopes = ['docs/design/', 'docs/architecture/', 'docs/adr/']
+  const allowed = [
+    'mkdir -p docs/design docs/architecture docs/adr && ls docs',
+    'mkdir -p docs',
+    'touch docs/design/DESIGN.md',
+    "awk '{ if (length($0) > 100) print }' docs/plan.md",
+    "awk '{print}' docs/analysis/x.md",
+  ]
+  for (const command of allowed) assert.equal(bashViolation(command, scopes), undefined, command)
+  const blocked: [string, RegExp, readonly string[] | undefined][] = [
+    ['mkdir -p src', /outside the allowed write scopes/, scopes],
+    ['mkdir -p docs/../src', /outside the allowed write scopes/, scopes],
+    ['mkdir -p /tmp/x', /outside the allowed write scopes/, scopes],
+    ['mkdir', /needs a target path/, scopes],
+    ['touch src/app.js', /outside the allowed write scopes/, scopes],
+    ['awk \'BEGIN{system("node -e 1")}\'', /awk program is not read-only/, scopes],
+    ['awk \'{print > "/tmp/x"}\' docs/plan.md', /awk program is not read-only/, scopes],
+    ['awk -f script.awk docs/plan.md', /awk program is not read-only/, scopes],
+    ['mkdir -p docs/design && node -e 1', /not in the read-only allowlist/, scopes],
+    ['mkdir -p docs/design', /none configured/, undefined],
+  ]
+  for (const [command, expected, allowedScopes] of blocked) {
+    const problem = bashViolation(command, allowedScopes)
+    assert.ok(problem !== undefined, 'must block: ' + command)
+    assert.match(problem, expected, command + ' → ' + problem)
+  }
+})
+
 await test('executionViolation applies only to design-only stages and blocks run_code/bash there', () => {
   for (const stage of ['planning', 'analysis', 'architecture', 'lead_review']) {
     assert.match(executionViolation(runCodeEvent(), stage) ?? '', /run_code/, stage)
-    assert.match(executionViolation(bashEvent('node -e "console.log(1)"'), stage) ?? '', /not read-only/, stage)
+    assert.match(executionViolation(bashEvent('node -e "console.log(1)"'), stage) ?? '', /not allowed/, stage)
     assert.equal(executionViolation(bashEvent('grep -n "node" docs/x.md'), stage), undefined, stage + ' read-only grep')
   }
   for (const stage of ['implementation', 'fix', 'testing', 'regression', 'rootcause', 'answer']) {
@@ -109,7 +138,7 @@ await test('role guard: architect/analyst bash execution or run_code aborts imme
     assert.equal(architect.signal.aborted, true, 'architect node -e is aborted')
     const reason: unknown = architect.signal.reason
     assert.ok(reason instanceof Error)
-    assert.match(reason.message, /role boundary violation: solution-architect at stage architecture — bash was not read-only \(command "node" is not in the read-only allowlist\): node -e/)
+    assert.match(reason.message, /role boundary violation: solution-architect at stage architecture — bash was not allowed \(command "node" is not in the read-only allowlist/)
     const analyst = guardFor('system-analyst', 'analysis', ['docs/analysis/'], root)
     analyst.onTrace(runCodeEvent())
     assert.equal(analyst.signal.aborted, true, 'analyst run_code is aborted')
@@ -162,7 +191,7 @@ await test('prompts: architecture/analysis require paper design and forbid execu
   const impl = run.tasks.find(task => task.key === 'impl-backend')
   if (arch === undefined || analysis === undefined || impl === undefined) throw new Error('missing chain tasks')
   const archPrompt = buildExpertPrompt({ run, task: arch, role: role('solution-architect'), skills: [] })
-  assert.match(archPrompt, /Execution guard: bash is READ-ONLY at this stage/)
+  assert.match(archPrompt, /Execution guard: bash is READ-ONLY inspection at this stage/)
   assert.match(archPrompt, /no runnable prototypes, brute-force oracles, experiments or verification loops/)
   assert.match(archPrompt, /Produce the architecture\/design for the developer only/)
   assert.match(archPrompt, /developer implements and proves it; QA validates it/i)
