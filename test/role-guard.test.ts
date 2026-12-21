@@ -198,3 +198,19 @@ await test('role guard: architect heredoc doc write inside docs is allowed; here
     await rm(root, { recursive: true, force: true })
   }
 })
+
+await test('role guard: /tmp scratch writes are allowed for implementation stages (macOS /tmp is outside os.tmpdir) but not for design-only stages', async () => {
+  const root = await workspace()
+  try {
+    const scratchPath = '/tmp/dsh-role-guard-scratch-' + String(process.pid) + '.txt'
+    const backend = createRoleGuard({ roleId: 'backend-dev', stage: 'implementation', taskScopes: ['server/'], hasQa: true, cwd: root, enabled: true })
+    backend.onTrace({ kind: 'tool_call', toolName: 'write', arguments: JSON.stringify({ file_path: scratchPath }) })
+    assert.equal(backend.signal.aborted, false, '/tmp scratch must be allowed for implementation stages')
+    const architect = createRoleGuard({ roleId: 'solution-architect', stage: 'architecture', taskScopes: ['docs/'], hasQa: true, cwd: root, enabled: true })
+    architect.onTrace({ kind: 'tool_call', toolName: 'write', arguments: JSON.stringify({ file_path: scratchPath }) })
+    assert.equal(architect.signal.aborted, true, 'design-only stages may not write /tmp')
+    assert.match(architect.signal.reason instanceof Error ? architect.signal.reason.message : '', /outside working directory/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

@@ -104,11 +104,15 @@ interface ClassifiedWrite {
   outside?: boolean
 }
 
+function isScratchPath(abs: string): boolean {
+  return isInside(path.resolve(tmpdir()), abs) || isInside(path.resolve('/tmp'), abs) || isInside(path.resolve('/private/tmp'), abs)
+}
+
 function classifyWrite(raw: string, cwd: string, allowTmp: boolean): ClassifiedWrite {
   const abs = path.resolve(cwd, raw)
   const root = path.resolve(cwd)
   if (isInside(root, abs)) return { rel: path.relative(root, abs).split(path.sep).join('/') }
-  if (allowTmp && isInside(path.resolve(tmpdir()), abs)) return {}
+  if (allowTmp && isScratchPath(abs)) return {}
   return { outside: true }
 }
 

@@ -30,6 +30,11 @@ export interface AgentTraceCopy {
   model: (model: string) => string
   step: (n: number) => string
   noReasoning: string
+  copyCode: string
+  copied: string
+  terminalTitle: string
+  terminalOutput: string
+  document: string
   empty: string
   emptyHint: string
 }
@@ -63,6 +68,11 @@ const RU: AgentTraceCopy = {
   model: model => 'модель: ' + model,
   step: n => 'шаг ' + String(n),
   noReasoning: 'Провайдер не вернул текстовые рассуждения для этого агента — показаны сообщения и вызовы инструментов.',
+  copyCode: 'Копировать',
+  copied: 'Скопировано',
+  terminalTitle: 'Терминал — bash',
+  terminalOutput: 'Вывод терминала',
+  document: 'Документ',
   empty: 'Записей о рассуждениях пока нет.',
   emptyHint: 'Трасса пишется в live-режиме из событий дочерних агентов (DSH subagents). В demo-режиме и у старых запусков её нет.',
 }
@@ -96,6 +106,11 @@ const EN: AgentTraceCopy = {
   model: model => 'model: ' + model,
   step: n => 'step ' + String(n),
   noReasoning: 'The provider returned no textual reasoning for this agent — messages and tool calls are shown.',
+  copyCode: 'Copy',
+  copied: 'Copied',
+  terminalTitle: 'Terminal — bash',
+  terminalOutput: 'Terminal output',
+  document: 'Document',
   empty: 'No reasoning records yet.',
   emptyHint: 'The trace is recorded live from child agent (DSH subagent) events. Demo runs and older runs have none.',
 }

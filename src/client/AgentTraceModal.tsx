@@ -4,9 +4,11 @@ import type { AgentTrace, AgentTraceEntry } from '../core/agent-trace.ts'
 import type { Task } from '../core/types.ts'
 import { traceGroups, type AgentTraceGroup } from './agent-trace-model.ts'
 import { AGENT_TRACE_CSS } from './agent-trace-styles.ts'
+import { TRACE_RICH_CSS } from './trace-rich-styles.ts'
 import type { AgentTraceCopy } from './agent-trace-strings.ts'
 import { useDialogFocus } from './dialog.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { TraceEntryBody } from './TraceEntryBody.tsx'
 import { clip } from './model.ts'
 
 export interface AgentTraceModalProps {
@@ -35,26 +37,6 @@ function entryMeta(entry: AgentTraceEntry, copy: AgentTraceCopy): string {
   if (entry.model !== undefined && entry.model !== '') parts.push(copy.model(entry.model))
   if (entry.step !== undefined) parts.push(copy.step(entry.step))
   return parts.join(' · ')
-}
-
-function TraceEntryBody({ entry, copy }: { entry: AgentTraceEntry; copy: AgentTraceCopy }): ReactElement {
-  if (entry.kind === 'reasoning' || entry.kind === 'message') {
-    return <div className="orch-trace-text">{entry.text ?? ''}</div>
-  }
-  if (entry.kind === 'tool_call') {
-    return (
-      <details className="orch-trace-details">
-        <summary>{copy.toolArgs}</summary>
-        <pre className="orch-trace-code">{entry.arguments ?? '—'}</pre>
-      </details>
-    )
-  }
-  return (
-    <details className="orch-trace-details">
-      <summary>{copy.toolOutput}</summary>
-      {entry.text !== undefined && entry.text !== '' ? <pre className="orch-trace-code">{entry.text}</pre> : <div className="orch-hint">{copy.toolOutputEmpty}</div>}
-    </details>
-  )
 }
 
 function TraceEntryView({ entry, copy }: { entry: AgentTraceEntry; copy: AgentTraceCopy }): ReactElement {
@@ -169,7 +151,7 @@ export function AgentTraceModal({ task, trace, copy, onClose }: AgentTraceModalP
   }, [onClose])
   return (
     <div className="orch-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
-      <style>{AGENT_TRACE_CSS}</style>
+      <style>{AGENT_TRACE_CSS + TRACE_RICH_CSS}</style>
       <div className="orch-modal orch-trace-modal" role="dialog" aria-modal="true" aria-label={copy.title} ref={modalRef}>
         <div className="orch-modal-head">
           <span className="orch-settings-icon"><Icon name="sparkles" size={15} /></span>
