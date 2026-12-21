@@ -345,6 +345,7 @@ export function retryTask(run: Run, taskId: TaskId, now?: string): Task {
   const task = run.tasks.find(candidate => candidate.id === taskId)
   if (!task) throw new Error('retryTask: unknown task ' + taskId)
   if (task.status === 'done') throw new Error('retryTask: task ' + task.key + ' is already done')
+  if (task.blockedReason?.startsWith('Execution failed: stalled:')) task.forceFallbackModel = true
   task.status = 'ready'
   task.blockedReason = undefined
   task.error = undefined
@@ -360,7 +361,6 @@ export function retryTask(run: Run, taskId: TaskId, now?: string): Task {
   run.revision = (run.revision ?? 0) + 1
   return task
 }
-
 export function markTaskBlocked(run: Run, taskId: TaskId, reason: string, now?: string): Task {
   const at = nowOr(now)
   const task = run.tasks.find(candidate => candidate.id === taskId)

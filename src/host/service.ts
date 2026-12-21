@@ -96,6 +96,7 @@ import { createChatSession as createChatSessionOp, selectChatSession as selectCh
 import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
 import { createTaskProgress } from './task-progress.ts'
+import { effectiveRoleForTask, recoverStalledTask } from './stall-recovery.ts'
 import { createRoleGuard } from './role-guard.ts'
 import { applyLeadFollowUps } from './lead-additions.ts'
 import { withDeadline } from './deadline.ts'
@@ -660,8 +661,9 @@ export class OrchestratorService extends Service {
       try {
         artifact = await withDeadline(signal, this.store.getSettings().review.taskTimeoutMs, 'task ' + task.key, async (taskSignal) => {
           const currentRoles = this.store.getRoles()
-          const currentRole = resolveRoleForRun(currentRoles, run, task.roleId)
-          if (!currentRole) throw new Error('Role not found or disabled: ' + task.roleId)
+          const resolvedRole = resolveRoleForRun(currentRoles, run, task.roleId)
+          if (!resolvedRole) throw new Error('Role not found or disabled: ' + task.roleId)
+          const currentRole = effectiveRoleForTask(resolvedRole, task)
           return runner.executeTask({
             run,
             task,
@@ -772,6 +774,7 @@ export class OrchestratorService extends Service {
       await this.persist(run)
     } catch (error) {
       if (signal.aborted || isCancelledRun(run) || this.shuttingDown) return
+      if (await recoverStalledTask({ task, role, error, now: nowIso(), emit: (type, message) => { this.emit(run, type, message, taskId) }, persist: () => this.persist(run) })) return
       const message = errorMessage(error)
       await this.blockTask(run, taskId, 'Execution failed: ' + message)
     }
@@ -813,7 +816,6 @@ export class OrchestratorService extends Service {
     }
     return { ok: false, errors: [raw.error ?? 'reviewer returned no verdict'] }
   }
-
   private async finalizeRun(run: Run, signal: AbortSignal): Promise<void> {
     if (!isActive(run.status)) return
     const blocked = run.tasks.filter(task => task.status === 'blocked' || task.status === 'failed')
@@ -925,11 +927,9 @@ export class OrchestratorService extends Service {
     this.notifyWaiters(run.id)
     this.releaseRunner(run.id)
   }
-
   private releaseRunner(runId: RunId): void {
     if (this.dshAdapter) void this.dshAdapter.releaseRun(runId).catch(() => undefined)
   }
-
   private async blockTask(run: Run, taskId: TaskId, reason: string): Promise<void> {
     const task = run.tasks.find(candidate => candidate.id === taskId)
     if (!task) return

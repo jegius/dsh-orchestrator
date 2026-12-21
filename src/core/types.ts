@@ -231,7 +231,6 @@ export interface EvidenceItem {
   /** For command evidence: whether the command succeeded. */
   passed?: boolean
 }
-
 export interface Artifact {
   /** Human-readable result summary; the only part always required. */
   summary: string
@@ -334,13 +333,14 @@ export interface Task {
   /** Findings carried back to the expert on the next attempt. */
   revisionFeedback?: string | undefined
   revisionsUsed?: number | undefined
+  /** Retry after a watchdog stall on the role's documented fallback model. */
+  forceFallbackModel?: boolean | undefined
   blockedReason?: string | undefined
   error?: string | undefined
   /** Lease metadata reserved for remote workers; unused in local M0/M1. */
   lease?: TaskLease
   /** Model tokens/activity spent on this task (author attempts + task reviews). */
   usage?: ModelUsage | undefined; agentTrace?: import('./agent-trace.ts').AgentTrace | undefined
-
   createdAt: IsoDate
   startedAt?: IsoDate | undefined
   finishedAt?: IsoDate | undefined
