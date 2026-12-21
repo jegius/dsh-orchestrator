@@ -67,7 +67,7 @@ function overrideLanguage(options: LanguageDetectOptions, env: Record<string, st
 }
 
 export function detectSystemLanguage(options: LanguageDetectOptions = {}): SystemLanguage {
-  const env = options.env ?? (typeof process !== 'undefined' ? process.env : {})
+  const env = options.env ?? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {}
   const explicit = overrideLanguage(options, env)
   if (explicit !== undefined) return explicit
   return envLanguage(env) ?? appleLanguage(options) ?? intlLanguage(options) ?? ENGLISH_LANGUAGE
