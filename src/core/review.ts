@@ -372,7 +372,7 @@ function evaluateCommon(review: Review, options: { taskCriteria?: string[]; prio
 /** Deterministic gate applied to a task review. */
 export function evaluateGate(review: Review, task: Task, limits: ReviewLimits, options: GateOptions = {}): GateDecision {
   const taskMaxRevisions = options.maxRevisions ?? task.review.maxRevisions ?? limits.maxRevisionsPerTask
-  const revisionsUsed = options.revisionsUsed ?? Math.max(0, task.attempts - 1)
+  const revisionsUsed = options.revisionsUsed ?? task.revisionsUsed ?? task.reviews.filter(prior => prior.verdict !== 'pass').length
   const runUsed = options.runRevisionsUsed ?? 0
   const canRevise = revisionsUsed < taskMaxRevisions && runUsed < limits.maxRevisionsPerRun
   const blockingIds = blockingFindings(review).map(finding => finding.id)

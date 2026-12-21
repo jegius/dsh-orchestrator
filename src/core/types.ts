@@ -324,7 +324,6 @@ export interface Task {
   review: ReviewPolicy
   verification?: VerificationSpec
   producesCode?: boolean
-
   /** 1-based expert attempt counter. */
   attempts: number
   /** 1-based review round counter. */
@@ -334,6 +333,7 @@ export interface Task {
   latestReviewId?: ReviewId
   /** Findings carried back to the expert on the next attempt. */
   revisionFeedback?: string | undefined
+  revisionsUsed?: number | undefined
   blockedReason?: string | undefined
   error?: string | undefined
   /** Lease metadata reserved for remote workers; unused in local M0/M1. */

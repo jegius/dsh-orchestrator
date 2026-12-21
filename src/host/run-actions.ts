@@ -96,6 +96,7 @@ async function retryTaskAction(context: ActionContext): Promise<Run> {
   task.status = 'ready'
   task.blockedReason = undefined
   task.error = undefined
+  task.revisionsUsed = 0
   if (isTerminal(run.status) && run.status !== 'cancelled' && run.status !== 'failed') {
     run.status = 'running'
     run.finishedAt = undefined
@@ -115,6 +116,7 @@ async function replanAction(context: ActionContext): Promise<Run> {
     task.blockedReason = undefined
     task.error = undefined
     task.finishedAt = undefined
+    task.revisionsUsed = 0
     task.updatedAt = nowIso()
   }
   run.status = 'running'

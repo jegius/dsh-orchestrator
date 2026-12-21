@@ -53,7 +53,6 @@ function syncCounters(run: Run): void {
   run.counters.tasksTotal = run.tasks.length
   run.counters.tasksDone = run.tasks.filter(task => task.status === 'done').length
 }
-
 /** Append an audit event and bump the snapshot revision. */
 export function appendEvent(run: Run, type: RunEvent['type'], message: string, extra: AppendEventExtra = {}): RunEvent {
   const at = extra.at ?? nowOr()
@@ -230,9 +229,10 @@ export function recordReview(run: Run, taskId: TaskId, review: Review, options?:
     id: review.id || ('rev-' + taskId + '-r' + round),
     createdAt: review.createdAt || at,
   }
+  const revisionsUsed = options?.revisionsUsed ?? task.revisionsUsed ?? task.reviews.filter(prior => prior.verdict !== 'pass').length
   const decision = evaluateGate(normalized, task, run.limits, {
     ...options,
-    revisionsUsed: options?.revisionsUsed ?? Math.max(0, task.attempts - 1),
+    revisionsUsed,
     runRevisionsUsed: options?.runRevisionsUsed ?? run.counters.revisions,
   })
   task.reviews.push(normalized)
@@ -252,6 +252,7 @@ export function recordReview(run: Run, taskId: TaskId, review: Review, options?:
     promoteReadyTasks(run, at)
   } else if (decision.outcome === 'revise') {
     task.status = 'changes_requested'
+    task.revisionsUsed = revisionsUsed + 1
     task.revisionFeedback = buildRevisionFeedback(normalized, task)
     task.blockedReason = undefined
     task.error = undefined
@@ -267,7 +268,6 @@ export function recordReview(run: Run, taskId: TaskId, review: Review, options?:
   }
   return decision
 }
-
 /** Final delivery gate; a run can never complete without a passing final review when required. */
 export function recordFinalReview(run: Run, review: Review, now?: string): GateDecision {
   const at = nowOr(now)
@@ -340,7 +340,6 @@ export function failRun(run: Run, reason: string, now?: string): Run {
   syncCounters(run)
   return run
 }
-
 export function retryTask(run: Run, taskId: TaskId, now?: string): Task {
   const at = nowOr(now)
   const task = run.tasks.find(candidate => candidate.id === taskId)
@@ -350,6 +349,7 @@ export function retryTask(run: Run, taskId: TaskId, now?: string): Task {
   task.blockedReason = undefined
   task.error = undefined
   task.finishedAt = undefined
+  task.revisionsUsed = 0
   task.updatedAt = at
   if (run.status === 'needs_human') {
     run.status = 'running'
