@@ -211,4 +211,20 @@ export const ARTIFACT_VIEWER_CSS = `
   .orch-artifact-crumbs .orch-hint { display: none; }
   .orch-artifact-tab-name { max-width: 96px; }
 }
+
+/* Rendered Markdown / code output inside the artifact reader */
+.orch-artifact-rendered-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.orch-artifact-rendered { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.orch-artifact-file-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 10.5px; color: var(--orch-ink-3); min-width: 0; }
+.orch-artifact-file-meta .orch-icon { flex: none; color: var(--orch-accent-strong); }
+.orch-artifact-viewer-label { font-weight: 700; color: var(--orch-ink-2); letter-spacing: 0.02em; }
+.orch-artifact-file-name { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; color: var(--orch-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orch-artifact-markdown .orch-trace-md { font-size: 12.2px; line-height: 1.66; padding: 11px 13px; border: 1px solid var(--orch-line); border-radius: 11px; background: var(--orch-surface); }
+.orch-artifact-markdown .orch-trace-md .orch-code-block { margin: 2px 0; }
+.orch-artifact-code .orch-code-block { border-radius: 11px; }
+.orch-artifact-code .orch-trace-code.orch-code-idea { max-height: none; font-size: 11.5px; line-height: 1.55; padding: 11px 12px; }
+.orch-artifact-plain-text { margin: 0; padding: 11px 12px; border: 1px solid var(--orch-line); border-radius: 11px; background: var(--orch-surface-2); font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.orch-artifact-mode-pill { flex: none; text-transform: none; letter-spacing: 0; }
+.orch-artifact-retry { align-self: flex-start; }
+.orch-artifact-modal .orch-artifact-editor-body { padding-bottom: 18px; }
 `

@@ -1,5 +1,7 @@
 /** Board artifacts browser: lists the final artifact and every task artifact; reads them without leaving the board. */
 import { useEffect, useRef, useState, type ReactElement } from 'react'
+import type { OrchestratorClient } from './api.ts'
+import { BoardArtifactPreview } from './BoardArtifactPreview.tsx'
 import type { Run, TaskId } from '../core/types.ts'
 import type { BoardArtifactEntry } from './board-artifacts-model.ts'
 import { useDialogFocus } from './dialog.ts'
@@ -7,7 +9,7 @@ import { Icon } from './icons.tsx'
 import { clip } from './model.ts'
 import { TaskArtifactSection } from './TaskArtifactSection.tsx'
 import { artifactView } from './task-artifact-model.ts'
-import type { Translate } from './strings.ts'
+import type { Lang, Translate } from './strings.ts'
 import { StatusPill } from './ui.tsx'
 
 export interface BoardArtifactsModalProps {
@@ -16,6 +18,8 @@ export interface BoardArtifactsModalProps {
   selectedKey: string | null
   selected: BoardArtifactEntry | undefined
   t: Translate
+  lang: Lang
+  client?: OrchestratorClient
   onSelect: (key: string) => void
   onClose: () => void
   onOpenFinal: (runId: string) => void
@@ -70,7 +74,7 @@ function ArtifactActions({ entry, run, t, onOpenFinal, onOpenTask }: { entry: Bo
   )
 }
 
-function ArtifactDetail({ entry, run, t, onOpenFinal, onOpenTask }: { entry: BoardArtifactEntry; run: Run; t: Translate; onOpenFinal: (runId: string) => void; onOpenTask: (taskId: TaskId) => void }): ReactElement {
+function ArtifactDetail({ entry, run, t, lang, client, onOpenFinal, onOpenTask }: { entry: BoardArtifactEntry; run: Run; t: Translate; lang: Lang; client?: OrchestratorClient; onOpenFinal: (runId: string) => void; onOpenTask: (taskId: TaskId) => void }): ReactElement {
   const [collapsed, setCollapsed] = useState(false)
   const artifact = artifactView(entry.artifact, !collapsed, t)
   return (
@@ -89,12 +93,13 @@ function ArtifactDetail({ entry, run, t, onOpenFinal, onOpenTask }: { entry: Boa
         </div>
       </div>
       {entry.kind === 'final' ? <p className="orch-hint">{t('board.artifacts.finalHint')}</p> : null}
-      <TaskArtifactSection artifact={artifact} onToggleContent={() => { setCollapsed(previous => !previous) }} t={t} title={t('board.artifacts.content')} />
+      {client !== undefined ? <BoardArtifactPreview entry={entry} run={run} client={client} t={t} lang={lang} /> : null}
+      <TaskArtifactSection artifact={artifact} onToggleContent={() => { setCollapsed(previous => !previous) }} t={t} lang={lang} title={t('board.artifacts.content')} />
     </div>
   )
 }
 
-export function BoardArtifactsModal({ run, entries, selectedKey, selected, t, onSelect, onClose, onOpenFinal, onOpenTask }: BoardArtifactsModalProps): ReactElement {
+export function BoardArtifactsModal({ run, entries, selectedKey, selected, t, lang, client, onSelect, onClose, onOpenFinal, onOpenTask }: BoardArtifactsModalProps): ReactElement {
   const modalRef = useRef<HTMLDivElement | null>(null)
   useDialogFocus(modalRef)
   useEffect(() => {
@@ -130,7 +135,7 @@ export function BoardArtifactsModal({ run, entries, selectedKey, selected, t, on
             <ArtifactsList entries={entries} selectedKey={selectedKey} t={t} onSelect={onSelect} />
             <section className="orch-board-artifacts-view" aria-label={t('board.artifacts.viewAria')} aria-live="polite">
               {selected !== undefined ? (
-                <ArtifactDetail key={selected.key} entry={selected} run={run} t={t} onOpenFinal={onOpenFinal} onOpenTask={onOpenTask} />
+                <ArtifactDetail key={selected.key} entry={selected} run={run} t={t} lang={lang} {...(client !== undefined ? { client } : {})} onOpenFinal={onOpenFinal} onOpenTask={onOpenTask} />
               ) : (
                 <div className="orch-board-artifacts-empty" role="status">{t('board.artifacts.selectHint')}</div>
               )}

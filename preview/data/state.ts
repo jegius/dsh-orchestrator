@@ -4,6 +4,7 @@
 import type { OrchestratorState, Run } from '../../src/core/types.ts'
 import { buildBugfixRun } from './bugfix-run.ts'
 import { buildVerboseFinalRun } from './verbose-final-run.ts'
+import { buildSimpleCodeRun } from './simple-code-run.ts'
 import { buildMainRun } from './main-run.ts'
 import { summarizePlaybooks } from './playbooks.ts'
 import { buildRoles } from './roles.ts'
@@ -16,7 +17,7 @@ export function buildInitialState(now: number, options: { empty?: boolean } = {}
   const roles = buildRoles()
   const skills = buildSkills(now)
   const playbooks = summarizePlaybooks()
-  const runs: Run[] = options.empty === true ? [] : [buildMainRun(now, settings.review), buildBugfixRun(now, settings.review), buildVerboseFinalRun(now, settings.review)]
+  const runs: Run[] = options.empty === true ? [] : [buildMainRun(now, settings.review), buildBugfixRun(now, settings.review), buildVerboseFinalRun(now, settings.review), buildSimpleCodeRun(now, settings.review)]
   const state: OrchestratorState = {
     version: '0.1.0-preview',
     revision: 7,

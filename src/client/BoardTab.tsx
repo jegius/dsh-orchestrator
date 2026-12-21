@@ -1,6 +1,7 @@
 /** Board tab: chat-linked board context, run board + task inspector, artifacts browser or the empty state. */
 import type { ReactElement } from 'react'
 import type { OrchestratorState, Run, Task, TaskId } from '../core/types.ts'
+import type { OrchestratorClient } from './api.ts'
 import { BoardArtifactsModal } from './BoardArtifactsModal.tsx'
 import { BoardChatLink } from './BoardChatLink.tsx'
 import { BoardView, EmptyState } from './Board.tsx'
@@ -11,6 +12,7 @@ import type { FinalGateActions } from './useFinalGateActions.ts'
 
 export interface BoardTabProps {
   state: OrchestratorState
+  client: OrchestratorClient
   run: Run | undefined
   selectedTask: Task | undefined
   t: Translate
@@ -33,7 +35,7 @@ export interface BoardTabProps {
 }
 
 export function BoardTab(props: BoardTabProps): ReactElement {
-  const { state, run, selectedTask, t, lang, nowMs, starting, startError, onSelectTask, onCloseDetail, onCancelRun, finalGate, onOpenArtifact, onRetry, onManualAccept, onStartDemo, onNewRun, onOpenChat, onFollowChatRun, draft } = props
+  const { state, client, run, selectedTask, t, lang, nowMs, starting, startError, onSelectTask, onCloseDetail, onCancelRun, finalGate, onOpenArtifact, onRetry, onManualAccept, onStartDemo, onNewRun, onOpenChat, onFollowChatRun, draft } = props
   const artifacts = useBoardArtifacts(run)
   return (
     <div className="orch-board-tab">
@@ -78,6 +80,8 @@ export function BoardTab(props: BoardTabProps): ReactElement {
           selectedKey={artifacts.selectedKey}
           selected={artifacts.selected}
           t={t}
+          lang={lang}
+          client={client}
           onSelect={artifacts.select}
           onClose={artifacts.close}
           onOpenFinal={runId => { artifacts.close(); onOpenArtifact(runId) }}

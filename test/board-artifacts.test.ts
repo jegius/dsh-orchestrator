@@ -100,7 +100,7 @@ await test('BoardArtifactsModal SSR: lists final + task artifacts, shows selecte
   assert.ok(taskEntry)
   const noop = (): void => undefined
   const html = renderToStaticMarkup(createElement(BoardArtifactsModal, {
-    run: target, entries, selectedKey: taskEntry.key, selected: taskEntry, t,
+    run: target, entries, selectedKey: taskEntry.key, selected: taskEntry, t, lang: 'ru',
     onSelect: noop, onClose: noop, onOpenFinal: noop, onOpenTask: noop,
   }))
   assert.match(html, /Артефакты запуска/)
@@ -122,7 +122,7 @@ await test('BoardArtifactsModal SSR: final entry offers the full viewer and task
   assert.ok(finalEntry)
   const noop = (): void => undefined
   const finalHtml = renderToStaticMarkup(createElement(BoardArtifactsModal, {
-    run: target, entries, selectedKey: finalEntry.key, selected: finalEntry, t,
+    run: target, entries, selectedKey: finalEntry.key, selected: finalEntry, t, lang: 'ru',
     onSelect: noop, onClose: noop, onOpenFinal: noop, onOpenTask: noop,
   }))
   assert.match(finalHtml, /Открыть итоговый артефакт/)
@@ -130,7 +130,7 @@ await test('BoardArtifactsModal SSR: final entry offers the full viewer and task
   assert.match(finalHtml, /Полный просмотрщик/)
   assert.doesNotMatch(finalHtml, /Открыть задачу/)
   const emptyHtml = renderToStaticMarkup(createElement(BoardArtifactsModal, {
-    run: target, entries: [], selectedKey: null, selected: undefined, t,
+    run: target, entries: [], selectedKey: null, selected: undefined, t, lang: 'ru',
     onSelect: noop, onClose: noop, onOpenFinal: noop, onOpenTask: noop,
   }))
   assert.match(emptyHtml, /У запуска пока нет артефактов/)

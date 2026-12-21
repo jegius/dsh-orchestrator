@@ -3,10 +3,11 @@
  * sidebar, tabbed file preview, file-aware pinpoint comments, external editor
  * launch (directory or active file) and "send to teamlead for revision".
  */
-import { useEffect, useRef, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, type ReactElement } from 'react'
 import type { ArtifactRevision, EditorChoice, OrchestratorState, Run, RunId } from '../core/types.ts'
 import type { OrchestratorClient } from './api.ts'
 import { ArtifactEditor } from './ArtifactEditor.tsx'
+import { classifyArtifact, defaultFileFor } from './artifact-kinds.ts'
 import { ArtifactTree } from './ArtifactTree.tsx'
 import { useDialogFocus } from './dialog.ts'
 import { Icon, type IconName } from './icons.tsx'
@@ -238,6 +239,16 @@ function ArtifactViewerDialog({ state, run, client, t, lang, onClose, onSnapshot
     return () => { window.removeEventListener('keydown', onKeyDown) }
   }, [onClose, view.revision.sending])
   const { copy, read, tabs, composer, revision, editable } = view
+  const files = useMemo(() => read.workspace?.files ?? [], [read.workspace])
+  const kind = classifyArtifact(files, run)
+  const autoOpened = useRef(false)
+  useEffect(() => {
+    if (autoOpened.current || files.length === 0) return
+    autoOpened.current = true
+    if (kind.mode === 'docs') return
+    const wanted = defaultFileFor(kind.mode, files, kind)
+    if (wanted !== undefined && wanted !== tabs.activeFile) tabs.openFiles([wanted])
+  }, [files, kind, tabs])
   const playbookTitle = state.playbooks.find(playbook => playbook.id === run.playbookId)?.title ?? run.playbookId
   return (
     <div
@@ -251,7 +262,7 @@ function ArtifactViewerDialog({ state, run, client, t, lang, onClose, onSnapshot
           <span className="orch-settings-icon"><Icon name="file" size={15} /></span>
           <div className="orch-modal-head-text">
             <h2 className="orch-modal-title">{t('artifact.title')}</h2>
-            <p className="orch-modal-sub">{t('artifact.subtitle', { runId: run.id, playbook: playbookTitle })}</p>
+            <p className="orch-modal-sub">{t('artifact.subtitle', { runId: run.id, playbook: playbookTitle })} · <span data-artifact-mode={kind.mode}>{t(kind.mode === 'code' ? 'artifact.mode.code' : kind.mode === 'project' ? 'artifact.mode.project' : 'artifact.mode.docs')}</span></p>
           </div>
           <button type="button" className="orch-icon-btn" onClick={onClose} aria-label={t('artifact.close')} title={t('artifact.close')} data-autofocus>
             <Icon name="x" size={14} />
@@ -261,6 +272,8 @@ function ArtifactViewerDialog({ state, run, client, t, lang, onClose, onSnapshot
           <ArtifactSidebar t={t} lang={lang} state={state} run={run} view={view} />
           <ArtifactEditor
             t={t}
+            lang={lang}
+            mode={kind.mode}
             copy={copy}
             workspace={read.workspace}
             read={read.read}

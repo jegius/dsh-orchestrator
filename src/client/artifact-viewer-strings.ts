@@ -30,6 +30,7 @@ export interface ArtifactViewerCopy {
   dropEmpty: string
   dropUnknown: string
   retry: string
+  renderedHint: string
 }
 
 const RU: ArtifactViewerCopy = {
@@ -61,6 +62,7 @@ const RU: ArtifactViewerCopy = {
   dropEmpty: 'В папке «{folder}» нет файлов для открытия.',
   dropUnknown: 'Этого файла нет в артефакте.',
   retry: 'Повторить',
+  renderedHint: 'Файл показан в просмотрщике: опишите правку в общем комментарии.',
 }
 
 const EN: ArtifactViewerCopy = {
@@ -92,6 +94,7 @@ const EN: ArtifactViewerCopy = {
   dropEmpty: 'No files to open in “{folder}”.',
   dropUnknown: 'That file is not in the artifact.',
   retry: 'Retry',
+  renderedHint: 'Rendered file: describe the change in a general comment.',
 }
 
 export function artifactViewerCopy(lang: Lang): ArtifactViewerCopy {

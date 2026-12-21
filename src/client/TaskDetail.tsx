@@ -62,6 +62,7 @@ export function TaskDetail({ state, run, task, t, lang, onClose, onRetry, onManu
           artifact={view.artifact}
           onToggleContent={detail.onToggleContent}
           t={t}
+          lang={lang}
           {...(onViewArtifact !== undefined ? { onOpenFull: () => { onViewArtifact(task.id) } } : {})}
         />
         <TaskLatestReviewSection view={view} state={state} t={t} lang={lang} />

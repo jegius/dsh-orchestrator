@@ -1,6 +1,8 @@
 /** Artifact editor pane: open-file tabs, breadcrumb, drop target, line-numbered reader, comments. */
 import { useMemo, useState, type DragEvent, type ReactElement, type RefObject, type SyntheticEvent } from 'react'
 import type { ArtifactReadResponse } from '../core/protocol.ts'
+import { ArtifactFileView } from './ArtifactFileView.tsx'
+import { isCodeFile, isMarkdownFile, type ArtifactViewMode } from './artifact-kinds.ts'
 import { Icon } from './icons.tsx'
 import {
   anchorLabel,
@@ -16,7 +18,7 @@ import {
   type PendingArtifactComment,
 } from './artifact-viewer-model.ts'
 import type { ArtifactViewerCopy } from './artifact-viewer-strings.ts'
-import type { Translate } from './strings.ts'
+import type { Lang, Translate } from './strings.ts'
 
 export interface ArtifactComposerProps {
   selection: ArtifactAnchor | null
@@ -45,6 +47,8 @@ export interface ArtifactEditorProps {
   editable: boolean
   sending: boolean
   composer: ArtifactComposerProps
+  lang: Lang
+  mode: ArtifactViewMode
   onOpenFile: (file: string) => void
   onCloseTab: (file: string) => void
   onDropArtifact: (payload: ArtifactDragPayload) => void
@@ -74,13 +78,14 @@ function TabStrip({ copy, tabs, activeFile, mainFile, onOpenFile, onCloseTab }: 
   )
 }
 
-function Crumbs({ t, copy, rootName, activeFile, truncated, selection, onBeginComment }: { t: Translate; copy: ArtifactViewerCopy; rootName: string; activeFile: string | null; truncated: boolean; selection: ArtifactAnchor | null; onBeginComment: (anchor: ArtifactAnchor) => void }): ReactElement {
+function Crumbs({ t, copy, rootName, activeFile, truncated, selection, mode, onBeginComment }: { t: Translate; copy: ArtifactViewerCopy; rootName: string; activeFile: string | null; truncated: boolean; selection: ArtifactAnchor | null; mode: ArtifactViewMode; onBeginComment: (anchor: ArtifactAnchor) => void }): ReactElement {
   return (
     <nav className="orch-artifact-crumbs" aria-label={copy.breadcrumbAria}>
       <div className="orch-artifact-crumbs-path">
         <span className="orch-artifact-crumb orch-artifact-crumb-root" title={rootName}><Icon name="layers" size={11} />{rootName}</span>
         <span className="orch-artifact-crumb-sep" aria-hidden="true">/</span>
         <span className="orch-artifact-crumb orch-artifact-crumb-file" title={activeFile ?? ''}>{activeFile ?? '—'}</span>
+        <span className="orch-pill orch-pill-xs orch-artifact-mode-pill" data-tone="accent" data-artifact-mode={mode} aria-label={t('artifact.modeAria')}>{t(mode === 'code' ? 'artifact.mode.code' : mode === 'project' ? 'artifact.mode.project' : 'artifact.mode.docs')}</span>
         {truncated ? <span className="orch-pill orch-pill-xs" data-tone="warn">{t('artifact.truncated')}</span> : null}
       </div>
       <div className="orch-artifact-crumb-actions">
@@ -123,7 +128,7 @@ function Reader({ t, content, onSelect, onBeginComment }: { t: Translate; conten
   )
 }
 
-function Composer({ t, editable, composer }: { t: Translate; editable: boolean; composer: ArtifactComposerProps }): ReactElement {
+function Composer({ t, editable, composer, hint }: { t: Translate; editable: boolean; composer: ArtifactComposerProps; hint?: string }): ReactElement {
   const { anchor, commentText, commentError, textareaRef, onCancelAnchor, onCommentTextChange, onAddComment } = composer
   return (
     <div className="orch-artifact-compose">
@@ -157,7 +162,7 @@ function Composer({ t, editable, composer }: { t: Translate; editable: boolean; 
         disabled={!editable}
       />
       <div className="orch-artifact-compose-row">
-        <span className="orch-hint">{anchor === null ? t('artifact.selectHint') : t('artifact.commentHint')}</span>
+        <span className="orch-hint">{anchor === null ? (hint ?? t('artifact.selectHint')) : t('artifact.commentHint')}</span>
         <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm" onClick={onAddComment} disabled={!editable}>
           <Icon name="plus" size={12} />{t('artifact.addComment')}
         </button>
@@ -194,7 +199,23 @@ function PendingComments({ t, composer, busy }: { t: Translate; composer: Artifa
   )
 }
 
-function Content({ t, copy, read, loading, loadError, composer, onRetry }: { t: Translate; copy: ArtifactViewerCopy; read: ArtifactReadResponse | null; loading: boolean; loadError: string | null; composer: ArtifactComposerProps; onRetry: () => void }): ReactElement {
+function renderedView(read: ArtifactReadResponse | null): boolean {
+  const file = read?.file ?? ''
+  return file !== '' && (isMarkdownFile(file) || isCodeFile(file))
+}
+
+function RenderedFile({ t, lang, read, copy }: { t: Translate; lang: Lang; read: ArtifactReadResponse; copy: ArtifactViewerCopy }): ReactElement | null {
+  const file = read.file ?? ''
+  if (file === '' || (!isMarkdownFile(file) && !isCodeFile(file))) return null
+  return (
+    <div className="orch-artifact-rendered-body">
+      <ArtifactFileView file={file} content={read.content} lang={lang} t={t} truncated={read.truncated} />
+      {read.truncated ? <div className="orch-hint">{t('artifact.truncated')} — {copy.openFile}</div> : null}
+    </div>
+  )
+}
+
+function Content({ t, copy, lang, read, loading, loadError, composer, onRetry }: { t: Translate; copy: ArtifactViewerCopy; lang: Lang; read: ArtifactReadResponse | null; loading: boolean; loadError: string | null; composer: ArtifactComposerProps; onRetry: () => void }): ReactElement {
   if (loading) {
     return <div className="orch-artifact-state" role="status"><Icon name="rotate" size={16} className="orch-spin" />{t('artifact.loading')}</div>
   }
@@ -210,14 +231,17 @@ function Content({ t, copy, read, loading, loadError, composer, onRetry }: { t: 
     )
   }
   if (read === null) return <div className="orch-artifact-state" role="status">{copy.treeEmpty}</div>
+  const rendered = <RenderedFile t={t} lang={lang} read={read} copy={copy} />
+  if (rendered !== null) return rendered
   return <Reader t={t} content={read.content} onSelect={composer.onSelect} onBeginComment={composer.onBeginComment} />
 }
 
 /** Right pane: tabs + breadcrumb + reader + comment composer/pending; the whole pane accepts tree drops. */
 export function ArtifactEditor(props: ArtifactEditorProps): ReactElement {
-  const { t, copy, workspace, read, activeFile, tabs, loading, loadError, editable, sending, composer, onOpenFile, onCloseTab, onDropArtifact, onRetry } = props
+  const { t, copy, lang, mode, workspace, read, activeFile, tabs, loading, loadError, editable, sending, composer, onOpenFile, onCloseTab, onDropArtifact, onRetry } = props
   const [dropActive, setDropActive] = useState(false)
   const mainFile = workspace?.mainFile ?? 'README.md'
+  const renderedFile = renderedView(read)
   const handleDragOver = (event: DragEvent<HTMLElement>): void => {
     if (!hasArtifactDrag(event.dataTransfer)) return
     event.preventDefault()
@@ -240,6 +264,7 @@ export function ArtifactEditor(props: ArtifactEditorProps): ReactElement {
     <section
       className={dropActive ? 'orch-artifact-editor orch-artifact-drop-active' : 'orch-artifact-editor'}
       aria-label={copy.editorAria}
+      data-artifact-mode={mode}
       data-drop-active={dropActive ? 'true' : undefined}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -253,11 +278,12 @@ export function ArtifactEditor(props: ArtifactEditorProps): ReactElement {
         activeFile={activeFile}
         truncated={read?.truncated === true}
         selection={composer.selection}
+        mode={mode}
         onBeginComment={composer.onBeginComment}
       />
       <div className="orch-artifact-editor-body">
-        <Content t={t} copy={copy} read={read} loading={loading} loadError={loadError} composer={composer} onRetry={onRetry} />
-        <Composer t={t} editable={editable} composer={composer} />
+        <Content t={t} copy={copy} lang={lang} read={read} loading={loading} loadError={loadError} composer={composer} onRetry={onRetry} />
+        <Composer t={t} editable={editable} composer={composer} {...(renderedFile ? { hint: copy.renderedHint } : {})} />
         <PendingComments t={t} composer={composer} busy={sending} />
       </div>
       {dropActive ? (

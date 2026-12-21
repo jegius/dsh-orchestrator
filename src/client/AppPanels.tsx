@@ -65,7 +65,7 @@ function PanelBody(props: AppPanelsProps): ReactElement | null {
   if (tab === 'board') {
     return (
       <BoardTab
-        state={state} run={selectedRun} selectedTask={selectedTask} t={t} lang={lang} nowMs={nowMs}
+        state={state} client={client} run={selectedRun} selectedTask={selectedTask} t={t} lang={lang} nowMs={nowMs}
         starting={props.demoPending} startError={props.demoError}
         onSelectTask={props.onSelectTask} onCloseDetail={props.onCloseDetail} onCancelRun={props.onCancelRun} finalGate={props.finalGate} onOpenArtifact={props.onOpenArtifact}
         onRetry={props.onRetry} onManualAccept={props.onManualAccept} onStartDemo={props.onStartDemo} onNewRun={props.onNewRun}

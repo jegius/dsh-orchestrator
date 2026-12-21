@@ -5,6 +5,7 @@ import path from 'node:path'
 import { buildArtifactTree, type ArtifactTreeView } from '../core/artifact-tree.ts'
 import type { EvidenceItem, Run, Task } from '../core/types.ts'
 import { isPathInside } from './service-helpers.ts'
+import { collectWorkspaceFiles } from './artifact-sources.ts'
 import { prDocPath, renderPrMarkdown } from '../core/delivery.ts'
 
 export interface ArtifactBundle extends ArtifactTreeView {
@@ -26,7 +27,6 @@ export interface BundleFileRead {
 export type BundleFileResult = { ok: true; file: BundleFileRead } | { ok: false; reason: 'not_found' | 'outside' | 'binary' | 'invalid' }
 
 const MAX_FILE_BYTES = 300_000
-const MAX_COPIED_FILES = 60
 
 function pad(index: number): string {
   return String(index + 1).padStart(2, '0')
@@ -102,11 +102,11 @@ function sourcesMarkdown(run: Run): string | undefined {
   return ['# Sources', '', ...urls.map(url => '- ' + url), ''].join('\n')
 }
 
-/** Copy explicitly listed artifact files from the run workspace into files/<path>. */
+/** Copy collected workspace files into files/<path>. */
 async function copyWorkspaceFiles(run: Run, root: string): Promise<void> {
   const cwd = run.cwd
   if (cwd === undefined) return
-  const listed = [...new Set(run.tasks.flatMap(task => task.artifact?.files ?? []))].slice(0, MAX_COPIED_FILES)
+  const listed = await collectWorkspaceFiles(run)
   await Promise.all(listed.map(async file => {
     const abs = path.resolve(cwd, file)
     if (!isPathInside(cwd, abs)) return

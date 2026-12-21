@@ -1,7 +1,9 @@
 /** Presentational artifact/evidence section: summary, content, files, links and evidence. */
 import type { ReactElement } from 'react'
+import { agentTraceCopy } from './agent-trace-strings.ts'
 import { Icon } from './icons.tsx'
-import type { Translate } from './strings.ts'
+import type { Lang, Translate } from './strings.ts'
+import { TraceMarkdown } from './TraceMarkdown.tsx'
 import type {
   ArtifactContentModel,
   ArtifactLinkModel,
@@ -13,15 +15,16 @@ export interface TaskArtifactSectionProps {
   artifact: ArtifactViewModel | undefined
   onToggleContent: () => void
   t: Translate
+  lang: Lang
   title?: string
   onOpenFull?: () => void
 }
 
-function ArtifactContentBlock({ content, t, onToggleContent }: { content: ArtifactContentModel; t: Translate; onToggleContent: () => void }): ReactElement {
+function ArtifactContentBlock({ content, t, lang, onToggleContent }: { content: ArtifactContentModel; t: Translate; lang: Lang; onToggleContent: () => void }): ReactElement {
   return (
     <div className="orch-artifact-block">
       <div className="orch-artifact-label">{t('detail.artifactContent')}</div>
-      <pre className="orch-code" data-expanded={content.expanded ? 'true' : undefined}>{content.text}</pre>
+      <div className="orch-artifact-md" data-expanded={content.expanded ? 'true' : undefined}><TraceMarkdown text={content.text} copy={agentTraceCopy(lang)} ariaLabel={t('detail.artifactContent')} /></div>
       {content.toggleLabel !== undefined ? (
         <button type="button" className="orch-toggle-link" onClick={onToggleContent} aria-expanded={content.expanded}>
           <Icon name={content.toggleIcon} size={11} />
@@ -93,16 +96,16 @@ function ArtifactEvidenceList({ rows, t }: { rows: readonly EvidenceRowModel[]; 
   )
 }
 
-function ArtifactBody({ artifact, t, onToggleContent }: { artifact: ArtifactViewModel; t: Translate; onToggleContent: () => void }): ReactElement {
+function ArtifactBody({ artifact, t, lang, onToggleContent }: { artifact: ArtifactViewModel; t: Translate; lang: Lang; onToggleContent: () => void }): ReactElement {
   return (
     <div className="orch-artifact">
       {artifact.summary !== '' ? (
         <div className="orch-artifact-block">
           <div className="orch-artifact-label">{t('detail.artifactSummary')}</div>
-          <div className="orch-prose orch-pre-wrap">{artifact.summary}</div>
+          <div className="orch-artifact-md" data-expanded="true"><TraceMarkdown text={artifact.summary} copy={agentTraceCopy(lang)} ariaLabel={t('detail.artifactSummary')} /></div>
         </div>
       ) : null}
-      {artifact.content !== undefined ? <ArtifactContentBlock content={artifact.content} t={t} onToggleContent={onToggleContent} /> : null}
+      {artifact.content !== undefined ? <ArtifactContentBlock content={artifact.content} t={t} lang={lang} onToggleContent={onToggleContent} /> : null}
       {artifact.files.length > 0 ? <ArtifactFileList files={artifact.files} t={t} /> : null}
       {artifact.links.length > 0 ? <ArtifactLinkList links={artifact.links} t={t} /> : null}
       {artifact.evidence.length > 0 ? <ArtifactEvidenceList rows={artifact.evidence} t={t} /> : null}
@@ -110,7 +113,7 @@ function ArtifactBody({ artifact, t, onToggleContent }: { artifact: ArtifactView
   )
 }
 
-export function TaskArtifactSection({ artifact, onToggleContent, t, title, onOpenFull }: TaskArtifactSectionProps): ReactElement {
+export function TaskArtifactSection({ artifact, onToggleContent, t, lang, title, onOpenFull }: TaskArtifactSectionProps): ReactElement {
   const heading = title ?? t('detail.artifact')
   return (
     <section className="orch-section" aria-label={heading}>
@@ -125,7 +128,7 @@ export function TaskArtifactSection({ artifact, onToggleContent, t, title, onOpe
         <div className="orch-artifact-empty">{t('detail.artifactEmpty')}</div>
       ) : (
         <>
-          <ArtifactBody artifact={artifact} t={t} onToggleContent={onToggleContent} />
+          <ArtifactBody artifact={artifact} t={t} lang={lang} onToggleContent={onToggleContent} />
           {onOpenFull !== undefined ? (
             <button type="button" className="orch-btn orch-btn-secondary orch-btn-sm orch-artifact-full-btn" onClick={onOpenFull}>
               <Icon name="eye" size={12} />{t('detail.openArtifact')}
