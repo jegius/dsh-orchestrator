@@ -647,3 +647,9 @@ run-a8533bb2 COMPLETED: final gate PASS on deepseek-account/deepseek-flash fallb
 - Prompts/skills/UI: wholeAppReviewBlock + wholeAppFinalBlock instructions; review-core/review-final SKILL sections; ReviewBody lists reviewer follow-up dependencies; strings/CSS.
 - Tests: +11 test/reviewer-followups.test.ts → 387 tests; verify PASS; lint 0 new; arch PASS. Existing lead/expert follow-up flows unchanged (appendFollowUpTasks supports optional empty deps only when explicitly allowed; legacy task-additions tests pass).
 - Limitations: structured payload only; heuristic/targetRoleId owner (no Jev); deps only existing task keys; caps 3/review, 8/run; reject+followUps still blocks for human; final-gate done duplicates skipped without auto-retry.
+
+## Lead addendum 57 (2026-12-22 01:10 MSK): single "Связанная доска" header in teamlead chat (1:1 chat↔board)
+
+- Bug: the linked-board bar rendered twice in the teamlead chat: once in ChatTab (tab wrapper) and once inside ChatPanel after ChatSessionBar.
+- Fix: kept the single ChatBoardLinkBar in ChatTab; removed import/render/unused onOpenBoard prop from ChatPanel (and stopped passing it from ChatTab). One active chat → one linked run → one bar.
+- Test: new test/chat-linked-board-single.test.ts (2) — ChatTab SSR renders exactly one .orch-chat-board-bar and one «Связанная доска» label; ChatPanel alone renders none. 389 tests; verify PASS; lint 0 new; arch PASS.

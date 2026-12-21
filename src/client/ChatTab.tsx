@@ -24,7 +24,7 @@ export function ChatTab(props: ChatTabProps): ReactElement {
   return (
     <div className="orch-panel-view orch-panel-view-chat">
       <ChatBoardLinkBar state={state} t={t} onOpenBoard={onOpenBoard} />
-      <ChatPanel state={state} client={client} t={t} lang={lang} onSnapshot={onSnapshot} notify={notify} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact} onOpenBoard={onOpenBoard} onChatRunLinked={onChatRunLinked} />
+      <ChatPanel state={state} client={client} t={t} lang={lang} onSnapshot={onSnapshot} notify={notify} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact} onChatRunLinked={onChatRunLinked} />
     </div>
   )
 }

@@ -856,6 +856,13 @@ Live-прогоны (реальные DSH-субагенты, `ctx.subagents.sta
 - **Тесты:** новый test/reviewer-followups.test.ts (11): schema/parse/нормализация pass→revise; промпты и SKILL-доки; планировщик (analysis/design gap, upstream deps, циклы, неверный owner, отсутствующий dep, open-дубликат→линк, лимит run 8); task review (создание N, T→N зависимость, события; defer в backlog без траты бюджета; promote после done; open-дубликат; reject+follow-up→blocked); финальный гейт (reopen/clear record/создание N; done-дубликат не переоткрывает); UI ReviewBody. Итого 387 тестов, pnpm verify PASS (lint 0 новых, arch PASS, 10 artifact checks).
 - **Ограничения:** follow-up запросы принимаются только из структурированного review payload (не из произвольной прозы); владелец — эвристика/targetRoleId (Jev-роутинг не используется); dependsOn — только существующие ключи (без ссылок на задачи из того же batch); лимиты 3/ревью и 8/run; финальный гейт при reject+followUps не переоткрывается (эскалация человеку); авторские follow-up контракты (followUpRequests) и teamlead followUpTasks работают как раньше.
 
+## 3.64. Один хедер «Связанная доска» в чате с тимлидом (связка чат↔доска 1:1)
+
+- **Баг:** в чате с тимлидом дважды отображался бар «Связанная доска» (хедер со статусом связанного запуска и кнопкой «Открыть доску»). Причина: ChatBoardLinkBar рендерился и в ChatTab (обёртка вкладки), и внутри ChatPanel (после ChatSessionBar).
+- **Фикс:** ChatBoardLinkBar оставлен один — на уровне ChatTab (верхний контекст вкладки); из ChatPanel удалены импорт, рендер и неиспользуемый проп onOpenBoard (ChatTab больше не передаёт его в ChatPanel). Связка чат↔доска 1:1: один активный чат → один связанный run → один бар.
+- **Тест:** новый test/chat-linked-board-single.test.ts (2): SSR ChatTab с привязанной сессией → ровно один элемент .orch-chat-board-bar и одна надпись «Связанная доска», есть «Открыть доску»/«Чат с тимлидом»; ChatPanel отдельно бар не рендерит (владелец — ChatTab). Итого 389 тестов, pnpm verify PASS (lint 0 новых, arch PASS, 10 artifact checks).
+- **Проверка:** HMR-перезагрузка плагина; текущий run-a8533bb2 остаётся completed с артефактом. Ограничение: при отображении ChatPanel вне ChatTab бар нужно добавлять вызывающему (сейчас ChatPanel используется только внутри ChatTab).
+
 ## 4. Canvas в реальном Web GUI (Playwright)
 
 Сценарий: Chromium headless (`chromium_headless_shell-1187`), viewport 1600×1000, locale `ru-RU`, URL с token; закрыть onboarding-модалку «Войдите…» (кнопка «Закрыть»), кликнуть **Orchestrator** в сайдбаре.
