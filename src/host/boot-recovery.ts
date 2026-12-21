@@ -21,12 +21,14 @@ async function recoverRunOnBoot(run: Run, deps: BootRunRecoveryDeps): Promise<vo
   }
   try {
     if (plan.needsRecovery) recoverInterruptedRun(run, now)
+    if (plan.resumeFinal) deps.emit(run, 'run.resumed', 'Boot recovery: re-running interrupted final gate', { finalGate: true })
     await bootResumeRun(plan.stalled, {
       emitTask: (type, message) => { deps.emit(run, type, message) },
       emitRun: (type, message, data) => { deps.emit(run, type, message, data) },
       persist: () => deps.persist(run),
       drive: () => { deps.drive(run.id) },
     }, plan.resumed)
+    if (plan.resumeFinal) { await deps.persist(run); deps.drive(run.id) }
   } catch (error) {
     console.warn('[dsh-orchestrator] failed to recover run ' + run.id + ': ' + (error instanceof Error ? error.message : String(error)))
   }

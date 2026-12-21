@@ -87,3 +87,22 @@ await test('boot recovery: a stored final PASS verdict is re-evaluated with curr
   planTask.status = 'ready'
   assert.equal(planBootRecovery(run3, NOW).completedFinal, false)
 })
+
+await test('boot recovery: an interrupted final gate with all tasks done and no stored verdict resumes; a human-blocked final gate does not', () => {
+  const interrupted = completedRun()
+  interrupted.status = 'needs_human'
+  interrupted.statusReason = 'Run was interrupted by a host restart or unload; unresolved work is blocked for human review.'
+  const plan = planBootRecovery(interrupted, NOW)
+  assert.equal(plan.resumeFinal, true)
+  assert.equal(plan.action, 'recover')
+  assert.equal(interrupted.status, 'running')
+  const blockedFinal = completedRun()
+  blockedFinal.status = 'needs_human'
+  blockedFinal.statusReason = 'Final gate did not pass: final reviewer requested changes'
+  assert.equal(planBootRecovery(blockedFinal, NOW).resumeFinal, false, 'deliberate final-gate escalation still needs a human')
+  const withVerdict = completedRun()
+  withVerdict.status = 'needs_human'
+  withVerdict.statusReason = 'Run was interrupted by a host restart or unload; unresolved work is blocked for human review.'
+  withVerdict.finalReviewRecord = finalReviewFor(withVerdict)
+  assert.equal(planBootRecovery(withVerdict, NOW).resumeFinal, false, 'a stored verdict is re-evaluated instead of re-run')
+})

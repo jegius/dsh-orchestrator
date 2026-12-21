@@ -113,6 +113,7 @@ export interface BootRecoveryPlan {
   stalled: Task[]
   resumed: Task[]
   completedFinal: boolean
+  resumeFinal: boolean
   action: 'skip' | 'complete' | 'recover'
 }
 
@@ -127,9 +128,22 @@ export function recoverFinalPassOnBoot(run: Run, now: string): boolean {
   return run.finalReviewDecision?.outcome === 'pass'
 }
 
-function recoveryAction(needsRecovery: boolean, stalled: readonly Task[], resumed: readonly Task[], completedFinal: boolean): BootRecoveryPlan['action'] {
-  if (completedFinal) return 'complete'
-  return needsRecovery || stalled.length > 0 || resumed.length > 0 ? 'recover' : 'skip'
+/** Boot recovery for an interrupted final gate: all tasks done, no stored final review, run was interrupted -> rerun final gate. */
+export function resumeFinalOnBoot(run: Run, now: string): boolean {
+  if (run.status !== 'needs_human') return false
+  if (!run.tasks.every(task => task.status === 'done')) return false
+  if (run.finalReviewRecord !== undefined) return false
+  if (!/interrupted by a host restart or unload/i.test(run.statusReason ?? '')) return false
+  run.status = 'running'
+  run.statusReason = undefined
+  run.finishedAt = undefined
+  run.updatedAt = now
+  return true
+}
+
+function planOutcome(needsRecovery: boolean, stalled: readonly Task[], resumed: readonly Task[]): { idle: boolean; action: 'recover' | 'skip' } {
+  const idle = !needsRecovery && stalled.length === 0 && resumed.length === 0
+  return { idle, action: idle ? 'skip' : 'recover' }
 }
 
 /** Decide what boot recovery applies to a run: interrupted active work, stalled-only block, or pending runnable tasks. */
@@ -137,8 +151,11 @@ export function planBootRecovery(run: Run, now: string): BootRecoveryPlan {
   const needsRecovery = isActiveRun(run) || run.tasks.some(task => task.status === 'in_progress' || task.status === 'in_review')
   const stalled = resumeStalledOnBoot(run, now)
   const resumed = !needsRecovery && stalled.length === 0 ? resumePendingOnBoot(run, now) : []
-  const completedFinal = !needsRecovery && stalled.length === 0 && resumed.length === 0 && recoverFinalPassOnBoot(run, now)
-  return { needsRecovery, stalled, resumed, completedFinal, action: recoveryAction(needsRecovery, stalled, resumed, completedFinal) }
+  const outcome = planOutcome(needsRecovery, stalled, resumed)
+  const completedFinal = outcome.idle && recoverFinalPassOnBoot(run, now)
+  const resumeFinal = outcome.idle && !completedFinal && resumeFinalOnBoot(run, now)
+  const action: BootRecoveryPlan['action'] = completedFinal ? 'complete' : resumeFinal ? 'recover' : outcome.action
+  return { needsRecovery, stalled, resumed, completedFinal, resumeFinal, action }
 }
 
 export interface BootResumeDeps {
