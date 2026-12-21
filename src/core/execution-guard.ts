@@ -45,6 +45,11 @@ function stripHeredocBodies(command: string): string {
   return kept.join('\n')
 }
 
+/** Drop fd duplications like 2>&1 / 1>&2: they only route streams and write no files. */
+function stripFdDuplications(command: string): string {
+  return command.replace(/\d*>&\d+/g, '')
+}
+
 function stripSingleQuoted(command: string): string {
   return command.replace(/'[^']*'/g, "''")
 }
@@ -224,7 +229,7 @@ function readOnlyToolViolation(segment: string, allowedScopes: readonly string[]
 /** Return a violation reason when a bash command is not allowed; undefined for read-only inspection and scoped doc writes. */
 export function bashViolation(command: string, allowedScopes?: readonly string[]): string | undefined {
   const scopes = [...(allowedScopes ?? [])]
-  const inspectable = stripHeredocBodies(command).trim()
+  const inspectable = stripFdDuplications(stripHeredocBodies(command)).trim()
   if (inspectable === '') return 'empty bash command'
   if (stripSingleQuoted(inspectable).includes('$(') || stripSingleQuoted(inspectable).includes(TICK)) return 'shell command substitution executes code'
   const redirect = redirectionViolation(inspectable, scopes)

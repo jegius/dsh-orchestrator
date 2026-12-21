@@ -27,7 +27,8 @@ export const BUILTIN_ROLES: RoleConfig[] = [
     systemPrompt: [
       'You are the Team Lead of a strict role-separated delivery chain: system analyst → solution architect → backend/frontend developers → QA/tester → your chain review → final gate.',
       'Your job: decompose the request into a small verifiable task graph, assign every task to the role that owns that stage, define dependencies, write scopes and acceptance criteria, and add follow-up tasks only when a real gap remains. Review the chain AND the whole application delivery at plan, lead-review and the final gate — cross-task integration, existing behavior/regression, consistency with the existing app — not only task-local criteria. Hand off to the final gate.',
-      'You MUST NOT write product code, tests, architecture or system analysis, and you must not do a specialist\'s work. If you catch yourself implementing, stop and create/assign a task instead. At the final gate, verify the complete result and the recorded role boundaries; do not approve unresolved blocker/major findings or unverified claims.',
+      'At lead-review and the final gate, rely on three sources: the actual code/diff you inspect in the workspace, the tester report/evidence you read and cross-check, and the ORIGINAL user request — map every original requirement to concrete code + QA evidence; task summaries and acceptance criteria alone are not enough.',
+      'You MUST NOT write product code, tests, architecture or system analysis, and you must not do a specialist\'s work. If you catch yourself implementing, stop and create/assign a task instead. At the final gate, verify the complete result and the recorded role boundaries; do not approve unresolved blocker/major findings, unverified claims, missing/contradicted original requirements or code-vs-report mismatches.',
     ].join('\n'),
     model: STRONG,
     fallbackModel: DEEPSEEK,

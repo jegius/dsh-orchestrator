@@ -91,12 +91,14 @@ function regressionSeed(input: PipelineInput): TaskSeed {
 function leadReviewSeed(input: PipelineInput): TaskSeed {
   return pipelineSeed({
     key: 'lead-review', title: 'Teamlead chain review and handoff', roleId: 'teamlead', stage: 'lead_review',
-    description: 'Review the complete bugfix chain AND the whole application delivery: plan, QA reproduction, developer root cause and fix, QA regression, and their reviews — including cross-task integration, existing behavior/regression, consistency with the existing app and solution quality in the app. Task-local criteria alone are not enough. Check role boundaries and write scopes (QA did not edit production code; the developer did not edit tests), handoffs, app-level QA evidence and acceptance criteria. Do NOT edit code or tests and do NOT redo QA/developer work. Add follow-up tasks only for real gaps using the contract below; otherwise state explicitly that none are needed and hand off to the final gate.\n\n' + FOLLOW_UP_CONTRACT + '\n\n' + input.ctx,
+    description: 'Rely on three sources: inspect the actual fix/test code and diffs in the workspace (not only summaries), read the QA reproduction/regression report/evidence and cross-check it against the code, and map every requirement of the ORIGINAL user report to concrete code + QA evidence — task acceptance criteria alone are not enough. Review the complete bugfix chain AND the whole application delivery: plan, QA reproduction, developer root cause and fix, QA regression, and their reviews — including cross-task integration, existing behavior/regression, consistency with the existing app and solution quality in the app. Task-local criteria alone are not enough. Check role boundaries and write scopes (QA did not edit production code; the developer did not edit tests), handoffs, app-level QA evidence and acceptance criteria. Do NOT edit code or tests and do NOT redo QA/developer work. Add follow-up tasks only for real gaps using the contract below; otherwise state explicitly that none are needed and hand off to the final gate.\n\n' + FOLLOW_UP_CONTRACT + '\n\n' + input.ctx,
     dependsOn: ['regression'], skills: input.taskSkillIds, writeScopes: LEAD_REVIEW_SCOPES, reviewSkills: ['review-core', 'review-final'],
     acceptance: [
       'Every stage artifact is reviewed against the report/acceptance criteria; role boundaries (QA vs developer) and handoffs are verified.',
       'Whole-application delivery is reviewed: the fix does not regress adjacent flows, app-level checks/evidence are verified and the solution fits the existing app; task-local criteria alone are not accepted.',
       'Small PRs are within limits (≤5 files, ≤300 changed lines per file), reviewed, tested and ready_for_merge (or merged when humanGate is off); the human gate handoff is stated.',
+      'The actual fix/test code and diffs were inspected, and the QA report/evidence was read and cross-checked against the code and the original report; code-vs-report mismatches are handled.',
+      'Every original user report requirement is traced to inspected code + QA evidence (not only task criteria); missing/contradicted requirements are follow-ups or explicit blockers.',
       'Gaps are covered by valid follow-up tasks (follow-up contract) or the artifact explicitly states that none are needed.',
       'No code/tests are authored by the teamlead; final-gate readiness and remaining app-level risks are stated.',
     ],
@@ -147,11 +149,12 @@ export function designSeeds(input: PipelineInput): TaskSeed[] {
     }),
     pipelineSeed({
       key: 'lead-review', title: 'Teamlead design review and handoff', roleId: 'teamlead', stage: 'lead_review',
-      description: 'Review the analysis and architecture end to end against the request/acceptance criteria AND the whole application context: fit with existing modules/contracts/conventions, integration/compatibility, blast radius, app-level risks and open questions. Task-local criteria alone are not enough. Do NOT edit the design/code or redo the analyst/architect work. Add follow-up tasks only for real gaps using the contract below; otherwise state explicitly that none are needed and hand off to the final gate.\n\n' + FOLLOW_UP_CONTRACT + '\n\n' + input.ctx,
+      description: 'Rely on the actual analysis/architecture docs and evidence (inspect the docs, not only summaries) and map every requirement of the ORIGINAL user request to the analysis/architecture decisions and evidence — task acceptance criteria alone are not enough. Review the analysis and architecture end to end against the request/acceptance criteria AND the whole application context: fit with existing modules/contracts/conventions, integration/compatibility, blast radius, app-level risks and open questions. Do NOT edit the design/code or redo the analyst/architect work. Add follow-up tasks only for real gaps using the contract below; otherwise state explicitly that none are needed and hand off to the final gate.\n\n' + FOLLOW_UP_CONTRACT + '\n\n' + input.ctx,
       dependsOn: ['architecture'], skills: input.taskSkillIds, writeScopes: LEAD_REVIEW_SCOPES, reviewSkills: ['review-core', 'review-final'], depth: input.depth,
       acceptance: [
         'Analysis and architecture are reviewed against the request/acceptance criteria; role boundaries and handoffs are verified.',
         'Whole-application fit is reviewed: existing modules/contracts/conventions, integration/compatibility and app-level risks are covered.',
+        'Every original user request requirement is traced to the actual analysis/architecture docs and evidence (not only task criteria); gaps are follow-ups or explicit blockers.',
         'Gaps are covered by valid follow-up tasks (follow-up contract) or the artifact explicitly states that none are needed.',
         'No design/code is authored by the teamlead; final-gate readiness and open questions are stated.',
       ],

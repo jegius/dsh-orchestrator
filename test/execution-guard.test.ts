@@ -124,6 +124,8 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     'find docs/design docs/architecture -type f -exec ls -la {} \\; ; echo ---; ls docs',
     'find docs -name "*.md" -exec wc -l {} +',
     'find docs -type f -exec grep -n "draft" {} \\;',
+    'ls docs/adr docs/architecture docs/design 2>&1; ls leetcode-2060/final 2>&1',
+    'find docs -type f 2>&1 | head -20',
   ]
   for (const command of allowed) assert.equal(bashViolation(command, scopes), undefined, command)
   const blocked: [string, RegExp][] = [
