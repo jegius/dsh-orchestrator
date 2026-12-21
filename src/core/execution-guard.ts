@@ -18,6 +18,7 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'rev', 'comm', 'cmp', 'md5', 'shasum', 'sha256sum',
 ])
 const SCOPED_WRITE_COMMANDS: ReadonlySet<string> = new Set(['mkdir', 'touch'])
+const VERSION_PROBE_BASES: ReadonlySet<string> = new Set(['node', 'npm', 'pnpm', 'yarn', 'npx', 'python', 'python3', 'tsx', 'deno', 'bun', 'bash', 'sh', 'zsh'])
 const GIT_ALLOWED: ReadonlySet<string> = new Set([
   'status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'grep', 'blame', 'describe', 'cat-file', 'show-ref', 'rev-list',
 ])
@@ -205,11 +206,24 @@ function gitViolation(args: readonly string[]): string | undefined {
   return 'unrecognized git command'
 }
 
+function isRoutedCommand(base: string): boolean {
+  return READ_ONLY_COMMANDS.has(base) || base === 'tee' || base === 'cp' || base === 'mv' || base === 'rm'
+}
+
 function commandSpecificViolation(base: string, args: readonly string[], segment: string, scopes: readonly string[]): string | undefined {
   if (base === 'awk') return awkViolation(segment)
   if (base === 'sed') return sedViolation(args, scopes)
   if (base === 'find') return findViolation(args)
+  if (base === 'tee') return teeViolation(args, scopes)
+  if (base === 'cp' || base === 'mv' || base === 'rm') return scopedFileOpViolation(base, args, scopes)
   return base === 'git' ? gitViolation(args) : undefined
+}
+
+/** Read-only environment probe: tool --version / -v / -V only; never -e, a script file or a subcommand. */
+function isVersionProbe(base: string, args: readonly string[]): boolean {
+  if (args.length === 0) return false
+  if (!VERSION_PROBE_BASES.has(base)) return base === 'command' && args.length === 2 && args[0] === '-v'
+  return args.every(arg => arg === '-v' || arg === '--version' || arg === '-V')
 }
 
 function readOnlyToolViolation(segment: string, allowedScopes: readonly string[]): string | undefined {
@@ -220,9 +234,8 @@ function readOnlyToolViolation(segment: string, allowedScopes: readonly string[]
   const base = token.split('/').pop() ?? token
   const args = tokens.slice(1)
   if (SCOPED_WRITE_COMMANDS.has(base)) return scopedWriteViolation(base, scopedPathArgs(args), allowedScopes)
-  if (base === 'tee') return teeViolation(args, allowedScopes)
-  if (base === 'cp' || base === 'mv' || base === 'rm') return scopedFileOpViolation(base, args, allowedScopes)
-  if (!READ_ONLY_COMMANDS.has(base)) return 'command "' + base + '" is not in the read-only allowlist (inspection and scoped doc writes only; code execution/tests are blocked)'
+  if (isVersionProbe(base, args)) return undefined
+  if (!isRoutedCommand(base)) return 'command "' + base + '" is not in the read-only allowlist (inspection and scoped doc writes only; code execution/tests are blocked)'
   return commandSpecificViolation(base, args, rest, allowedScopes)
 }
 

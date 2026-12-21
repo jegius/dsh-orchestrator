@@ -126,6 +126,11 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     'find docs -type f -exec grep -n "draft" {} \\;',
     'ls docs/adr docs/architecture docs/design 2>&1; ls leetcode-2060/final 2>&1',
     'find docs -type f 2>&1 | head -20',
+    'node --version',
+    'node -v',
+    'npm --version',
+    'python3 --version',
+    'command -v node',
   ]
   for (const command of allowed) assert.equal(bashViolation(command, scopes), undefined, command)
   const blocked: [string, RegExp][] = [
@@ -144,6 +149,10 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     ['find . -exec sh -c "node -e 1" {} \\;', /find -exec may only run read-only inspection commands/],
     ['find docs -delete', /find -delete writes files/],
     ['find docs -exec awk \'BEGIN{system(\"x\")}\' {} \\;', /awk program is not read-only/],
+    ['node -e "console.log(1)"', /command "node" is not in the read-only allowlist/],
+    ['node server/server.js', /command "node" is not in the read-only allowlist/],
+    ['npm test', /command "npm" is not in the read-only allowlist/],
+    ['node --version && node -e 1', /command "node" is not in the read-only allowlist/],
   ]
   for (const [command, expected] of blocked) {
     const problem = bashViolation(command, scopes)
