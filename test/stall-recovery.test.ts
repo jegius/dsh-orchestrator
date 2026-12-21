@@ -6,7 +6,7 @@ import { BUILTIN_ROLES } from '../src/core/roles.ts'
 import type { RoleConfig, Run, Task } from '../src/core/types.ts'
 import { eventTone } from '../src/client/model/reviews.ts'
 import { bindingLabel } from '../src/host/runner-utils.ts'
-import { applyStallRecovery, effectiveRoleForTask, isStallError, markStallFallback, planStallRecovery, recoverStalledTask } from '../src/host/stall-recovery.ts'
+import { applyStallRecovery, effectiveRoleForTask, isStallError, markStallFallback, planStallRecovery, recoverStalledTask, resumeStalledOnBoot } from '../src/host/stall-recovery.ts'
 import { codingRun, taskOf } from './pr-test-helpers.ts'
 
 const STALL = new Error('stalled: no activity for 181s (last: step 3, tool read; 115 steps, 4.07M tokens)')
@@ -110,4 +110,29 @@ await test('manual Retry after a stall starts on fallback and keeps revision fee
   assert.equal(second.task.forceFallbackModel, undefined)
   markStallFallback(second.task)
   assert.equal(second.task.forceFallbackModel, undefined)
+})
+
+await test('boot recovery: resumes stalled blocked tasks on the fallback model; skips non-stall blocks and non-needs_human runs', () => {
+  const { run, task } = stalledTask()
+  run.status = 'needs_human'
+  run.statusReason = 'Blocked tasks: architecture (Execution failed: stalled: ...)'
+  const resumed = resumeStalledOnBoot(run, '2026-12-21T17:52:00.000Z')
+  assert.deepEqual(resumed.map(item => item.id), [task.id])
+  assert.equal(run.status, 'running')
+  assert.equal(run.statusReason, undefined)
+  assert.equal(task.status, 'ready')
+  assert.equal(task.forceFallbackModel, true)
+  assert.equal(task.revisionsUsed, 0)
+  assert.equal(task.revisionFeedback, 'Reviewer: fix T1/T2/T3 and base cases')
+  assert.equal(task.blockedReason, undefined)
+  const other = stalledTask()
+  other.run.status = 'needs_human'
+  other.task.blockedReason = 'blocking findings: f-t3-r2-1 [blocker] design is wrong'
+  other.task.error = other.task.blockedReason
+  assert.deepEqual(resumeStalledOnBoot(other.run, '2026-12-21T17:52:00.000Z'), [])
+  assert.equal(other.run.status, 'needs_human')
+  assert.equal(other.task.status, 'blocked')
+  const running = stalledTask()
+  running.run.status = 'running'
+  assert.deepEqual(resumeStalledOnBoot(running.run, '2026-12-21T17:52:00.000Z'), [])
 })

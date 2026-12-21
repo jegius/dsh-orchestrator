@@ -1,5 +1,5 @@
 /** Stall recovery: when the watchdog aborts a silent child, retry once on the role's documented fallback model. */
-import type { RoleConfig, Task } from '../core/types.ts'
+import type { RoleConfig, Run, Task } from '../core/types.ts'
 import { bindingLabel } from './runner-utils.ts'
 
 export interface StallRecoveryPlan {
@@ -70,4 +70,38 @@ export async function recoverStalledTask(ctx: StallRecoveryContext): Promise<boo
 /** Manual retry after a watchdog stall starts on the fallback model instead of the stalling primary. */
 export function markStallFallback(task: Task): void {
   if (isStallBlockedReason(task.blockedReason)) task.forceFallbackModel = true
+}
+
+/** On boot/restart, resume tasks blocked only because the last attempt stalled (retry on the fallback model). */
+export function resumeStalledOnBoot(run: Run, now: string): Task[] {
+  if (run.status !== 'needs_human') return []
+  const blocked = run.tasks.filter(task => task.status === 'blocked' || task.status === 'failed')
+  if (blocked.length === 0 || blocked.some(task => !isStallBlockedReason(task.blockedReason))) return []
+  for (const task of blocked) {
+    task.forceFallbackModel = true
+    task.status = 'ready'
+    task.blockedReason = undefined
+    task.error = undefined
+    task.finishedAt = undefined
+    task.revisionsUsed = 0
+    task.updatedAt = now
+  }
+  run.status = 'running'
+  run.statusReason = undefined
+  run.finishedAt = undefined
+  run.updatedAt = now
+  return blocked
+}
+
+export interface BootResumeDeps {
+  emitTask: (type: string, message: string, taskId: string) => void
+  persist: () => Promise<void>
+  drive: () => void
+}
+
+/** Persist boot recovery events for resumed stalled tasks and start the run driver. */
+export async function bootResumeRun(stalled: readonly Task[], deps: BootResumeDeps): Promise<void> {
+  for (const task of stalled) deps.emitTask('task.stall_retry', 'Boot recovery: retrying stalled ' + task.key + ' on the fallback model', task.id)
+  await deps.persist()
+  if (stalled.length > 0) deps.drive()
 }

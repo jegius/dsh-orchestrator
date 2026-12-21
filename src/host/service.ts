@@ -96,7 +96,7 @@ import { createChatSession as createChatSessionOp, selectChatSession as selectCh
 import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
 import { createTaskProgress } from './task-progress.ts'
-import { effectiveRoleForTask, recoverStalledTask } from './stall-recovery.ts'
+import { bootResumeRun, effectiveRoleForTask, recoverStalledTask, resumeStalledOnBoot } from './stall-recovery.ts'
 import { createRoleGuard } from './role-guard.ts'
 import { applyLeadFollowUps } from './lead-additions.ts'
 import { withDeadline } from './deadline.ts'
@@ -214,10 +214,11 @@ export class OrchestratorService extends Service {
     const runs = this.store.getRuns()
     for (const run of runs) {
       const needsRecovery = isActive(run.status) || run.tasks.some(t => t.status === 'in_progress' || t.status === 'in_review')
-      if (!needsRecovery) continue
+      const stalled = resumeStalledOnBoot(run, nowIso())
+      if (!needsRecovery && stalled.length === 0) continue
       try {
-        recoverInterruptedRun(run, nowIso())
-        await this.persist(run)
+        if (needsRecovery) recoverInterruptedRun(run, nowIso())
+        await bootResumeRun(stalled, { emitTask: (type, message, taskId) => { this.emit(run, type, message, taskId) }, persist: () => this.persist(run), drive: () => { this.drive(run.id) } })
       } catch (error) {
         console.warn('[dsh-orchestrator] failed to recover run ' + run.id + ': ' + errorMessage(error))
       }
@@ -946,7 +947,6 @@ export class OrchestratorService extends Service {
   // ---------------------------------------------------------------------
   // Waiting and actions
   // ---------------------------------------------------------------------
-
   waitForRun(runId: RunId, signal?: AbortSignal): Promise<Run> {
     const current = this.store.getRun(runId)
     if (!current) return Promise.reject(notFound('Unknown run: ' + runId))
@@ -987,13 +987,11 @@ export class OrchestratorService extends Service {
       onTerminal()
     })
   }
-
   private notifyWaiters(runId: RunId): void {
     const set = this.waiters.get(runId)
     if (!set) return
     for (const listener of set) listener()
   }
-
   async runAction(runId: RunId, input: RunActionRequest): Promise<RunActionResponse> {
     this.assertReady()
     const run = await executeRunAction(this.runActionDeps(), runId, input)
