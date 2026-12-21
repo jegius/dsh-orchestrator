@@ -5,6 +5,7 @@
 import type { HumanGateStatus, PullRequest } from '../core/delivery.ts'
 import type { Run } from '../core/types.ts'
 import { buildRunArtifact } from '../core/run-artifact.ts'
+import { humanGateCopy } from '../core/human-gate-text.ts'
 import { badRequest, conflict } from './errors.ts'
 import { mergePrBranches, withRunLock } from './pr-git.ts'
 import { pushBranchToOrigin } from './git-push.ts'
@@ -52,46 +53,49 @@ interface MergeResult {
 
 async function pushBaseBranch(deps: DeliveryDeps & { now: string }, base: string): Promise<string | undefined> {
   const delivery = ensureDelivery(deps.run)
+  const copy = humanGateCopy()
   const baseline = delivery.baseline
   if (baseline?.eligible !== true) return undefined
   const push = await pushBranchToOrigin(baseline.root, base)
   const data = { branch: base, remote: push.remote }
-  if (push.pushed) { delivery.basePushedAt = deps.now; deps.emit('git.pushed', 'Base branch ' + base + ' pushed to origin after merge', data); return undefined }
-  if (!push.remote) { deps.emit('git.push_skipped', 'Base branch ' + base + ' not pushed: no origin remote configured', data); return undefined }
+  if (push.pushed) { delivery.basePushedAt = deps.now; deps.emit('git.pushed', copy.events.basePushed(base), data); return undefined }
+  if (!push.remote) { deps.emit('git.push_skipped', copy.events.basePushSkipped(base), data); return undefined }
   const error = push.error ?? 'git push failed'
   delivery.basePushError = error
-  deps.emit('git.push_failed', 'Base branch push failed after merge: ' + error, { ...data, error })
+  deps.emit('git.push_failed', copy.events.basePushFailed(base, error), { ...data, error })
   return error
 }
 
 function pushFailureOutcome(deps: DeliveryDeps & { now: string }, base: string, error: string, note?: string): void {
-  const where = note === undefined ? '' : ' (' + clip(note, 120) + ')'
-  applyRunOutcome(deps.run, { status: 'needs_human', finishedAt: deps.now, statusReason: 'PRs merged locally into ' + base + where + ' but push to origin failed: ' + error + '. Push the base branch manually or fix remote/auth, then retry/complete.' })
-  deps.run.artifact = buildRunArtifact(deps.run, deps.run.statusReason ?? '')
+  const copy = humanGateCopy()
+  applyRunOutcome(deps.run, { status: 'needs_human', finishedAt: deps.now, statusReason: copy.status.basePushFailed(base, error, note === undefined ? undefined : clip(note, 120)) })
+  deps.run.artifact = buildRunArtifact(deps.run, deps.run.statusReason ?? '', copy.lang)
   appendPrsToArtifact(deps.run)
-  deps.emit('run.needs_human', deps.run.statusReason ?? 'Base push failed', { baseBranch: base, prs: deps.run.delivery?.prs.length ?? 0, error })
+  deps.emit('run.needs_human', deps.run.statusReason ?? copy.events.basePushFailed(base, error), { baseBranch: base, prs: deps.run.delivery?.prs.length ?? 0, error })
 }
 
 async function approvePushFailed(deps: ApproveMergeDeps, input: { base: string; error: string; note: string; now: string }): Promise<void> {
   const delivery = ensureDelivery(deps.run)
+  const copy = humanGateCopy()
   applyGatePatch(deps.run, { status: 'approved', mergedAt: input.now, humanReviewedAt: input.now, humanReviewNote: input.note })
   pushFailureOutcome({ ...deps, now: input.now }, input.base, input.error, input.note)
-  deps.emit('run.human_gate_approved', 'Human gate approved; PRs merged locally into ' + input.base + ' but base push failed — ' + clip(input.note, 200), { reason: input.note, prs: delivery.prs.map(pr => pr.id), baseBranch: input.base, pushError: input.error })
+  deps.emit('run.human_gate_approved', copy.mergeApprovedPartial(input.base, clip(input.note, 200)), { reason: input.note, prs: delivery.prs.map(pr => pr.id), baseBranch: input.base, pushError: input.error })
   await deps.persist()
   deps.notifyWaiters()
 }
 
 async function completeApproved(deps: ApproveMergeDeps, input: { base: string; note: string; now: string; merged: { prs: PullRequest[] } }): Promise<void> {
   const { run, emit, persist, releaseRunner, notifyWaiters } = deps
+  const copy = humanGateCopy()
   const delivery = ensureDelivery(run)
   const count = delivery.prs.length
   applyGatePatch(run, { status: 'approved', mergedAt: input.now, humanReviewedAt: input.now, humanReviewNote: input.note })
-  applyRunOutcome(run, { status: 'completed', finishedAt: input.now, statusReason: 'Human gate approved: ' + String(count) + ' small PR(s) merged into ' + input.base + ' — ' + clip(input.note, 200) })
-  run.artifact = buildRunArtifact(run, 'Human gate approved by owner: ' + clip(input.note, 500))
+  applyRunOutcome(run, { status: 'completed', finishedAt: input.now, statusReason: copy.status.approved(count, input.base, clip(input.note, 200)) })
+  run.artifact = buildRunArtifact(run, copy.artifactApproved(clip(input.note, 500)), copy.lang)
   appendPrsToArtifact(run)
-  emit('run.human_gate_approved', 'Human gate approved: ' + String(count) + ' small PR(s) merged into ' + input.base + ' — ' + clip(input.note, 200), { reason: input.note, prs: delivery.prs.map(pr => pr.id), baseBranch: input.base })
-  for (const pr of input.merged.prs) emit('pr.merged', pr.id + ' merged into ' + input.base + ': ' + pr.title, { prId: pr.id, mergeCommit: pr.mergeCommit ?? null })
-  emit('run.completed', 'Run completed: ' + String(count) + ' small PR(s) approved and merged into ' + input.base, { tasks: run.tasks.length, prs: delivery.prs.map(pr => pr.id) })
+  emit('run.human_gate_approved', copy.events.humanGateApproved(count, input.base, clip(input.note, 200)), { reason: input.note, prs: delivery.prs.map(pr => pr.id), baseBranch: input.base })
+  for (const pr of input.merged.prs) emit('pr.merged', copy.events.prMerged(pr.id, input.base, pr.title, false), { prId: pr.id, mergeCommit: pr.mergeCommit ?? null })
+  emit('run.completed', copy.status.completed(count, input.base), { tasks: run.tasks.length, prs: delivery.prs.map(pr => pr.id) })
   await persist()
   releaseRunner()
   notifyWaiters()
@@ -122,18 +126,20 @@ async function mergeDeliveryPrs(run: Run, now: string): Promise<MergeResult> {
 
 async function autoMergeFailed(deps: DeliveryDeps & { now: string }, error: string | undefined): Promise<'held'> {
   const { run, emit, persist, now } = deps
+  const copy = humanGateCopy()
   const delivery = ensureDelivery(run)
   const reason = error ?? 'unknown error'
   applyGatePatch(run, { status: 'merge_failed', mergeError: error })
-  applyRunOutcome(run, { status: 'needs_human', finishedAt: now, statusReason: 'Auto-merge failed: ' + reason + '. Review PRs and retry approve/merge or resolve conflicts.' })
-  emit('run.merge_failed', 'Auto-merge failed: ' + reason, { prs: delivery.prs.map(pr => pr.id), error: error ?? null })
-  emit('run.needs_human', run.statusReason ?? 'Auto-merge failed', { mergeFailed: true })
+  applyRunOutcome(run, { status: 'needs_human', finishedAt: now, statusReason: copy.status.autoMergeFailed(reason) })
+  emit('run.merge_failed', copy.status.autoMergeFailed(reason), { prs: delivery.prs.map(pr => pr.id), error: error ?? null })
+  emit('run.needs_human', run.statusReason ?? copy.status.autoMergeFailed(reason), { mergeFailed: true })
   await persist()
   return 'held'
 }
 
 async function autoMergeGate(deps: DeliveryDeps & { now: string }): Promise<'completed' | 'held'> {
   const { run, emit, persist, now } = deps
+  const copy = humanGateCopy()
   const delivery = ensureDelivery(run)
   const base = delivery.baseline?.baseBranch ?? 'main'
   const count = delivery.prs.length
@@ -142,27 +148,28 @@ async function autoMergeGate(deps: DeliveryDeps & { now: string }): Promise<'com
   const pushError = await pushBaseBranch(deps, base)
   if (pushError !== undefined) { pushFailureOutcome({ ...deps, now }, base, pushError); await persist(); return 'held' }
   applyGatePatch(run, { status: 'auto_approved', mergedAt: now })
-  applyRunOutcome(run, { status: 'completed', finishedAt: now, statusReason: 'Completed: ' + String(count) + ' small PR(s) auto-merged into ' + base + ' (human gate disabled)' })
-  run.artifact = buildRunArtifact(run, run.statusReason ?? '')
+  applyRunOutcome(run, { status: 'completed', finishedAt: now, statusReason: copy.status.autoApproved(count, base) })
+  run.artifact = buildRunArtifact(run, run.statusReason ?? '', copy.lang)
   appendPrsToArtifact(run)
-  emit('run.human_gate_bypassed', 'Human gate disabled (full access): ' + String(count) + ' small PR(s) auto-merged into ' + base, { prs: delivery.prs.map(pr => pr.id), baseBranch: base })
-  for (const pr of merged.prs) emit('pr.merged', pr.id + ' merged into ' + base + ' (auto-merge): ' + pr.title, { prId: pr.id, mergeCommit: pr.mergeCommit ?? null, auto: true })
+  emit('run.human_gate_bypassed', copy.events.bypassed(count, base), { prs: delivery.prs.map(pr => pr.id), baseBranch: base })
+  for (const pr of merged.prs) emit('pr.merged', copy.events.prMerged(pr.id, base, pr.title, true), { prId: pr.id, mergeCommit: pr.mergeCommit ?? null, auto: true })
   await persist()
   return 'completed'
 }
 
 async function holdHumanGate(deps: DeliveryDeps & { now: string }): Promise<'held'> {
   const { run, emit, persist, now } = deps
+  const copy = humanGateCopy()
   const delivery = ensureDelivery(run)
   markReady(run, now)
   appendPrsToArtifact(run)
   const base = delivery.baseline?.baseBranch ?? 'main'
   const count = delivery.prs.length
   applyGatePatch(run, { status: 'pending' })
-  applyRunOutcome(run, { status: 'needs_human', finishedAt: now, statusReason: 'Human gate: ' + String(count) + ' small PR(s) ready for review and merge into ' + base + '. Review the PR docs in the artifact and approve to merge.' })
-  run.artifact = buildRunArtifact(run, run.statusReason ?? '')
+  applyRunOutcome(run, { status: 'needs_human', finishedAt: now, statusReason: copy.status.pending(count, base) })
+  run.artifact = buildRunArtifact(run, run.statusReason ?? '', copy.lang)
   appendPrsToArtifact(run)
-  emit('run.human_gate', run.statusReason ?? 'Human gate pending', { prs: delivery.prs.map(pr => pr.id), baseBranch: base, humanGate: true })
+  emit('run.human_gate', run.statusReason ?? copy.events.humanGate(copy.status.pending(count, base)), { prs: delivery.prs.map(pr => pr.id), baseBranch: base, humanGate: true })
   await persist()
   return 'held'
 }
@@ -199,6 +206,7 @@ function validateApproval(run: Run, reason: string): string {
 
 async function approveAndComplete(deps: ApproveMergeDeps, note: string): Promise<Run> {
   const { run, emit, persist, notifyWaiters } = deps
+  const copy = humanGateCopy()
   const delivery = ensureDelivery(run)
   const base = delivery.baseline?.baseBranch ?? 'main'
   const now = new Date().toISOString()
@@ -207,8 +215,8 @@ async function approveAndComplete(deps: ApproveMergeDeps, note: string): Promise
   const merged = await mergeDeliveryPrs(run, now)
   if (!merged.ok) {
     applyGatePatch(run, { status: 'merge_failed', mergeError: merged.error })
-    applyRunOutcome(run, { status: 'needs_human', finishedAt: now, statusReason: 'Human gate merge failed: ' + (merged.error ?? 'unknown error') + '. Resolve the conflict and retry approve/merge.' })
-    emit('run.merge_failed', 'Human gate merge failed: ' + (merged.error ?? 'unknown error'), { prs: delivery.prs.map(pr => pr.id), error: merged.error ?? null })
+    applyRunOutcome(run, { status: 'needs_human', finishedAt: now, statusReason: copy.status.mergeFailed(merged.error ?? 'unknown error') })
+    emit('run.merge_failed', copy.events.mergeFailed(merged.error ?? 'unknown error'), { prs: delivery.prs.map(pr => pr.id), error: merged.error ?? null })
     await persist()
     notifyWaiters()
     return run

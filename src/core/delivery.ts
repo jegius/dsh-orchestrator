@@ -7,8 +7,9 @@
  * for merge; after all reviews/tests the human gate approves and merges them (or auto-merges when humanGate is off).
  */
 import type { Run, Task } from './types.ts'
+import { SMALL_PR_LIMITS, prLimitsLine, prListLines } from './pr-docs.ts'
 
-export const SMALL_PR_LIMITS = { maxFilesPerPr: 5, maxChangedLinesPerFile: 300 } as const
+export { SMALL_PR_LIMITS, prDiffFence, prDocPath, prLimitsLine, prListLines, prPushStatus, prSummaryLines, renderPrMarkdown } from './pr-docs.ts'
 export const PR_PLAYBOOKS: readonly string[] = ['coding', 'fullstack', 'bugfix']
 export const PR_CODER_ROLES: readonly string[] = ['backend-dev', 'frontend-dev']
 export const PR_STAGES: readonly string[] = ['implementation', 'fix', 'testing', 'regression', 'reproduce']
@@ -91,10 +92,6 @@ export function isPrTask(task: Pick<Task, 'roleId' | 'stage'>): boolean {
   return PR_CODER_ROLES.includes(task.roleId) || task.roleId === 'tester'
 }
 
-export function prDocPath(pr: Pick<PullRequest, 'id' | 'taskKey'>): string {
-  return 'pull-requests/' + pr.id + '-' + pr.taskKey + '.md'
-}
-
 export function splitPrFileChunks<T>(files: readonly T[], maxFiles: number = SMALL_PR_LIMITS.maxFilesPerPr): T[][] {
   const chunks: T[][] = []
   const size = Math.max(1, Math.floor(maxFiles))
@@ -134,18 +131,6 @@ export function prStatusCounts(prs: readonly PullRequest[]): Record<PullRequestS
   const counts: Record<PullRequestStatus, number> = { open: 0, reviewed: 0, tested: 0, ready_for_merge: 0, merged: 0, blocked: 0, merge_failed: 0 }
   for (const pr of prs) counts[pr.status] += 1
   return counts
-}
-
-export function prLimitsLine(): string {
-  return 'Small PR limits: max ' + String(SMALL_PR_LIMITS.maxFilesPerPr) + ' files per PR, max ' + String(SMALL_PR_LIMITS.maxChangedLinesPerFile) + ' changed lines per file. Prefer several small PRs over one large PR.'
-}
-
-export function prPushStatus(pr: Pick<PullRequest, 'pushedAt' | 'pushError' | 'remote'>): string {
-  return pr.pushedAt !== undefined ? 'pushed to origin at ' + pr.pushedAt : pr.pushError !== undefined ? 'push FAILED: ' + pr.pushError : 'not pushed (no origin remote)'
-}
-
-export function prListLines(prs: readonly PullRequest[]): string[] {
-  return prs.map(pr => '- ' + pr.id + ' [' + pr.status + '] ' + pr.title + ' · push: ' + prPushStatus(pr) + ' · branch ' + pr.branch + ' → ' + pr.baseBranch + ' · ' + String(pr.files.length) + ' file(s), ' + String(pr.changedLines) + ' changed line(s) · commit ' + pr.commit.slice(0, 10) + ' · files: ' + pr.files.map(file => file.path + ' (' + String(file.changedLines) + '/' + String(file.totalLines) + ' lines)').join(', '))
 }
 
 function prCoderBlock(run: Run): string[] {
@@ -237,63 +222,4 @@ export function prReadinessBlock(run: Run): string[] {
     ...prListLines(delivery.prs),
     '- Final gate checks: every PR must be within limits (≤' + String(SMALL_PR_LIMITS.maxFilesPerPr) + ' files, ≤' + String(SMALL_PR_LIMITS.maxChangedLinesPerFile) + ' changed lines per file), pushed to origin (pushedAt/git.pushed; push FAILED or unpushed-with-remote is blocking; no-remote skip must be explicit), reviewed and tested, with status ready_for_merge (or merged when humanGate is off). Each PR must be small, coherent and human-reviewable; task-local criteria alone are not enough. Open/oversized/unreviewed/untested/unpushed PRs or a failed merge are blocking findings.',
   ]
-}
-
-/** Summary block appended to the run artifact and shown to the human gate. */
-export function prSummaryLines(run: Run): string[] {
-  const delivery = run.delivery
-  if (delivery === undefined || delivery.prs.length === 0) return []
-  const base = delivery.baseline?.baseBranch ?? 'main'
-  return [
-    '## Small pull requests (human gate: ' + (delivery.humanGate ? 'ON' : 'OFF — auto-merge') + ')',
-    prLimitsLine(),
-    'Base branch: ' + base + ' · ' + String(delivery.prs.length) + ' PR(s) · base push: ' + (delivery.basePushError !== undefined ? 'FAILED: ' + delivery.basePushError : delivery.basePushedAt !== undefined ? 'pushed at ' + delivery.basePushedAt : 'not pushed (no origin remote)'),
-    ...prListLines(delivery.prs),
-    '',
-  ]
-}
-
-export function prDiffFence(diff: string): string[] {
-  const fence = String.fromCodePoint(96).repeat(3)
-  return [fence + 'diff', diff.trimEnd(), fence]
-}
-
-/** Markdown PR document for the artifact bundle and human review. */
-export function renderPrMarkdown(pr: PullRequest, run: Run): string {
-  const delivery = run.delivery
-  const lines: string[] = [
-    '# ' + pr.id + ': ' + pr.title,
-    '',
-    '- Task: ' + pr.taskKey + ' (' + pr.roleId + ' · ' + pr.stage + ')',
-    '- Branch: ' + pr.branch + ' → ' + pr.baseBranch + ' (base ' + pr.baseCommit.slice(0, 10) + ', commit ' + pr.commit.slice(0, 10) + ') · push: ' + prPushStatus(pr),
-    '- Status: ' + pr.status + (pr.mergedAt !== undefined ? ' (merged at ' + pr.mergedAt + ')' : ''),
-    '- Size: ' + String(pr.files.length) + '/' + String(SMALL_PR_LIMITS.maxFilesPerPr) + ' files · ' + String(pr.changedLines) + ' changed lines · per-file limit ' + String(SMALL_PR_LIMITS.maxChangedLinesPerFile),
-    '- Human gate: ' + (delivery?.humanGate === false ? 'OFF (auto-merge after final gate)' : 'ON (human review + approval before merge)'),
-    '- ' + prLimitsLine(),
-    '',
-    '## Files',
-    '',
-    '| file | status | + | - | changed | total lines |',
-    '| --- | --- | --- | --- | --- | --- |',
-    ...pr.files.map(file => '| ' + file.path + ' | ' + file.status + ' | ' + String(file.additions) + ' | ' + String(file.deletions) + ' | ' + String(file.changedLines) + ' | ' + String(file.totalLines) + ' |'),
-    '',
-    '## Review and test evidence',
-    '',
-    '- Reviewed: ' + (pr.reviewedAt ?? 'pending'),
-    '- Tested by QA: ' + (pr.testedAt ?? 'pending'),
-    '- Ready for merge: ' + (pr.readyAt ?? 'pending'),
-    '- Merged: ' + (pr.mergedAt ?? 'not merged yet'),
-    '',
-    '## Diff',
-    '',
-    ...prDiffFence(pr.diff),
-    '',
-    '## Human gate checklist',
-    '',
-    '- [ ] The diff is small and human-reviewable (≤' + String(SMALL_PR_LIMITS.maxFilesPerPr) + ' files, ≤' + String(SMALL_PR_LIMITS.maxChangedLinesPerFile) + ' changed lines per file) and contains no unrelated/generated changes.',
-    '- [ ] The change is correct in the context of the whole application (existing behavior, integration, regressions, security/a11y where relevant) and is covered by the QA evidence.',
-    '- [ ] Approve and merge into ' + pr.baseBranch + '; the orchestrator merges only after human approval (or auto-merges when humanGate is disabled).',
-    '',
-  ]
-  return lines.join('\n')
 }

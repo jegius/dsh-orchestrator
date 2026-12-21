@@ -5,15 +5,16 @@
  * stays concise for chat/result snippets — content is never reduced to the
  * first heading/summary line.
  */
+import { systemLanguage, type SystemLanguage } from './human-gate-text.ts'
 import type { Artifact, Run, Task } from './types.ts'
 
-function buildSummary(input: { singleArtifact: Artifact | undefined; finalSummary: string; content: string; doneCount: number; total: number }): string {
-  const { singleArtifact, finalSummary, content, doneCount, total } = input
+function buildSummary(input: { singleArtifact: Artifact | undefined; finalSummary: string; content: string; doneCount: number; total: number; language: SystemLanguage }): string {
+  const { singleArtifact, finalSummary, content, doneCount, total, language } = input
   if (singleArtifact !== undefined) {
     if (singleArtifact.summary.trim() !== '') return singleArtifact.summary
     return finalSummary.trim() !== '' ? finalSummary : (content.split('\n')[0] ?? '')
   }
-  return finalSummary + ' (' + String(doneCount) + '/' + String(total) + ' tasks done)'
+  return finalSummary + ' (' + String(doneCount) + '/' + String(total) + (language.code === 'ru' ? ' задач выполнено)' : ' tasks done)')
 }
 
 function mainArtifact(run: Run, withArtifact: readonly Task[], artifacts: readonly Artifact[]): Artifact | undefined {
@@ -24,7 +25,7 @@ function mainArtifact(run: Run, withArtifact: readonly Task[], artifacts: readon
   return withArtifact.length === 1 ? artifacts[0] : undefined
 }
 
-export function buildRunArtifact(run: Run, finalSummary: string): Artifact {
+export function buildRunArtifact(run: Run, finalSummary: string, language: SystemLanguage = systemLanguage()): Artifact {
   const withArtifact = run.tasks.filter(task => task.artifact !== undefined)
   const artifacts = withArtifact.flatMap(task => task.artifact === undefined ? [] : [task.artifact])
   const files = [...new Set(artifacts.flatMap(artifact => artifact.files ?? []))]
@@ -36,7 +37,7 @@ export function buildRunArtifact(run: Run, finalSummary: string): Artifact {
   const content: string = singleArtifact !== undefined
     ? (singleArtifact.content ?? singleArtifact.summary)
     : withArtifact.map(task => '# ' + task.title + '\n\n' + (task.artifact?.content ?? task.artifact?.summary ?? '')).join('\n\n')
-  const summary = buildSummary({ singleArtifact, finalSummary, content, doneCount, total: run.tasks.length })
+  const summary = buildSummary({ singleArtifact, finalSummary, content, doneCount, total: run.tasks.length, language })
   return {
     summary,
     content,

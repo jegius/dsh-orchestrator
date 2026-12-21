@@ -7,6 +7,7 @@
  * research; reviewers only review. The same contract drives prompts, reviewer checks and the write guard.
  */
 import type { AgentTraceEvent } from './agent-trace.ts'
+import { humanGateLanguageBlock } from './human-gate-text.ts'
 
 export interface RoleCompetence {
   roleId: string
@@ -169,6 +170,7 @@ export function competencePromptBlock(roleId: string, stage: string, allowedScop
     lines.push('You MUST NOT do other roles\' work: ' + comp.forbidden.join('; ') + '.')
     lines.push('Handoff: ' + comp.handoff)
   }
+  lines.push(...humanGateLanguageBlock())
   lines.push('Whole-application context: your work is judged in the context of the ENTIRE application, not only this task\'s diff; inspect surrounding modules/flows/contracts and avoid regressions.')
   lines.push('Git delivery obligation: if the project uses git, task-scope changes must be committed and pushed to a branch by the host before the task is complete (PR branches for code/tests, base/current branch for docs/direct flow); keep changes inside your write scope, verify git.pushed (or explicit no-remote git.push_skipped), never claim pushed when git.push_failed; do not run git commit/push/merge yourself.')
   lines.push('Scratch files: for implementation/fix/testing/regression/reproduce stages, /tmp (and the OS temp dir) is allowed for temporary scripts/oracles via write/edit/bash; never write scratch outside the workspace anywhere else. Design-only stages stay read-only/scoped-docs and must not use /tmp scratch or code execution. Keep deliverables inside your task write scope.')
@@ -217,6 +219,7 @@ export function wholeAppReviewBlock(): string[] {
     '- Review readability and design principles: no single-letter/cryptic variable or test-fixture names, repo indentation/formatting/import order (no mixed tabs or reformat noise); DRY for repeated knowledge (not coincidental coupling), KISS (no needless layers/patterns), SOLID pragmatically (SRP/LSP/ISP/DIP at real seams, no interface explosion), YAGNI (no speculative features/options/abstractions/dead code).',
     '- Verify git delivery: tasks that changed files have push evidence (PR branches pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote or a false pushed claim is blocking; read-only stages need no push.',
     '- A task-local pass that breaks or degrades the whole app, ignores existing contracts/conventions, or lacks app-level verification evidence is a BLOCKING finding (major/blocker), even when every task acceptance criterion is met. If app-level verification could not be performed, mark it unverified/failed and do not pass when it matters.',
+    ...humanGateLanguageBlock(),
   ]
 }
 
@@ -231,6 +234,7 @@ export function wholeAppFinalBlock(): string[] {
     '- Require readability/principles evidence: no single-letter/cryptic names, repo formatting/indentation, DRY/KISS/SOLID/YAGNI pragmatism (no speculative abstractions/dead code or coincidental DRY); readability/formatting debt and over-engineering are findings.',
     '- Require git delivery evidence: every task that changed files is pushed (PR branches pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote, an unpushed required change or a false pushed claim blocks a pass; read-only tasks need no push.',
     '- A task-local pass that leaves the app broken, degraded or inconsistent must not pass the final gate; record app-level findings and criteria with evidence.',
+    ...humanGateLanguageBlock(),
   ]
 }
 

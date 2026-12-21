@@ -3,6 +3,7 @@
  * Git mechanics live in pr-git.ts; human-gate completion and approve/merge live in pr-merge.ts.
  */
 import type { Run, Task } from '../core/types.ts'
+import { humanGateCopy } from '../core/human-gate-text.ts'
 import { prDocPath, prSummaryLines, SMALL_PR_LIMITS, splitPrFileChunks, validatePrFiles, type PullRequest, type PullRequestStatus, type GitBaseline, type RunDelivery } from '../core/delivery.ts'
 import { captureGitBaseline, collectTaskChanges, createPrBranch, deletePrBranches, validateCollectedFiles, withRunLock } from './pr-git.ts'
 import { pushBranchToOrigin } from './git-push.ts'
@@ -42,9 +43,9 @@ export async function initRunDelivery(deps: DeliveryDeps & { now: string }): Pro
   const baseline = await captureGitBaseline(run.cwd)
   delivery.baseline = baseline
   if (baseline.eligible) {
-    emit('delivery.enabled', 'Small PR delivery enabled: base ' + baseline.baseBranch + ', limits ' + String(SMALL_PR_LIMITS.maxFilesPerPr) + ' files / ' + String(SMALL_PR_LIMITS.maxChangedLinesPerFile) + ' changed lines per file; human gate ' + (delivery.humanGate ? 'ON' : 'OFF (auto-merge)'), { baseBranch: baseline.baseBranch, baseCommit: baseline.baseCommit, humanGate: delivery.humanGate })
+    emit('delivery.enabled', humanGateCopy().deliveryEnabled(delivery.humanGate, baseline.baseBranch, SMALL_PR_LIMITS.maxFilesPerPr, SMALL_PR_LIMITS.maxChangedLinesPerFile), { baseBranch: baseline.baseBranch, baseCommit: baseline.baseCommit, humanGate: delivery.humanGate })
   } else {
-    emit('delivery.skipped', 'Small PR delivery skipped: ' + (baseline.reason ?? 'not eligible') + '. Using the direct workspace flow (no PRs, no human gate).', { reason: baseline.reason ?? 'not eligible' })
+    emit('delivery.skipped', humanGateCopy().deliverySkipped(baseline.reason ?? 'not eligible'), { reason: baseline.reason ?? 'not eligible' })
   }
 }
 
