@@ -1,4 +1,5 @@
 /** Review verdict parsing, validation and the deterministic review gate. */
+import { unresolvedPriorBlockers } from './prior-blockers.ts'
 import type {
   Finding,
   FindingCategory,
@@ -309,16 +310,6 @@ function hasSourceEvidence(checks: readonly ReviewCheck[]): boolean {
   return checks.some(check => check.status === 'passed' && hasEvidenceText(check.evidence) && /(source|url|link|citation|fact|quote)/i.test(check.name + ' ' + (check.command ?? '') + ' ' + (check.evidence ?? '')))
 }
 
-function acknowledgedPriorBlocker(prior: Finding, review: Review): boolean {
-  const blob = [review.summary, ...review.findings.map(f => f.title + ' ' + f.evidence + ' ' + (f.requiredFix ?? '')), ...review.checks.map(c => c.name + ' ' + (c.evidence ?? '')), ...review.criteria.map(c => c.evidence ?? '')].join(' ').toLowerCase()
-  if (blob.includes(prior.id.toLowerCase())) return true
-  const priorTokens = tokens(prior.title)
-  if (priorTokens.length === 0) return true
-  const blobTokens = new Set(tokens(blob))
-  const overlap = priorTokens.filter(token => blobTokens.has(token)).length
-  return overlap / priorTokens.length >= 0.6
-}
-
 function evaluateCommon(review: Review, options: { taskCriteria?: string[]; priorReviews?: Review[]; requireCodeCheck?: boolean; requireSourceCheck?: boolean; manual?: boolean }): string[] {
   const reasons: string[] = []
   const blocking = blockingFindings(review)
@@ -359,11 +350,8 @@ function evaluateCommon(review: Review, options: { taskCriteria?: string[]; prio
     reasons.push('source-backed task is missing a passed source/citation check')
   }
   if (options.priorReviews && !options.manual) {
-    for (const prior of options.priorReviews) {
-      for (const finding of prior.findings) {
-        if (finding.severity !== 'blocker') continue
-        if (!acknowledgedPriorBlocker(finding, review)) reasons.push('prior blocker finding was not addressed or referenced: ' + finding.id + ' ' + finding.title)
-      }
+    for (const finding of unresolvedPriorBlockers(options.priorReviews, review)) {
+      reasons.push('prior blocker finding was not addressed or referenced: ' + finding.id + ' ' + finding.title)
     }
   }
   return reasons
