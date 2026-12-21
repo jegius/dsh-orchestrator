@@ -103,7 +103,7 @@ const CHECKS: readonly (readonly [string, RegExp])[] = [
 ]
 
 await test('dev-quality pack: five curated built-ins with metadata, guidelines and references (25 total)', () => {
-  assert.equal(skills.length, 25)
+  assert.equal(skills.length, 27)
   for (const id of NEW_IDS) {
     const skill = byId.get(id)
     assert.ok(skill !== undefined, 'missing skill ' + id)
@@ -115,13 +115,13 @@ await test('dev-quality pack: five curated built-ins with metadata, guidelines a
     assert.match(skill.content, /Project rules and the host prompt take precedence/i, id + ' precedence')
   }
   for (const [id, pattern] of CHECKS) assert.match(byId.get(id)?.content ?? '', pattern, id + ': ' + String(pattern))
-  assert.equal(MAX_SKILL_CHARS, 42_000)
+  assert.equal(MAX_SKILL_CHARS, 56_000)
 })
 
 await test('frontend prompt: project rules + clean-code + TDD + design pack fit the budget', () => {
   const run = fullRun()
   const feRole = roleOf('frontend-dev')
-  assert.deepEqual(feRole.skillIds.slice(0, 6), ['frontend', 'clean-code', 'tdd', 'ui-ux-design', 'design-system', 'accessibility'])
+  assert.deepEqual(feRole.skillIds.slice(0, 6), ['frontend', 'clean-code', 'clean-readability', 'dry-kiss-solid-yagni', 'tdd', 'ui-ux-design'])
   assert.ok(feRole.skillIds.includes('frontend-testing'))
   const prompt = buildExpertPrompt({ run, task: taskOf(run, 'impl-frontend'), role: feRole, skills: expertSkills(run, 'impl-frontend') })
   for (const id of ['frontend', 'clean-code', 'tdd', 'ui-ux-design', 'design-system', 'accessibility']) assert.match(prompt, new RegExp('### Skill: ' + id), 'missing ' + id)
@@ -137,7 +137,7 @@ await test('frontend prompt: project rules + clean-code + TDD + design pack fit 
 await test('backend prompt: backend + clean-code + TDD + backend-testing + testing fit the budget', () => {
   const run = fullRun()
   const beRole = roleOf('backend-dev')
-  assert.deepEqual(beRole.skillIds, ['backend', 'clean-code', 'tdd', 'backend-testing', 'testing'])
+  assert.deepEqual(beRole.skillIds, ['backend', 'clean-code', 'clean-readability', 'dry-kiss-solid-yagni', 'tdd', 'backend-testing', 'testing'])
   const prompt = buildExpertPrompt({ run, task: taskOf(run, 'impl-backend'), role: beRole, skills: expertSkills(run, 'impl-backend') })
   for (const id of ['backend', 'clean-code', 'tdd', 'backend-testing', 'testing']) assert.match(prompt, new RegExp('### Skill: ' + id), 'missing ' + id)
   assert.match(prompt, /test-first|Red → Green → Refactor/i)
@@ -192,7 +192,7 @@ await test('coding QA/lead seeds: Playwright automation, test design and clean-c
   assert.match(taskOf(run, 'tests').description, /Playwright where available for UI\/E2E automation/)
   assert.match(acceptanceOf(run, 'tests'), /Test design follows requirements\/risks/)
   assert.match(acceptanceOf(run, 'tests'), /UI\/E2E automation uses Playwright where available/)
-  assert.match(taskOf(run, 'lead-review').description, /Review code quality, TDD and test automation/)
+  assert.match(taskOf(run, 'lead-review').description, /Review code quality, readability, principles, TDD and test automation/)
   assert.match(taskOf(run, 'lead-review').review.skillIds.join(','), /clean-code/)
   assert.match(acceptanceOf(run, 'lead-review'), /Clean-code, TDD and test-automation evidence is reviewed/)
 })

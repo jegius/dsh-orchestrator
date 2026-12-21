@@ -85,7 +85,7 @@ const CONTENT_CHECKS: readonly (readonly [string, RegExp])[] = [
 ]
 
 await test('design pack: five curated built-in skills with metadata, guidelines and references', () => {
-  assert.equal(skills.length, 25)
+  assert.equal(skills.length, 27)
   for (const id of DESIGN_IDS) {
     const skill = byId.get(id)
     assert.ok(skill !== undefined, 'missing skill ' + id)
@@ -96,7 +96,7 @@ await test('design pack: five curated built-in skills with metadata, guidelines 
     assert.ok(skill.tags.length >= 5, id + ' tags')
   }
   for (const [id, pattern] of CONTENT_CHECKS) assert.match(byId.get(id)?.content ?? '', pattern, id)
-  assert.equal(MAX_SKILL_CHARS, 42_000)
+  assert.equal(MAX_SKILL_CHARS, 56_000)
   assert.equal(MAX_SKILLS_PER_TASK, 4)
 })
 
@@ -114,7 +114,7 @@ await test('frontend prompt: project rules + design direction, design-system and
   const block = renderSkillBlock(expertSkills(run, 'impl-frontend'))
   assert.ok(block.length <= MAX_SKILL_CHARS + 400, 'skill block bounded: ' + String(block.length))
   assert.equal(selectSkillsForTask({ skillIds: DESIGN_IDS, roleId: 'frontend-dev' }, skills, roleOf('frontend-dev')).length, 4)
-  assert.deepEqual(roleOf('frontend-dev').skillIds.slice(0, 6), ['frontend', 'clean-code', 'tdd', 'ui-ux-design', 'design-system', 'accessibility'])
+  assert.deepEqual(roleOf('frontend-dev').skillIds.slice(0, 6), ['frontend', 'clean-code', 'clean-readability', 'dry-kiss-solid-yagni', 'tdd', 'ui-ux-design'])
   assert.ok(roleOf('solution-architect').skillIds.includes('ui-ux-design') && roleOf('solution-architect').skillIds.includes('design-system'))
   assert.ok(roleOf('system-analyst').skillIds.includes('ux-flows'))
   assert.ok(roleOf('tester').skillIds.includes('web-design-review') && roleOf('tester').skillIds.includes('accessibility'))
