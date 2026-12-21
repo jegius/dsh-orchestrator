@@ -19,6 +19,14 @@ export const FOLLOW_UP_CONTRACT = [
   'Do NOT add planning, lead_review or review tasks; do not assign work to a role outside its competence; the validator rejects the whole batch on any error.',
 ].join('\n')
 
+export const FOLLOW_UP_REQUESTS_CONTRACT = [
+  'Follow-up requests (all expert roles, optional): if you find a real gap that needs another role/agent, append ONE fenced json block to your artifact:',
+  '```json',
+  '{"followUpRequests":[{"kind":"fix","title":"Short actionable title","description":"What to do and what NOT to do","reason":"Evidence/why it is needed","targetRoleId":"backend-dev","scope":"server/","dependsOn":["tests"],"acceptanceCriteria":["Testable criterion"]}]}',
+  '```',
+  'Jev decides for each request whether to create it or skip it and which owner (role:stage) gets it; heuristic fallback applies when Jev is unavailable. Allowed kinds: fix, implementation, rootcause, testing, regression, reproduce, architecture, analysis. Use testing/regression when QA coverage or verification is missing after a change (an open QA task already covers it and the request is skipped; after QA ran, a new request becomes regression); use fix with targetRoleId/scope for a defect found in QA (the owning developer fixes it); use architecture/analysis when a design decision is needed. Rules: max 4 requests per artifact; finish what you can inside your own task/scope first; title + description are required; dependsOn is optional (default: this task; list existing task keys only); scope is a relative hint inside the workspace; acceptanceCriteria are optional (defaults generated); do not request planning/lead_review/review tasks or work outside the target role competence. New tasks are added to the backlog, reviewed normally, and must finish before lead-review/final.',
+].join('\n')
+
 export interface PipelineSeedSpec {
   key: string
   title: string
@@ -43,15 +51,17 @@ export function pipelineSeed(spec: PipelineSeedSpec): TaskSeed {
     reviewerRoleId: spec.reviewerRoleId ?? 'reviewer',
     skillIds: [...spec.reviewSkills],
   }
+  const expert = spec.roleId !== 'teamlead'
+  const followUp = 'Out-of-scope gaps or cross-role needs are filed as followUpRequests (Jev routes create/skip and owner) or explicitly reported; no work is taken outside the role competence.'
   return {
     key: spec.key,
     title: spec.title,
-    description: spec.description,
+    description: expert ? spec.description + '\n\n' + FOLLOW_UP_REQUESTS_CONTRACT : spec.description,
     roleId: spec.roleId,
     stage: spec.stage,
     dependsOnKeys: [...(spec.dependsOn ?? [])],
     skillIds: [...new Set(spec.skills)],
-    acceptanceCriteria: [...spec.acceptance],
+    acceptanceCriteria: [...spec.acceptance, ...(expert ? [followUp] : [])],
     writeScopes: [...spec.writeScopes],
     review,
     ...(spec.producesCode === true ? { producesCode: true } : {}),

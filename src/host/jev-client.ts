@@ -14,9 +14,7 @@
  *    explicit JEV_URL/baseUrl). AutoJev on :9527 is an LLM gateway, not
  *    System One; it is used only when mode is explicitly 'openai'.
  *  - heuristic: no network; routing falls back to core heuristics.
- *
- * The client never throws for an unavailable Jev: callers receive an attempt
- * with an error string and fall back to heuristics. Secrets are read from the
+ * The client never throws for an unavailable Jev: callers get an attempt with an error and fall back.
  * environment variable named by config.apiKeyEnv and never logged or stored.
  */
 import type {
@@ -458,26 +456,27 @@ export class JevClient {
 
   /** Ask Jev for a bounded routing decision. Never throws. */
   async decide(request: string, catalog: RouterCatalog): Promise<JevAttempt> {
+    let payload: JevRequestPayload
+    try {
+      payload = buildJevRequest(request, catalog)
+    } catch (error) {
+      const config = this.config()
+      const target = await this.resolveTarget(config.timeoutMs)
+      return { ok: false, status: this.statusFor(target, config.enabled && config.mode !== 'heuristic', defaultModelFor(config, target.mode)), error: `catalog-error: ${errorText(error)}` }
+    }
+    return this.decidePayload(payload)
+  }
+
+  /** Ask Jev with an explicit typed payload (routing + follow-up assignment). Never throws. */
+  async decidePayload(payload: JevRequestPayload): Promise<JevAttempt> {
     const config = this.config()
     const target = await this.resolveTarget(config.timeoutMs)
     const configured = Boolean(config.enabled && config.mode !== 'heuristic')
     const defaultModel = defaultModelFor(config, target.mode === 'openai' ? 'openai' : target.mode === 'decide' ? 'decide' : 'systemone')
     const status = this.statusFor(target, configured, defaultModel)
-    if (!config.enabled || config.mode === 'heuristic') {
-      return { ok: false, status, error: 'jev-disabled' }
-    }
-    if (!target.base || !target.endpoint) {
-      return { ok: false, status, error: 'no-endpoint' }
-    }
-    if (config.mode === 'auto' && !target.reachable) {
-      return { ok: false, status, error: 'unreachable' }
-    }
-    let payload: JevRequestPayload
-    try {
-      payload = buildJevRequest(request, catalog)
-    } catch (error) {
-      return { ok: false, status, error: `catalog-error: ${errorText(error)}` }
-    }
+    if (!config.enabled || config.mode === 'heuristic') return { ok: false, status, error: 'jev-disabled' }
+    if (!target.base || !target.endpoint) return { ok: false, status, error: 'no-endpoint' }
+    if (config.mode === 'auto' && !target.reachable) return { ok: false, status, error: 'unreachable' }
     const started = Date.now()
     const endpoint = target.endpoint
     const baseUrl = target.base

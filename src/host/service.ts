@@ -98,7 +98,7 @@ import { createRunUsageHandle } from './run-usage.ts'
 import { createTaskProgress } from './task-progress.ts'
 import { bootResumeRun, effectiveRoleForTask, recoverStalledTask, resumeStalledOnBoot } from './stall-recovery.ts'
 import { createRoleGuard } from './role-guard.ts'
-import { applyLeadFollowUps } from './lead-additions.ts'
+import { applyTaskFollowUps } from './task-followups.ts'
 import { withDeadline } from './deadline.ts'
 import { initRunDelivery, onTaskPassed, prepareTaskPullRequests } from './pr-delivery.ts'
 import { completeDeliveryAfterGate } from './pr-merge.ts'
@@ -769,9 +769,7 @@ export class OrchestratorService extends Service {
         this.emit(run, 'task.blocked', 'Task blocked: ' + decision.reasons.join('; '), taskId, { outcome: decision.outcome, round })
       }
       onTaskPassed({ run, task, now: nowIso(), emit: (type, message, data) => { this.emit(run, type, message, taskId, data) }, persist: () => this.persist(run) })
-      if (task.roleId === 'teamlead' && (task.stage === 'planning' || task.stage === 'lead_review')) {
-        await applyLeadFollowUps({ run, task, roles: this.store.getRoles(), now: nowIso(), emit: (type, message, addedTaskId, data) => { this.emit(run, type, message, addedTaskId, data) }, persist: () => this.persist(run) })
-      }
+      await applyTaskFollowUps({ run, task, roles: this.store.getRoles(), jev: this.jevClient, now: nowIso(), emit: (type, message, addedTaskId, data) => { this.emit(run, type, message, addedTaskId, data) }, persist: () => this.persist(run) })
       await this.persist(run)
     } catch (error) {
       if (signal.aborted || isCancelledRun(run) || this.shuttingDown) return
