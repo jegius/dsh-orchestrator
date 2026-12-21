@@ -8,6 +8,7 @@
  */
 import { DESIGN_ONLY_STAGES } from './competencies.ts'
 import type { AgentTraceEvent } from './agent-trace.ts'
+import { awkViolation, findViolation } from './execution-find.ts'
 
 const TICK = String.fromCodePoint(96)
 const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
@@ -25,9 +26,6 @@ const GIT_BLOCKED: ReadonlySet<string> = new Set([
   'cherry-pick', 'stash', 'apply', 'am', 'rm', 'mv', 'init', 'clone', 'config', 'tag', 'branch', 'remote', 'submodule', 'worktree',
 ])
 const RUN_CODE_TOOLS: ReadonlySet<string> = new Set(['run_code', 'run_js', 'execute_code'])
-const AWK_DANGEROUS: readonly RegExp[] = [
-  /\bsystem\s*\(/, /\bgetline\b/, /\bENVIRON\b/, /(?:^|\s)-f(?:\s|$)/, /(?:^|\s)--file\b/, /\b(?:print|printf)\b[^;\n]*(?:>>?|\|)/,
-]
 
 /** Remove heredoc bodies (their text is file content, not shell commands); keeps the opening line and trailing lines. */
 function stripHeredocBodies(command: string): string {
@@ -196,13 +194,6 @@ function scopedFileOpViolation(base: string, args: readonly string[], scopes: re
   return bad === undefined ? undefined : base + ' target "' + bad + '" is outside the allowed write scopes ' + scopeHint(scopes)
 }
 
-function awkViolation(segment: string): string | undefined {
-  for (const pattern of AWK_DANGEROUS) {
-    if (pattern.test(segment)) return 'awk program is not read-only (system/getline/output redirection/file script are blocked)'
-  }
-  return undefined
-}
-
 function gitViolation(args: readonly string[]): string | undefined {
   if (args.some(arg => GIT_BLOCKED.has(arg))) return 'git write/mutating command'
   if (args.some(arg => GIT_ALLOWED.has(arg))) return undefined
@@ -212,7 +203,7 @@ function gitViolation(args: readonly string[]): string | undefined {
 function commandSpecificViolation(base: string, args: readonly string[], segment: string, scopes: readonly string[]): string | undefined {
   if (base === 'awk') return awkViolation(segment)
   if (base === 'sed') return sedViolation(args, scopes)
-  if (base === 'find' && args.some(arg => arg === '-exec' || arg === '-execdir' || arg === '-ok' || arg === '-delete' || arg.startsWith('-fprint'))) return 'find with -exec/-delete writes or executes'
+  if (base === 'find') return findViolation(args)
   return base === 'git' ? gitViolation(args) : undefined
 }
 

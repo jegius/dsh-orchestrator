@@ -65,7 +65,7 @@ await test('bashViolation blocks code execution, prototypes, oracles, tests and 
     ['git commit -m "x"', /git write/],
     ['rm -rf /tmp/probe.js', /rm/],
     ['curl https://example.com', /curl/],
-    ['find . -exec node {} ;', /find with -exec/],
+    ['find . -exec node {} ;', /find -exec may only run read-only inspection commands/],
     ['awk "BEGIN{system(\"node -e 1\")}"', /awk/],
     ['echo $(node -e 1)', /command substitution/],
   ]
@@ -121,6 +121,9 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     'mv docs/design/a.md docs/design/b.md',
     'rm docs/design/old.md',
     'cp -r docs/design/a docs/design/b',
+    'find docs/design docs/architecture -type f -exec ls -la {} \\; ; echo ---; ls docs',
+    'find docs -name "*.md" -exec wc -l {} +',
+    'find docs -type f -exec grep -n "draft" {} \\;',
   ]
   for (const command of allowed) assert.equal(bashViolation(command, scopes), undefined, command)
   const blocked: [string, RegExp][] = [
@@ -134,6 +137,11 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     ['mv leetcode-2060/DESIGN.md docs/design/x.md', /mv target .*outside the allowed write scopes/],
     ['rm src/x.js', /rm target .*outside the allowed write scopes/],
     ['rm docs', /rm target .*outside the allowed write scopes/],
+    ['find . -exec node -e 1 {} \\;', /find -exec may only run read-only inspection commands/],
+    ['find . -exec rm {} \\;', /find -exec may only run read-only inspection commands/],
+    ['find . -exec sh -c "node -e 1" {} \\;', /find -exec may only run read-only inspection commands/],
+    ['find docs -delete', /find -delete writes files/],
+    ['find docs -exec awk \'BEGIN{system(\"x\")}\' {} \\;', /awk program is not read-only/],
   ]
   for (const [command, expected] of blocked) {
     const problem = bashViolation(command, scopes)

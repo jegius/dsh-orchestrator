@@ -157,7 +157,7 @@ function prTesterBlock(run: Run, task: Task): string[] {
   if (prs.length > 0) {
     lines.push('- PRs currently in the run (code/test changes under test):')
     lines.push(...prListLines(prs))
-    lines.push('- QA tests the integrated workspace (which contains the PR changes); evidence must cover the PR changes as a whole, existing app regression and adjacent flows. Report defects against the PR/task; do not modify production code.')
+    lines.push('- QA tests the integrated workspace (which contains the PR changes); start/run the application where runnable and exercise real user/API/E2E flows (HTTP or headless browser/Playwright); evidence must cover the PR changes as a whole, existing app regression and adjacent flows. Put runtime artifacts in test-results/, tmp/ or data/ and stop test servers. Report defects against the PR/task; do not modify production code.')
   }
   return lines
 }

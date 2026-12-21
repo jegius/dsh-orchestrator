@@ -14,9 +14,9 @@ import type { AgentTraceEvent } from '../core/agent-trace.ts'
 const EXCLUDED_DIRS: ReadonlySet<string> = new Set([
   '.git', 'node_modules', 'dist', 'lib', 'build', 'coverage', 'test-results', 'playwright-report',
   '.next', '.nuxt', 'target', 'vendor', '__pycache__', '.venv', 'venv', '.cache', '.idea', '.vscode',
-  '.dsh', 'data', 'tmp', '.tmp', 'artifacts',
+  '.dsh', 'data', 'tmp', '.tmp', 'artifacts', 'logs', 'uploads', 'storage', 'test-artifacts',
 ])
-const EXCLUDED_FILE = /\.(?:tsbuildinfo|log)$/
+const EXCLUDED_FILE = /\.(?:tsbuildinfo|log|pid|tmp|db|sqlite3?|db-journal|db-wal|db-shm|sqlite-journal)$/
 const MAX_FILES = 20_000
 
 interface FileStamp {

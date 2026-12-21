@@ -28,13 +28,14 @@ function bugfixPlan(input: PipelineInput): TaskSeed {
 function reproduceSeed(input: PipelineInput): TaskSeed {
   return pipelineSeed({
     key: 'reproduce', title: 'QA: reproduce and characterize the defect', roleId: 'tester', stage: 'reproduce',
-    description: 'Reproduce the defect in the real application flow/context from the report, identify the failing path and record exact reproduction steps, expected vs actual behavior, affected entry points and app-level impact (adjacent flows/callers). Add a minimal failing reproduction/regression test in the test scope. Do NOT modify production code or fix the defect; hand off reproduction steps and the failing test to the developer.\n\n' + input.ctx,
+    description: 'Reproduce the defect in the real application flow/context from the report: start/run the application where it is runnable (server/dev server/CLI, HTTP or headless browser/Playwright where available), identify the failing path and record exact reproduction steps, expected vs actual behavior, affected entry points and app-level impact (adjacent flows/callers). Add a minimal failing reproduction/regression test in the test scope. Do NOT modify production code or fix the defect; hand off reproduction steps and the failing test to the developer.\n\n' + input.ctx,
     dependsOn: ['plan'], skills: input.taskSkillIds, writeScopes: TEST_TASK_SCOPES, reviewSkills: TEST_REVIEW,
     producesCode: true, requireDiff: true,
     acceptance: [
       'The defect is reproduced (or a precise reproduction gap is documented) with expected vs actual behavior and affected paths.',
       'A minimal reproduction/regression test exists in the test scope and fails on the current code (or the reproduction gap explains why not).',
       'Reproduction reflects the real application flow and impact (not only an isolated unit snippet); app-level impact is recorded.',
+      'The application was actually run where runnable and the failing flow exercised (server/CLI/HTTP or headless browser/Playwright); commands/URLs/outputs recorded.',
       'No production code is modified by QA.',
     ],
   })
@@ -73,12 +74,13 @@ function fixSeed(input: PipelineInput, roleId: string): TaskSeed {
 function regressionSeed(input: PipelineInput): TaskSeed {
   return pipelineSeed({
     key: 'regression', title: 'QA: regression test and verification', roleId: 'tester', stage: 'regression',
-    description: 'Add the regression test for the reproduced defect (it must fail without the fix and pass with it), run the reproduction AND broader application-level checks — existing test suite/build/typecheck, adjacent flows and blast-radius checks — inspect the diff for unintended changes, and confirm the original expected behavior and that the rest of the app still works. Do NOT modify production code or fix defects; report failures honestly. Hand off tests and evidence to the teamlead.\n\n' + input.ctx,
+    description: 'Add the regression test for the reproduced defect (it must fail without the fix and pass with it), run the reproduction AND broader application-level checks — existing test suite/build/typecheck, adjacent flows, real app flow (start server/CLI/headless browser where available) and blast-radius checks — inspect the diff for unintended changes, and confirm the original expected behavior and that the rest of the app still works. Do NOT modify production code or fix defects; report failures honestly. Hand off tests and evidence to the teamlead.\n\n' + input.ctx,
     dependsOn: ['fix'], skills: input.taskSkillIds, writeScopes: TEST_TASK_SCOPES, reviewSkills: TEST_REVIEW,
     producesCode: true, requireDiff: true,
     acceptance: [
       'The original reproduction passes, the regression test is present and would fail without the fix.',
       'Existing app checks/tests were run (existing suite/build/typecheck or closest available) and adjacent flows exercised; results recorded or unavailability justified.',
+      'The application was actually run where runnable (server/CLI/HTTP or headless browser/Playwright) and the regression/real flow exercised; commands/URLs/outputs recorded.',
       'The diff has no unrelated behavior changes or debug leftovers; app-level regressions are reported with evidence.',
       'Small PRs (fix and tests) are verified as a set; QA evidence covers the PR changes and existing app regression/blast radius.',
       'No production code is modified by QA; defects/failures are reported with evidence.',
