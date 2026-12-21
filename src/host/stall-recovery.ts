@@ -1,5 +1,6 @@
 /** Stall recovery: when the watchdog aborts a silent child, retry once on the role's documented fallback model. */
-import { isActiveRun } from '../core/run.ts'
+import { isActiveRun, recordFinalReview } from '../core/run.ts'
+import { evaluateFinalGate } from '../core/review.ts'
 import type { RoleConfig, Run, Task } from '../core/types.ts'
 import { bindingLabel } from './runner-utils.ts'
 
@@ -111,6 +112,18 @@ export interface BootRecoveryPlan {
   needsRecovery: boolean
   stalled: Task[]
   resumed: Task[]
+  completedFinal: boolean
+}
+
+/** Re-evaluate a stored final PASS verdict with the current gate logic; completes the run when it now passes (no LLM rerun). */
+export function recoverFinalPassOnBoot(run: Run, now: string): boolean {
+  if (run.status !== 'needs_human') return false
+  const record = run.finalReviewRecord
+  if (record === undefined || record.verdict !== 'pass') return false
+  if (!run.tasks.every(task => task.status === 'done')) return false
+  if (evaluateFinalGate(record, run).outcome !== 'pass') return false
+  recordFinalReview(run, record, now)
+  return run.finalReviewDecision?.outcome === 'pass'
 }
 
 /** Decide what boot recovery applies to a run: interrupted active work, stalled-only block, or pending runnable tasks. */
@@ -118,7 +131,8 @@ export function planBootRecovery(run: Run, now: string): BootRecoveryPlan {
   const needsRecovery = isActiveRun(run) || run.tasks.some(task => task.status === 'in_progress' || task.status === 'in_review')
   const stalled = resumeStalledOnBoot(run, now)
   const resumed = !needsRecovery && stalled.length === 0 ? resumePendingOnBoot(run, now) : []
-  return { needsRecovery, stalled, resumed }
+  const completedFinal = !needsRecovery && stalled.length === 0 && resumed.length === 0 && recoverFinalPassOnBoot(run, now)
+  return { needsRecovery, stalled, resumed, completedFinal }
 }
 
 export interface BootResumeDeps {

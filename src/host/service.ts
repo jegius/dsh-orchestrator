@@ -215,6 +215,7 @@ export class OrchestratorService extends Service {
     const runs = this.store.getRuns()
     for (const run of runs) {
       const plan = planBootRecovery(run, nowIso())
+      if (plan.completedFinal) { this.emit(run, 'run.completed', 'Final gate re-evaluated on boot: pass', undefined, { tasks: run.tasks.length }); await this.persist(run); continue }
       if (!plan.needsRecovery && plan.stalled.length === 0 && plan.resumed.length === 0) continue
       try {
         if (plan.needsRecovery) recoverInterruptedRun(run, nowIso())

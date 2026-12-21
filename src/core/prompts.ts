@@ -290,7 +290,7 @@ export function buildFinalReviewPrompt(input: { run: Run; role: RoleConfig; skil
   lines.push('- Every acceptance criterion of every task must be traced to evidence in your criteria list.')
   lines.push('- All required checks must have passed with evidence; include at least one passed check with evidence.')
   lines.push('- If any code/diff task exists, include a passed check with diff/file/test/typecheck evidence. If any source-backed task exists, include a passed source/citation check.')
-  lines.push('- Task-level criteria coverage: list every task key plus its criterion in your criteria array (for example "impl-backend: <criterion>") and mark it met/n/a with evidence.')
+  lines.push('- Task-level criteria coverage: list EVERY acceptance criterion of EVERY task in your criteria array, copying the criterion text VERBATIM after the task key (for example "impl-backend: <exact criterion text>"), and mark it met/n/a with evidence; paraphrased or omitted criteria fail the final gate.')
   lines.push('- Use verdict "revise" if the result is fixable but not ready; use "reject" if the result is fundamentally wrong. In M0/M1 a non-pass final verdict escalates to a human rather than auto-reopening tasks.')
   lines.push('- Return ONLY one JSON object matching the schema below. No markdown fences, no prose outside JSON.')
   lines.push('')

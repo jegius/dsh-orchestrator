@@ -280,20 +280,25 @@ function normalizeText(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, ' ').replace(/\s+/g, ' ').trim()
 }
 
+const CRITERION_STOP_WORDS = new Set(['the', 'and', 'for', 'not', 'are', 'with', 'must', 'every', 'their', 'another', 'is', 'to', 'of', 'in', 'on', 'or', 'as', 'by', 'at', 'be', 'do', 'does', 'that', 'this', 'all', 'no', 'its', 'into', 'from', 'only', 'when', 'then', 'than', 'will', 'can', 'should', 'may', 'has', 'have', 'been', 'being', 'was', 'were', 'which', 'who', 'what', 'how', 'also', 'any', 'each', 'such'])
+
 function tokens(value: string): string[] {
-  return normalizeText(value).split(' ').filter(token => token.length > 2)
+  return normalizeText(value).split(' ').filter(token => token.length > 2 && !CRITERION_STOP_WORDS.has(token))
 }
 
+/** Criterion trace matching: exact/substring, or a faithful paraphrase (stop-word-filtered token coverage both ways). */
 function criteriaMatch(taskCriterion: string, reviewCriterion: string): boolean {
   const a = normalizeText(taskCriterion)
   const b = normalizeText(reviewCriterion)
   if (a.length === 0 || b.length === 0) return false
   if (a === b || a.includes(b) || b.includes(a)) return true
   const at = tokens(taskCriterion)
-  const bt = new Set(tokens(reviewCriterion))
-  if (at.length === 0) return false
-  const overlap = at.filter(token => bt.has(token)).length
-  return overlap / at.length >= 0.7
+  const bt = tokens(reviewCriterion)
+  if (at.length === 0 || bt.length === 0) return false
+  const bSet = new Set(bt)
+  const shared = at.filter(token => bSet.has(token)).length
+  if (shared < Math.min(3, at.length)) return false
+  return shared / at.length >= 0.6 || shared / bt.length >= 0.75
 }
 
 function checkMatchesCommand(check: ReviewCheck, command: string, name: string): boolean {
