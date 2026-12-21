@@ -113,17 +113,23 @@ export interface BootRecoveryPlan {
   stalled: Task[]
   resumed: Task[]
   completedFinal: boolean
+  action: 'skip' | 'complete' | 'recover'
 }
 
 /** Re-evaluate a stored final PASS verdict with the current gate logic; completes the run when it now passes (no LLM rerun). */
 export function recoverFinalPassOnBoot(run: Run, now: string): boolean {
   if (run.status !== 'needs_human') return false
   const record = run.finalReviewRecord
-  if (record === undefined || record.verdict !== 'pass') return false
+  if (record?.verdict !== 'pass') return false
   if (!run.tasks.every(task => task.status === 'done')) return false
   if (evaluateFinalGate(record, run).outcome !== 'pass') return false
   recordFinalReview(run, record, now)
   return run.finalReviewDecision?.outcome === 'pass'
+}
+
+function recoveryAction(needsRecovery: boolean, stalled: readonly Task[], resumed: readonly Task[], completedFinal: boolean): BootRecoveryPlan['action'] {
+  if (completedFinal) return 'complete'
+  return needsRecovery || stalled.length > 0 || resumed.length > 0 ? 'recover' : 'skip'
 }
 
 /** Decide what boot recovery applies to a run: interrupted active work, stalled-only block, or pending runnable tasks. */
@@ -132,7 +138,7 @@ export function planBootRecovery(run: Run, now: string): BootRecoveryPlan {
   const stalled = resumeStalledOnBoot(run, now)
   const resumed = !needsRecovery && stalled.length === 0 ? resumePendingOnBoot(run, now) : []
   const completedFinal = !needsRecovery && stalled.length === 0 && resumed.length === 0 && recoverFinalPassOnBoot(run, now)
-  return { needsRecovery, stalled, resumed, completedFinal }
+  return { needsRecovery, stalled, resumed, completedFinal, action: recoveryAction(needsRecovery, stalled, resumed, completedFinal) }
 }
 
 export interface BootResumeDeps {

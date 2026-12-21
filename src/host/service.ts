@@ -43,7 +43,6 @@ import {
   parseReviewText, promoteReadyTasks,
   recordFinalReview,
   recordReview,
-  recoverInterruptedRun,
   routeFromJev,
   submitArtifact,
 } from '../core/index.ts'
@@ -95,7 +94,8 @@ import { createChatSession as createChatSessionOp, selectChatSession as selectCh
 import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
 import { createTaskProgress } from './task-progress.ts'
-import { bootResumeRun, effectiveRoleForTask, planBootRecovery, recoverStalledTask } from './stall-recovery.ts'
+import { effectiveRoleForTask, recoverStalledTask } from './stall-recovery.ts'
+import { recoverRunsOnBoot } from './boot-recovery.ts'
 import { createRoleGuard } from './role-guard.ts'
 import { applyTaskFollowUps } from './task-followups.ts'
 import { deliverTaskChanges } from './git-delivery.ts'
@@ -213,17 +213,12 @@ export class OrchestratorService extends Service {
   }
   private async recoverRuns(): Promise<void> {
     const runs = this.store.getRuns()
-    for (const run of runs) {
-      const plan = planBootRecovery(run, nowIso())
-      if (plan.completedFinal) { this.emit(run, 'run.completed', 'Final gate re-evaluated on boot: pass', undefined, { tasks: run.tasks.length }); await this.persist(run); continue }
-      if (!plan.needsRecovery && plan.stalled.length === 0 && plan.resumed.length === 0) continue
-      try {
-        if (plan.needsRecovery) recoverInterruptedRun(run, nowIso())
-        await bootResumeRun(plan.stalled, { emitTask: (type, message, taskId) => { this.emit(run, type, message, taskId) }, emitRun: (type, message, data) => { this.emit(run, type, message, undefined, data) }, persist: () => this.persist(run), drive: () => { this.drive(run.id) } }, plan.resumed)
-      } catch (error) {
-        console.warn('[dsh-orchestrator] failed to recover run ' + run.id + ': ' + errorMessage(error))
-      }
-    }
+    await recoverRunsOnBoot(runs, {
+      now: nowIso,
+      emit: (run, type, message, data) => { this.emit(run, type, message, undefined, data) },
+      persist: run => this.persist(run),
+      drive: runId => { this.drive(runId) },
+    })
     const active = this.store.getActiveRunId()
     if (active && this.store.getRun(active)) this.activeRunId = active
     else if (runs[0]) this.activeRunId = runs[0].id
