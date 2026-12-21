@@ -6,7 +6,7 @@ import type { OrchestratorClient } from './api.ts'
 import { ArtifactFileView } from './ArtifactFileView.tsx'
 import { ArtifactProjectTree } from './ArtifactProjectTree.tsx'
 import type { BoardArtifactEntry } from './board-artifacts-model.ts'
-import { classifyArtifact, isCodeFile, isDocTask, isManifestPath, sourcePathOf, taskBundleFiles, type ArtifactViewMode } from './artifact-kinds.ts'
+import { classifyArtifact, isDocTask, isHighlightedArtifactFile, sourcePathOf, taskBundleFiles, type ArtifactViewMode } from './artifact-kinds.ts'
 import { Icon } from './icons.tsx'
 import { describeError } from './model.ts'
 import type { Lang, Translate } from './strings.ts'
@@ -63,7 +63,7 @@ function isDocEntry(entry: BoardArtifactEntry, task: Task | undefined): boolean 
 }
 
 function projectCodeFiles(kind: ReturnType<typeof classifyArtifact>): string[] {
-  return kind.projectFiles.map(sourcePathOf).filter(file => isCodeFile(file) || isManifestPath(file))
+  return kind.projectFiles.map(sourcePathOf).filter(isHighlightedArtifactFile)
 }
 
 function buildPlan(entry: BoardArtifactEntry, run: Run, bundleFiles: readonly string[], task: Task | undefined): PreviewPlan {

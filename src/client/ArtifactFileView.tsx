@@ -1,7 +1,8 @@
-/** Rendered artifact file view: Markdown viewer for .md, highlighted code output for source files, plain text fallback. */
+/** Rendered artifact file view: Markdown viewer for .md, highlighted code/config for source/manifest files, plain text fallback. */
 import type { ReactElement } from 'react'
 import { agentTraceCopy } from './agent-trace-strings.ts'
-import { isCodeFile, isMarkdownFile } from './artifact-kinds.ts'
+import { isHighlightedArtifactFile, isMarkdownFile } from './artifact-kinds.ts'
+import { artifactLanguageFor } from './artifact-language.ts'
 import { Icon } from './icons.tsx'
 import type { Lang, Translate } from './strings.ts'
 import { TraceCodeBlock } from './TraceCodeBlock.tsx'
@@ -41,11 +42,11 @@ export function ArtifactFileView({ file, content, lang, t, truncated }: Artifact
       </div>
     )
   }
-  if (isCodeFile(file)) {
+  if (isHighlightedArtifactFile(file)) {
     return (
       <div className="orch-artifact-rendered orch-artifact-code" data-file-kind="code" data-file={file}>
         <FileMeta icon="code" label={t('artifact.codeOutput')} file={file} truncated={truncated} t={t} />
-        <TraceCodeBlock text={content} language={undefined} copy={copy} badge={fileName(file)} />
+        <TraceCodeBlock text={content} language={artifactLanguageFor(file)} copy={copy} badge={fileName(file)} />
       </div>
     )
   }

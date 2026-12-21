@@ -2,7 +2,7 @@
 import { useMemo, useState, type DragEvent, type ReactElement, type RefObject, type SyntheticEvent } from 'react'
 import type { ArtifactReadResponse } from '../core/protocol.ts'
 import { ArtifactFileView } from './ArtifactFileView.tsx'
-import { isCodeFile, isMarkdownFile, type ArtifactViewMode } from './artifact-kinds.ts'
+import { isHighlightedArtifactFile, isMarkdownFile, type ArtifactViewMode } from './artifact-kinds.ts'
 import { Icon } from './icons.tsx'
 import {
   anchorLabel,
@@ -201,12 +201,12 @@ function PendingComments({ t, composer, busy }: { t: Translate; composer: Artifa
 
 function renderedView(read: ArtifactReadResponse | null): boolean {
   const file = read?.file ?? ''
-  return file !== '' && (isMarkdownFile(file) || isCodeFile(file))
+  return file !== '' && (isMarkdownFile(file) || isHighlightedArtifactFile(file))
 }
 
 function RenderedFile({ t, lang, read, copy }: { t: Translate; lang: Lang; read: ArtifactReadResponse; copy: ArtifactViewerCopy }): ReactElement | null {
   const file = read.file ?? ''
-  if (file === '' || (!isMarkdownFile(file) && !isCodeFile(file))) return null
+  if (file === '' || (!isMarkdownFile(file) && !isHighlightedArtifactFile(file))) return null
   return (
     <div className="orch-artifact-rendered-body">
       <ArtifactFileView file={file} content={read.content} lang={lang} t={t} truncated={read.truncated} />
@@ -231,8 +231,7 @@ function Content({ t, copy, lang, read, loading, loadError, composer, onRetry }:
     )
   }
   if (read === null) return <div className="orch-artifact-state" role="status">{copy.treeEmpty}</div>
-  const rendered = <RenderedFile t={t} lang={lang} read={read} copy={copy} />
-  if (rendered !== null) return rendered
+  if (renderedView(read)) return <RenderedFile t={t} lang={lang} read={read} copy={copy} />
   return <Reader t={t} content={read.content} onSelect={composer.onSelect} onBeginComment={composer.onBeginComment} />
 }
 

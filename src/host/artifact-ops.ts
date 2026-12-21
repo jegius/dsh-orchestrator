@@ -2,6 +2,7 @@
 import type { EditorChoice } from '../core/types.ts'
 import type { ArtifactOpenRequest, ArtifactOpenResponse, ArtifactReadRequest, ArtifactReadResponse } from '../core/protocol.ts'
 import { ensureArtifactBundle, readBundleFile, type ArtifactBundle } from './artifact-bundle.ts'
+import { defaultArtifactFile } from '../core/artifact-kinds.ts'
 import { OrchestratorError, badRequest, notFound } from './errors.ts'
 import { errorMessage, execFileAsync, resolveEditorApp } from './service-helpers.ts'
 import type { StateStore } from './store.ts'
@@ -30,8 +31,9 @@ export async function readArtifactOp(store: StateStore, input: ArtifactReadReque
   if (run.artifact === undefined) throw badRequest('Run has no final artifact yet.')
   if (input.file !== undefined) requireOptionalFile(input.file)
   const bundle = await ensureArtifactBundle(store.getRootDir(), run)
-  const result = await readBundleFile(bundle, input.file)
-  if (!result.ok) throw artifactReadError(result.reason, input.file ?? bundle.mainFile)
+  const requested = input.file ?? defaultArtifactFile(bundle.files, run) ?? bundle.mainFile
+  const result = await readBundleFile(bundle, requested)
+  if (!result.ok) throw artifactReadError(result.reason, requested)
   const file = result.file
   return {
     runId: run.id, title: file.title, kind: file.kind, file: file.rel, content: file.content, truncated: file.truncated,

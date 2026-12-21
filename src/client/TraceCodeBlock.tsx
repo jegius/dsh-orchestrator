@@ -6,6 +6,7 @@ import { TraceCopyButton } from './TraceCopyButton.tsx'
 
 const LANGUAGE_LABEL: Record<TraceLanguage, string> = {
   ts: 'TypeScript', js: 'JavaScript', json: 'JSON', bash: 'Shell', python: 'Python', html: 'HTML', css: 'CSS', md: 'Markdown', text: 'Text',
+  go: 'Go', java: 'Java', c: 'C', cpp: 'C++', csharp: 'C#', rust: 'Rust', ruby: 'Ruby', php: 'PHP', sql: 'SQL', yaml: 'YAML', toml: 'TOML', xml: 'XML', kotlin: 'Kotlin', swift: 'Swift', scala: 'Scala', dockerfile: 'Dockerfile', makefile: 'Makefile',
 }
 
 export interface TraceCodeBlockProps {

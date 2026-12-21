@@ -1,6 +1,6 @@
 /** Lightweight IDEA-style syntax highlighter for trace code blocks (no dependencies; pure). */
 export type TraceTokenKind = 'plain' | 'kw' | 'str' | 'num' | 'com' | 'fn' | 'key' | 'type' | 'tag' | 'attr' | 'ann' | 'op' | 'punc'
-export type TraceLanguage = 'ts' | 'js' | 'json' | 'bash' | 'python' | 'html' | 'css' | 'md' | 'text'
+export type TraceLanguage = 'ts' | 'js' | 'json' | 'bash' | 'python' | 'html' | 'css' | 'md' | 'text' | 'go' | 'java' | 'c' | 'cpp' | 'csharp' | 'rust' | 'ruby' | 'php' | 'sql' | 'yaml' | 'toml' | 'xml' | 'kotlin' | 'swift' | 'scala' | 'dockerfile' | 'makefile'
 
 export interface TraceToken {
   kind: TraceTokenKind
@@ -18,9 +18,13 @@ const BUILTIN_TYPES = new Set(['string', 'number', 'boolean', 'bigint', 'symbol'
 const EXTENSION_LANGUAGES: Record<string, TraceLanguage> = {
   ts: 'ts', tsx: 'ts', mts: 'ts', cts: 'ts', js: 'js', jsx: 'js', mjs: 'js', cjs: 'js', json: 'json', jsonc: 'json',
   sh: 'bash', bash: 'bash', zsh: 'bash', py: 'python', html: 'html', htm: 'html', svg: 'html', css: 'css', scss: 'css', md: 'md', markdown: 'md', mdx: 'md',
+  go: 'go', java: 'java', c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp', cxx: 'cpp', hpp: 'cpp', hh: 'cpp', cs: 'csharp', rs: 'rust', rb: 'ruby', php: 'php', sql: 'sql',
+  yaml: 'yaml', yml: 'yaml', toml: 'toml', xml: 'xml', kt: 'kotlin', kts: 'kotlin', swift: 'swift', scala: 'scala', gradle: 'java', groovy: 'java', ini: 'toml', conf: 'toml', env: 'toml',
 }
 const LANGUAGE_ALIASES: Record<string, TraceLanguage> = {
   typescript: 'ts', javascript: 'js', shell: 'bash', sh: 'bash', zsh: 'bash', py: 'python', jsonc: 'json', markdown: 'md', plaintext: 'text', txt: 'text', text: 'text',
+  golang: 'go', 'c++': 'cpp', cplusplus: 'cpp', 'c#': 'csharp', cs: 'csharp', rust: 'rust', rs: 'rust', ruby: 'ruby', rb: 'ruby', php: 'php', sql: 'sql', yaml: 'yaml', yml: 'yaml',
+  toml: 'toml', xml: 'xml', kotlin: 'kotlin', kt: 'kotlin', swift: 'swift', scala: 'scala', docker: 'dockerfile', dockerfile: 'dockerfile', make: 'makefile', makefile: 'makefile', groovy: 'java',
 }
 const MULTI_OPS = new Set(['=>', '===', '!==', '==', '!=', '<=', '>=', '&&', '||', '??', '?.', '+=', '-=', '*=', '/='])
 const SINGLE_OP = /^[-+*/%=<>!&|^~?:]$/
@@ -33,6 +37,17 @@ const JS_PATTERN = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'
 const SHELL_PATTERN = /(#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|((?!))|(\b0x[\da-fA-F]+\b|\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?\b)|(@[A-Za-z_]\w*)|([A-Za-z_$][\w$]*)|(=>|===|!==|==|!=|<=|>=|&&|\|\||\?\?|\?\.|\+=|-=|\*=|\/=|[-+*\/%=<>!&|^~?:;,.(){}[\]])/g
 const JSON_PATTERN = /((?!))|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|((?!))|(\b0x[\da-fA-F]+\b|\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?\b)|(@[A-Za-z_]\w*)|([A-Za-z_$][\w$]*)|(=>|===|!==|==|!=|<=|>=|&&|\|\||\?\?|\?\.|\+=|-=|\*=|\/=|[-+*\/%=<>!&|^~?:;,.(){}[\]])/g
 const HTML_PATTERN = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\u0060(?:\\.|[^\u0060\\])*\u0060)|(<\/?[A-Za-z][\w-]*)|(\b0x[\da-fA-F]+\b|\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?\b)|(@[A-Za-z_]\w*)|([A-Za-z_$][\w$]*)|(=>|===|!==|==|!=|<=|>=|&&|\|\||\?\?|\?\.|\+=|-=|\*=|\/=|[-+*\/%=<>!&|^~?:;,.(){}[\]])/g
+
+const SQL_PATTERN = /(--[^\n]*|\/\*[\s\S]*?\*\/)|('(?:''|[^'])*'|"(?:\\.|[^"\\])*")|((?!))|(\b\d[\d_]*(?:\.\d+)?\b)|((?!))|([A-Za-z_][\w$]*)|(<=|>=|<>|!=|::|\|\||[-+*\/%=<>!&|^~?:;,.(){}[\]])/g
+const YAML_PATTERN = /(#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:''|[^'])*')|((?!))|(\b\d[\d_]*(?:\.\d+)?\b)|((?!))|([A-Za-z_][\w.-]*)|(:|[-+*\/%=<>!&|^~?:;,.(){}[\]])/g
+const TOML_PATTERN = /(#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:''|[^'])*')|((?!))|(\b\d[\d_]*(?:\.\d+)?\b)|((?!))|([A-Za-z_][\w.-]*)|(=|[-+*\/%=<>!&|^~?:;,.(){}[\]])/g
+const CLIKE_KEYWORDS = new Set([...JS_KEYWORDS, 'func', 'package', 'defer', 'go', 'chan', 'map', 'range', 'select', 'struct', 'fallthrough', 'int', 'long', 'short', 'double', 'float', 'char', 'byte', 'boolean', 'bool', 'unsigned', 'signed', 'size_t', 'auto', 'namespace', 'using', 'template', 'typename', 'virtual', 'override', 'final', 'abstract', 'implements', 'extends', 'internal', 'open', 'suspend', 'data', 'sealed', 'companion', 'when', 'is', 'as', 'fun', 'val', 'object', 'init', 'deinit', 'guard', 'protocol', 'extension', 'throw', 'throws', 'try', 'catch', 'finally', 'fn', 'let', 'mut', 'pub', 'impl', 'trait', 'use', 'mod', 'match', 'loop', 'Some', 'None', 'Ok', 'Err', 'self', 'Self', 'move', 'where', 'echo', 'require', 'require_once', 'include', 'foreach', 'clone', 'array', 'constructor', 'def', 'end', 'record', 'yield', 'async', 'await', 'static', 'readonly', 'void'])
+const RUBY_KEYWORDS = new Set(['def', 'end', 'class', 'module', 'require', 'require_relative', 'do', 'if', 'elsif', 'else', 'unless', 'while', 'until', 'for', 'in', 'return', 'yield', 'self', 'nil', 'true', 'false', 'attr_accessor', 'attr_reader', 'attr_writer', 'begin', 'rescue', 'ensure', 'raise', 'puts', 'print', 'new', 'then', 'case', 'when', 'and', 'or', 'not', 'include', 'extend', 'lambda', 'proc', 'super', 'break', 'next', 'redo', 'retry'])
+const SQL_KEYWORDS = new Set(['SELECT', 'FROM', 'WHERE', 'JOIN', 'LEFT', 'RIGHT', 'INNER', 'OUTER', 'FULL', 'CROSS', 'ON', 'GROUP', 'BY', 'ORDER', 'LIMIT', 'OFFSET', 'INSERT', 'INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE', 'CREATE', 'TABLE', 'INDEX', 'VIEW', 'ALTER', 'DROP', 'WITH', 'AS', 'AND', 'OR', 'NOT', 'NULL', 'IS', 'IN', 'EXISTS', 'HAVING', 'DISTINCT', 'UNION', 'ALL', 'CASE', 'WHEN', 'THEN', 'ELSE', 'END', 'PRIMARY', 'KEY', 'FOREIGN', 'REFERENCES', 'DEFAULT', 'CONSTRAINT', 'EXPLAIN', 'ANALYZE', 'BETWEEN', 'LIKE', 'RETURNING', 'CASCADE', 'BEGIN', 'COMMIT', 'ROLLBACK', 'TRANSACTION', 'PRAGMA', 'ASC', 'DESC', 'COUNT', 'SUM', 'AVG', 'MIN', 'MAX'])
+const SQL_TYPES = new Set(['INTEGER', 'INT', 'BIGINT', 'SMALLINT', 'TEXT', 'VARCHAR', 'CHAR', 'BOOLEAN', 'BOOL', 'TIMESTAMP', 'DATE', 'TIME', 'JSON', 'JSONB', 'UUID', 'SERIAL', 'BIGSERIAL', 'NUMERIC', 'DECIMAL', 'REAL', 'DOUBLE', 'BLOB', 'BYTEA'])
+const YAML_KEYWORDS = new Set(['true', 'false', 'null', 'yes', 'no', 'on', 'off'])
+const DOCKER_KEYWORDS = new Set(['FROM', 'RUN', 'CMD', 'COPY', 'ADD', 'ENV', 'ARG', 'WORKDIR', 'EXPOSE', 'ENTRYPOINT', 'USER', 'VOLUME', 'HEALTHCHECK', 'SHELL', 'LABEL', 'ONBUILD', 'STOPSIGNAL', 'MAINTAINER', 'AS'])
+const MAKE_KEYWORDS = new Set([...BASH_KEYWORDS, 'include', 'define', 'endef', 'ifeq', 'ifneq', 'ifdef', 'ifndef', 'else', 'endif', 'export', 'unexport', 'override', 'PHONY', 'all', 'clean', 'test', 'build', 'install', 'run'])
 
 function languageFromExtension(extension: string): TraceLanguage | undefined {
   return EXTENSION_LANGUAGES[extension]
@@ -63,6 +78,10 @@ function isHtmlLike(trimmed: string): boolean {
   return /<\/?[A-Za-z][\w-]*(?:\s|>)/.test(trimmed) && HTML_TAGS.test(trimmed)
 }
 
+function isXmlLike(trimmed: string): boolean {
+  return /<\/?[A-Za-z][\w:.-]*(?:\s[^>]*)?>/.test(trimmed) && /<\/[A-Za-z][\w:.-]*>/.test(trimmed)
+}
+
 function isJsonLike(trimmed: string): boolean {
   return (trimmed.startsWith('{') || trimmed.startsWith('[')) && isJson(trimmed)
 }
@@ -72,16 +91,74 @@ function isJsLike(trimmed: string): boolean {
 }
 
 function isCssLike(trimmed: string): boolean {
-  return /\{\s*[a-z-]+\s*:/.test(trimmed) && !trimmed.includes(';')
+  return /[.#]?[A-Za-z][\w-]*\s*\{[^{}]*[a-z-]+\s*:[^{}]*;?[^{}]*\}/.test(trimmed) || (/\{\s*[a-z-]+\s*:/.test(trimmed) && !trimmed.includes(';'))
+}
+
+function isSqlLike(trimmed: string): boolean {
+  return /^\s*(?:SELECT|WITH|INSERT\s+INTO|UPDATE\s+\w|DELETE\s+FROM|CREATE\s+(?:TABLE|INDEX|VIEW)|ALTER\s+TABLE|DROP\s+TABLE|EXPLAIN|PRAGMA)\b/im.test(trimmed) && /\b(?:FROM|INTO|SET|TABLE|VALUES|WHERE|JOIN|INDEX)\b/i.test(trimmed)
+}
+
+function isDockerLike(trimmed: string): boolean {
+  return /^\s*FROM\s+\S+/m.test(trimmed) && /^\s*(?:RUN|CMD|COPY|WORKDIR|ENTRYPOINT)\b/m.test(trimmed)
+}
+
+function isMakeLike(trimmed: string): boolean {
+  return /^[A-Za-z0-9_.-]+:\s*(?:[A-Za-z0-9_.-]+)?\s*$/m.test(trimmed) && /^\t/m.test(trimmed)
+}
+
+function isTomlLike(trimmed: string): boolean {
+  return /^\s*\[[A-Za-z0-9_.-]+\]\s*$/m.test(trimmed) && /^\s*[A-Za-z0-9_.-]+\s*=/m.test(trimmed)
+}
+
+function isYamlLike(trimmed: string): boolean {
+  return /^[A-Za-z_][\w.-]*:\s+\S/m.test(trimmed) && !/[{};]/.test(trimmed)
+}
+
+function isGoLike(trimmed: string): boolean {
+  return /^\s*package\s+[a-z]\w*/m.test(trimmed) || /\bfunc\s+(?:\([^)]*\)\s*)?\w+\s*\(/.test(trimmed)
+}
+
+function isRustLike(trimmed: string): boolean {
+  return /\bfn\s+\w+\s*\(/.test(trimmed) || /\blet\s+mut\b/.test(trimmed) || /^\s*use\s+[\w:]+;/m.test(trimmed)
+}
+
+function isJavaLike(trimmed: string): boolean {
+  return /\b(?:public|private|protected)\s+(?:static\s+)?(?:final\s+)?(?:class|interface|record|enum)\b/.test(trimmed) || /^\s*(?:package\s+[\w.]+;|using\s+System\b)/m.test(trimmed) || /\bpublic\s+static\s+void\s+main\b/.test(trimmed)
+}
+
+function isCLikeSource(trimmed: string): boolean {
+  return /^\s*#include\s*[<"]/m.test(trimmed)
+}
+
+function isRubyLike(trimmed: string): boolean {
+  return /^\s*(?:def|class|module)\s+\w+[!?=]?/m.test(trimmed) && /\bend\b/m.test(trimmed)
+}
+
+function detectConfigLike(trimmed: string): TraceLanguage | undefined {
+  if (isJsonLike(trimmed)) return 'json'
+  if (isDockerLike(trimmed)) return 'dockerfile'
+  if (isMakeLike(trimmed)) return 'makefile'
+  if (isSqlLike(trimmed)) return 'sql'
+  if (isTomlLike(trimmed)) return 'toml'
+  if (isYamlLike(trimmed)) return 'yaml'
+  if (isHtmlLike(trimmed)) return 'html'
+  return isXmlLike(trimmed) ? 'xml' : undefined
+}
+
+function detectCodeLike(trimmed: string): TraceLanguage | undefined {
+  if (isGoLike(trimmed)) return 'go'
+  if (isRustLike(trimmed)) return 'rust'
+  if (isJavaLike(trimmed)) return 'java'
+  if (isCLikeSource(trimmed)) return 'c'
+  if (isBashLike(trimmed)) return 'bash'
+  if (isRubyLike(trimmed)) return 'ruby'
+  if (isPythonLike(trimmed)) return 'python'
+  if (isJsLike(trimmed)) return 'ts'
+  return isCssLike(trimmed) ? 'css' : undefined
 }
 
 function detectBySyntax(trimmed: string): TraceLanguage {
-  if (isJsonLike(trimmed)) return 'json'
-  if (isBashLike(trimmed)) return 'bash'
-  if (isPythonLike(trimmed)) return 'python'
-  if (isHtmlLike(trimmed)) return 'html'
-  if (isJsLike(trimmed)) return 'ts'
-  return isCssLike(trimmed) ? 'css' : 'text'
+  return detectConfigLike(trimmed) ?? detectCodeLike(trimmed) ?? 'text'
 }
 
 export function detectLanguage(text: string, hint?: string): TraceLanguage {
@@ -109,11 +186,17 @@ export function prettyJson(text: string): string | undefined {
   }
 }
 
+const PATTERNS: Partial<Record<TraceLanguage, RegExp>> = {
+  json: JSON_PATTERN, bash: SHELL_PATTERN, python: SHELL_PATTERN, ruby: SHELL_PATTERN, dockerfile: SHELL_PATTERN, makefile: SHELL_PATTERN,
+  html: HTML_PATTERN, xml: HTML_PATTERN, sql: SQL_PATTERN, yaml: YAML_PATTERN, toml: TOML_PATTERN,
+}
+const KEYWORD_SETS: Partial<Record<TraceLanguage, ReadonlySet<string>>> = {
+  bash: BASH_KEYWORDS, python: PY_KEYWORDS, ruby: RUBY_KEYWORDS, sql: SQL_KEYWORDS, yaml: YAML_KEYWORDS, toml: YAML_KEYWORDS, json: YAML_KEYWORDS,
+  dockerfile: DOCKER_KEYWORDS, makefile: MAKE_KEYWORDS, html: JS_KEYWORDS, xml: JS_KEYWORDS, css: JS_KEYWORDS, md: JS_KEYWORDS, text: JS_KEYWORDS,
+}
+
 function patternFor(language: TraceLanguage): RegExp {
-  if (language === 'json') return JSON_PATTERN
-  if (language === 'bash' || language === 'python') return SHELL_PATTERN
-  if (language === 'html') return HTML_PATTERN
-  return JS_PATTERN
+  return PATTERNS[language] ?? JS_PATTERN
 }
 
 function nextNonSpace(text: string, from: number): string {
@@ -122,18 +205,26 @@ function nextNonSpace(text: string, from: number): string {
   return text[index] ?? ''
 }
 
-function keywordSet(language: TraceLanguage): Set<string> {
-  if (language === 'bash') return BASH_KEYWORDS
-  if (language === 'python') return PY_KEYWORDS
-  return JS_KEYWORDS
+function keywordSet(language: TraceLanguage): ReadonlySet<string> {
+  return KEYWORD_SETS[language] ?? CLIKE_KEYWORDS
+}
+
+function isKeyPosition(language: TraceLanguage, next: string): boolean {
+  return (language === 'yaml' && next === ':') || (language === 'toml' && next === '=') || (language === 'makefile' && next === ':')
+}
+
+function isKeyword(name: string, language: TraceLanguage, keywords: ReadonlySet<string>): boolean {
+  return keywords.has(name) || (language === 'sql' && keywords.has(name.toUpperCase()))
 }
 
 function identKind(name: string, language: TraceLanguage, next: string): TraceTokenKind {
-  if (keywordSet(language).has(name)) return 'kw'
+  if (isKeyPosition(language, next)) return 'key'
+  const keywords = keywordSet(language)
+  if (isKeyword(name, language, keywords)) return 'kw'
+  if (language === 'sql' && SQL_TYPES.has(name.toUpperCase())) return 'type'
   if (language === 'json') return 'plain'
   if (next === '(') return 'fn'
-  if (BUILTIN_TYPES.has(name) || /^[A-Z][A-Za-z0-9_]*$/.test(name)) return 'type'
-  return 'plain'
+  return BUILTIN_TYPES.has(name) || /^[A-Z][A-Za-z0-9_]*$/.test(name) ? 'type' : 'plain'
 }
 
 function opKind(op: string): TraceTokenKind {
