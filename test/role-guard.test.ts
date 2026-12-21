@@ -182,3 +182,19 @@ await test('role guard: scoped mkdir/touch and read-only awk are allowed for the
     await rm(root, { recursive: true, force: true })
   }
 })
+await test('role guard: architect heredoc doc write inside docs is allowed; heredoc to src/tmp is a violation', async () => {
+  const root = await workspace()
+  try {
+    const guard = createRoleGuard({ roleId: 'solution-architect', stage: 'architecture', taskScopes: ['docs/architecture/', 'docs/design/', 'docs/adr/'], hasQa: true, cwd: root, enabled: true })
+    const bash = (command: string): { kind: 'tool_call'; toolName: string; arguments: string } => ({ kind: 'tool_call', toolName: 'bash', arguments: JSON.stringify({ command }) })
+    guard.onTrace(bash("cat > docs/design/design.md <<'EOF'\n# Design\nconst x = 1\nEOF"))
+    assert.equal(guard.signal.aborted, false, 'heredoc to an allowed docs path is a scoped doc write')
+    guard.onTrace(bash("cat > src/design.js <<'EOF'\nconst x = 1\nEOF"))
+    assert.equal(guard.signal.aborted, true, 'heredoc outside the allowed scopes is blocked')
+    const reason: unknown = guard.signal.reason
+    assert.ok(reason instanceof Error)
+    assert.match(reason.message, /role boundary violation: solution-architect at stage architecture — bash was not allowed \(shell redirection writes outside the allowed write scopes: src\/design\.js/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

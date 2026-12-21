@@ -105,6 +105,43 @@ await test('bashViolation: mkdir/touch inside allowed scopes and read-only awk a
   }
 })
 
+await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are allowed; writes outside scopes are blocked', () => {
+  const scopes = ['docs/design/', 'docs/architecture/', 'docs/adr/']
+  const allowed = [
+    "cat > docs/design/leetcode-2060-design-v1-superseded.md <<'EOF'\n# Superseded artifact\nconst x = `code`; if (a > b) {}\nEOF",
+    'cat >> docs/architecture/notes.md <<EOF\nmore notes\nEOF',
+    'echo "# Title" > docs/design/new.md',
+    'echo "more" >> docs/design/new.md',
+    'printf "x\\n" > docs/design/p.md',
+    'printf "x\\n" | tee docs/design/t.md',
+    'sed -i "" "s/a/b/" docs/design/x.md',
+    "sed -i 's/a/b/' docs/architecture/x.md",
+    'cat > docs/design/x.md <<EOF\n$(node -e 1) and `x` in a heredoc body are content\nEOF',
+    'cp leetcode-2060/DESIGN.md docs/design/old-design.md',
+    'mv docs/design/a.md docs/design/b.md',
+    'rm docs/design/old.md',
+    'cp -r docs/design/a docs/design/b',
+  ]
+  for (const command of allowed) assert.equal(bashViolation(command, scopes), undefined, command)
+  const blocked: [string, RegExp][] = [
+    ["cat > src/x.js <<'EOF'\nconst x = 1\nEOF", /redirection writes outside/],
+    ['echo x > /tmp/x.md', /redirection writes outside/],
+    ['printf x | tee /tmp/x.md', /redirection\/tee writes outside/],
+    ['sed -i "" "s/a/b/" src/x.js', /sed -i needs a doc path/],
+    ['sed -i "" "s/a/b/" /tmp/x.md', /sed -i target .*outside the allowed write scopes/],
+    ["cat > docs/design/x.md <<'EOF'\nEOF\n$(node -e 1)", /command substitution/],
+    ['cp docs/design/a.md src/a.md', /cp target .*outside the allowed write scopes/],
+    ['mv leetcode-2060/DESIGN.md docs/design/x.md', /mv target .*outside the allowed write scopes/],
+    ['rm src/x.js', /rm target .*outside the allowed write scopes/],
+    ['rm docs', /rm target .*outside the allowed write scopes/],
+  ]
+  for (const [command, expected] of blocked) {
+    const problem = bashViolation(command, scopes)
+    assert.ok(problem !== undefined, 'must block: ' + command)
+    assert.match(problem, expected, command + ' → ' + problem)
+  }
+})
+
 await test('executionViolation applies only to design-only stages and blocks run_code/bash there', () => {
   for (const stage of ['planning', 'analysis', 'architecture', 'lead_review']) {
     assert.match(executionViolation(runCodeEvent(), stage) ?? '', /run_code/, stage)
@@ -196,7 +233,7 @@ await test('prompts: architecture/analysis require paper design and forbid execu
   assert.match(archPrompt, /Produce the architecture\/design for the developer only/)
   assert.match(archPrompt, /developer implements and proves it; QA validates it/i)
   const analysisPrompt = buildExpertPrompt({ run, task: analysis, role: role('system-analyst'), skills: [] })
-  assert.match(analysisPrompt, /bash is read-only and run_code is blocked/)
+  assert.match(analysisPrompt, /bash is limited to read-only inspection and scoped doc writes/)
   assert.match(analysisPrompt, /Record open questions and risks instead of experimenting/)
   const implPrompt = buildExpertPrompt({ run, task: impl, role: role('backend-dev'), skills: [] })
   assert.doesNotMatch(implPrompt, /Execution guard: bash is READ-ONLY/)

@@ -1,13 +1,15 @@
 /**
- * Read-only execution policy for design-only stages (planning, analysis, architecture, lead review).
+ * Design-stage execution policy (planning, analysis, architecture, lead review).
  *
- * These stages produce analysis/design/review docs on paper: no code execution, prototypes, brute-force oracles
- * or verification loops. Bash is limited to read-only inspection plus benign mkdir/touch inside the allowed write
- * scopes; files are created/modified with write/edit tools. Enforced on live traces by host/role-guard.ts.
+ * These stages work on paper: no code execution, prototypes, brute-force oracles, tests or verification loops.
+ * Bash is allowed for read-only inspection and for writing docs ONLY inside the allowed write scopes (mkdir/touch,
+ * shell redirection/heredoc, tee, sed -i); writes outside the scopes (src/, /tmp, ...) and code execution are blocked.
+ * Enforced on live traces by host/role-guard.ts.
  */
 import { DESIGN_ONLY_STAGES } from './competencies.ts'
 import type { AgentTraceEvent } from './agent-trace.ts'
 
+const TICK = String.fromCodePoint(96)
 const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'cd', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'find', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'stat',
   'file', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false', 'date', 'tree', 'du', 'df', 'basename', 'dirname',
@@ -27,20 +29,26 @@ const AWK_DANGEROUS: readonly RegExp[] = [
   /\bsystem\s*\(/, /\bgetline\b/, /\bENVIRON\b/, /(?:^|\s)-f(?:\s|$)/, /(?:^|\s)--file\b/, /\b(?:print|printf)\b[^;\n]*(?:>>?|\|)/,
 ]
 
-function stripHarmlessRedirects(command: string): string {
-  return command
-    .replace(/\s*2>\s*\/dev\/null/g, '')
-    .replace(/\s*2>&1/g, '')
-    .replace(/\s*1>\s*\/dev\/null/g, '')
+/** Remove heredoc bodies (their text is file content, not shell commands); keeps the opening line and trailing lines. */
+function stripHeredocBodies(command: string): string {
+  const lines = command.split('\n')
+  const kept: string[] = []
+  let delimiters: string[] = []
+  for (const line of lines) {
+    if (delimiters.length > 0) {
+      const trimmed = line.trim()
+      delimiters = delimiters.filter(delimiter => delimiter !== trimmed)
+      continue
+    }
+    kept.push(line)
+    const matches = line.matchAll(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/g)
+    for (const match of matches) { if (match[2] !== undefined) delimiters.push(match[2]) }
+  }
+  return kept.join('\n')
 }
 
-function stripQuoted(command: string): string {
-  return command.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/'[^']*'/g, "''")
-}
-
-function hasShellWrite(command: string): boolean {
-  const cleaned = stripHarmlessRedirects(stripQuoted(command))
-  return /(?:^|[\s;|&])>{1,2}(?![&])/.test(cleaned) || cleaned.includes('&>') || /(?:^|[\s;|&])tee(?:\s|$)/.test(cleaned)
+function stripSingleQuoted(command: string): string {
+  return command.replace(/'[^']*'/g, "''")
 }
 
 /** Split on unquoted &&, ||, ;, | and newlines; quoted strings stay in one segment. */
@@ -74,7 +82,11 @@ function isInsideAllowedScope(target: string, scopes: readonly string[]): boolea
   })
 }
 
-/** Path operands for mkdir/touch (skip flags, --, and mkdir -m/--mode values). */
+function scopeHint(scopes: readonly string[]): string {
+  return scopes.length === 0 ? '(none configured at this stage)' : '(' + scopes.join(', ') + ')'
+}
+
+/** Path operands for mkdir/touch/tee (skip flags, --, and mkdir -m/--mode values). */
 function scopedPathArgs(args: readonly string[]): string[] {
   const paths: string[] = []
   let skipNext = false
@@ -88,14 +100,100 @@ function scopedPathArgs(args: readonly string[]): string[] {
   return paths
 }
 
-function scopedWriteViolation(base: string, args: readonly string[], allowedScopes: readonly string[] | undefined): string | undefined {
-  const scopes = [...(allowedScopes ?? [])].filter(scope => scope.trim() !== '')
+function scopedWriteViolation(base: string, paths: readonly string[], scopes: readonly string[]): string | undefined {
   if (scopes.length === 0) return base + ' is only allowed for paths inside the allowed write scopes (none configured at this stage)'
-  const paths = scopedPathArgs(args)
-  if (paths.length === 0) return base + ' needs a target path inside the allowed write scopes (' + scopes.join(', ') + ')'
+  if (paths.length === 0) return base + ' needs a target path inside the allowed write scopes ' + scopeHint(scopes)
   const bad = paths.find(path => !isInsideAllowedScope(path, scopes))
-  if (bad !== undefined) return base + ' target "' + bad + '" is outside the allowed write scopes (' + scopes.join(', ') + ')'
+  return bad === undefined ? undefined : base + ' target "' + bad + '" is outside the allowed write scopes ' + scopeHint(scopes)
+}
+
+function teeViolation(args: readonly string[], scopes: readonly string[]): string | undefined {
+  const paths = scopedPathArgs(args)
+  if (scopes.length === 0) return 'shell redirection/tee writes outside the allowed write scopes (none configured at this stage)'
+  if (paths.length === 0) return 'tee needs a target path inside the allowed write scopes ' + scopeHint(scopes)
+  const bad = paths.find(path => !isInsideAllowedScope(path, scopes))
+  return bad === undefined ? undefined : 'shell redirection/tee writes outside the allowed write scopes: ' + bad + ' ' + scopeHint(scopes)
+}
+
+interface Redirect {
+  target: string
+}
+
+function readQuotedTarget(command: string, start: number, quote: string): { target: string; end: number } {
+  let cursor = start + 1
+  let target = ''
+  while (cursor < command.length && command[cursor] !== quote) {
+    if (command[cursor] === '\\' && quote === '"' && cursor + 1 < command.length) { target += command[cursor + 1] ?? ''; cursor += 2; continue }
+    target += command[cursor] ?? ''
+    cursor += 1
+  }
+  return { target, end: cursor + 1 }
+}
+
+function readRedirectTarget(command: string, start: number): { target: string; end: number } {
+  let index = start
+  while (index < command.length && /\s/.test(command[index] ?? '')) index += 1
+  const quote = command[index]
+  if (quote === '"' || quote === "'") return readQuotedTarget(command, index, quote)
+  let cursor = index
+  while (cursor < command.length && !/[\s;|&<>]/.test(command[cursor] ?? '')) cursor += 1
+  return { target: command.slice(index, cursor), end: cursor }
+}
+
+/** Quote-aware shell redirection targets (heredoc bodies must already be stripped). */
+function redirectionTargets(command: string): Redirect[] {
+  const out: Redirect[] = []
+  const matcher = /'(?:[^']*)'|"(?:\\.|[^"\\])*"|&>|>>|>|[\s\S]/g
+  let match: RegExpExecArray | null
+  while ((match = matcher.exec(command)) !== null) {
+    const token = match[0]
+    if (token !== '>' && token !== '>>' && token !== '&>') continue
+    const parsed = readRedirectTarget(command, match.index + token.length)
+    if (parsed.target !== '' && parsed.target !== '/dev/null' && !parsed.target.startsWith('&')) out.push({ target: parsed.target })
+    matcher.lastIndex = Math.max(matcher.lastIndex, parsed.end)
+  }
+  return out
+}
+
+function redirectionViolation(command: string, scopes: readonly string[]): string | undefined {
+  for (const redirect of redirectionTargets(command)) {
+    if (isInsideAllowedScope(redirect.target, scopes)) continue
+    return 'shell redirection writes outside the allowed write scopes: ' + redirect.target + ' ' + scopeHint(scopes)
+  }
   return undefined
+}
+
+/** Path-like operands of sed -i (doc paths); scripts like s/a/b/ are ignored. */
+function sedDocTargets(args: readonly string[]): string[] {
+  return args.filter(arg => !arg.startsWith('-') && (arg.startsWith('docs/') || arg.startsWith('notes/') || /\.(?:md|txt|adoc|rst)$/.test(arg)))
+}
+
+function sedViolation(args: readonly string[], scopes: readonly string[]): string | undefined {
+  const inPlace = args.some(arg => arg === '-i' || arg === '--in-place' || arg.startsWith('-i') || arg.startsWith('--in-place'))
+  if (!inPlace) return undefined
+  const targets = sedDocTargets(args)
+  if (targets.length === 0) return 'sed -i needs a doc path inside the allowed write scopes ' + scopeHint(scopes)
+  const bad = targets.find(path => !isInsideAllowedScope(path, scopes))
+  return bad === undefined ? undefined : 'sed -i target "' + bad + '" is outside the allowed write scopes ' + scopeHint(scopes)
+}
+
+function isStrictlyInsideScope(target: string, scopes: readonly string[]): boolean {
+  const clean = cleanTarget(target)
+  if (clean === '' || clean.startsWith('/') || clean.split('/').includes('..')) return false
+  return scopes.some(scope => {
+    const base = scope.replace(/\/+$/, '')
+    return base !== '' && !base.includes('*') && clean.startsWith(base + '/')
+  })
+}
+
+/** cp/mv/rm are allowed only for doc paths inside the allowed write scopes (cp: destination must be inside). */
+function scopedFileOpViolation(base: string, args: readonly string[], scopes: readonly string[]): string | undefined {
+  const paths = scopedPathArgs(args)
+  if (paths.length === 0) return base + ' needs a doc path inside the allowed write scopes ' + scopeHint(scopes)
+  const check = (path: string): boolean => base === 'cp' ? isInsideAllowedScope(path, scopes) : base === 'rm' ? isStrictlyInsideScope(path, scopes) : isInsideAllowedScope(path, scopes)
+  const checked = base === 'cp' ? paths.slice(-1) : paths
+  const bad = checked.find(path => !check(path))
+  return bad === undefined ? undefined : base + ' target "' + bad + '" is outside the allowed write scopes ' + scopeHint(scopes)
 }
 
 function awkViolation(segment: string): string | undefined {
@@ -111,33 +209,37 @@ function gitViolation(args: readonly string[]): string | undefined {
   return 'unrecognized git command'
 }
 
-function commandSpecificViolation(base: string, args: readonly string[], segment: string): string | undefined {
+function commandSpecificViolation(base: string, args: readonly string[], segment: string, scopes: readonly string[]): string | undefined {
   if (base === 'awk') return awkViolation(segment)
-  if (base === 'sed' && args.some(arg => arg === '-i' || arg.startsWith('-i') || arg === '--in-place')) return 'sed -i writes files; use the write/edit tools for doc content'
+  if (base === 'sed') return sedViolation(args, scopes)
   if (base === 'find' && args.some(arg => arg === '-exec' || arg === '-execdir' || arg === '-ok' || arg === '-delete' || arg.startsWith('-fprint'))) return 'find with -exec/-delete writes or executes'
   return base === 'git' ? gitViolation(args) : undefined
 }
 
-function readOnlyToolViolation(segment: string, allowedScopes: readonly string[] | undefined): string | undefined {
+function readOnlyToolViolation(segment: string, allowedScopes: readonly string[]): string | undefined {
   const rest = stripEnvPrefixes(segment)
   const tokens = shellTokens(rest)
   const token = tokens[0] ?? ''
   if (token === '') return undefined
   const base = token.split('/').pop() ?? token
   const args = tokens.slice(1)
-  if (SCOPED_WRITE_COMMANDS.has(base)) return scopedWriteViolation(base, args, allowedScopes)
-  if (!READ_ONLY_COMMANDS.has(base)) return 'command "' + base + '" is not in the read-only allowlist (inspection only; mkdir/touch are allowed only inside allowed write scopes)'
-  return commandSpecificViolation(base, args, rest)
+  if (SCOPED_WRITE_COMMANDS.has(base)) return scopedWriteViolation(base, scopedPathArgs(args), allowedScopes)
+  if (base === 'tee') return teeViolation(args, allowedScopes)
+  if (base === 'cp' || base === 'mv' || base === 'rm') return scopedFileOpViolation(base, args, allowedScopes)
+  if (!READ_ONLY_COMMANDS.has(base)) return 'command "' + base + '" is not in the read-only allowlist (inspection and scoped doc writes only; code execution/tests are blocked)'
+  return commandSpecificViolation(base, args, rest, allowedScopes)
 }
 
-/** Return a violation reason when a bash command is not allowed; undefined for safe read-only inspection and scoped mkdir/touch. */
+/** Return a violation reason when a bash command is not allowed; undefined for read-only inspection and scoped doc writes. */
 export function bashViolation(command: string, allowedScopes?: readonly string[]): string | undefined {
-  const trimmed = command.trim()
-  if (trimmed === '') return 'empty bash command'
-  if (trimmed.includes('$(') || trimmed.includes('`')) return 'shell command substitution executes code'
-  if (hasShellWrite(trimmed)) return 'shell redirection/tee writes files; use the write/edit tools for doc content'
-  for (const segment of commandSegments(trimmed)) {
-    const problem = readOnlyToolViolation(segment, allowedScopes)
+  const scopes = [...(allowedScopes ?? [])]
+  const inspectable = stripHeredocBodies(command).trim()
+  if (inspectable === '') return 'empty bash command'
+  if (stripSingleQuoted(inspectable).includes('$(') || stripSingleQuoted(inspectable).includes(TICK)) return 'shell command substitution executes code'
+  const redirect = redirectionViolation(inspectable, scopes)
+  if (redirect !== undefined) return redirect
+  for (const segment of commandSegments(inspectable)) {
+    const problem = readOnlyToolViolation(segment, scopes)
     if (problem !== undefined) return problem
   }
   return undefined
@@ -153,7 +255,7 @@ function parseBashArgs(args: string | undefined): { command?: string; error?: st
   }
 }
 
-/** Return a violation reason when a tool call executes code or writes files during a design-only stage. */
+/** Return a violation reason when a tool call executes code or writes outside the allowed scopes in a design-only stage. */
 export function executionViolation(event: AgentTraceEvent, stage: string, allowedScopes?: readonly string[]): string | undefined {
   if (!DESIGN_ONLY_STAGES.has(stage)) return undefined
   if (event.kind !== 'tool_call' || event.toolName === undefined) return undefined
