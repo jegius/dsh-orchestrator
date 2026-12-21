@@ -607,9 +607,9 @@ trust: curated
 ...
 ```
 
-- **Библиотека:** `$DSH_HOME/orchestrator/skills/<id>/` — `SKILL.md`, `meta.json`, опционально `references/`; встроенные скилы лежат в пакете (`skills/`) и копируются/читаются как read-only baseline.
+- **Библиотека:** `$DSH_HOME/orchestrator/skills/<id>/` — `SKILL.md`, `meta.json`, опционально `references/`; встроенные скилы лежат в пакете (`skills/`) и копируются/читаются как read-only baseline. **UI/UX design pack (20 builtins, §3.49):** `ui-ux-design`, `ux-flows`, `design-system`, `accessibility`, `web-design-review`; подключаются к frontend-dev/architect/system-analyst/tester, frontend/test/arch/lead-review/final-политикам, seeds/competencies/whole-app; проектные правила (`frontend`, AGENTS.md, arch/TDD/perf) и host prompt приоритетнее; тексты — оригинальный синтез Anthropic frontend-design, Vercel Web Interface Guidelines, SOTA frontend design, WCAG 2.2/ARIA APG, NN/g.
 - **Версии:** при редактировании сохраняется снапшот; в задаче фиксируется `skillId@version` и hash — ревью и аудит воспроизводимы.
-- **Выбор:** Jev/heuristic выбирает из каталога (описания + теги + роли); полный текст грузится только для выбранных; лимит `maxSkillsPerTask = 4`, `maxSkillChars = 6000` (настраивается).
+- **Выбор:** Jev/heuristic выбирает из каталога (описания + теги + роли); полный текст грузится только для выбранных; лимит `maxSkillsPerTask = 4`, `maxSkillChars = 26000` (skill block на промпт; селект/review-политики ≤4; 2026-12-21: поднят с 6000 для UI/UX design pack).
 - **Онлайн-поиск (P2):** `SkillScout` ищет по запросу, скачивает кандидата в `quarantine/`, проверяет размер/тип/хеш/лицензию, помечает `trust: unverified`; активация — только после подтверждения. Никакие скрипты/ассеты из скила не исполняются автоматически; инструкции считаются недоверенными данными.
 - **Безопасность:** скил не может изменить политику ревью, бюджет, write scopes или системные правила; при конфликте инструкций приоритет у системного промпта и правил движка.
 

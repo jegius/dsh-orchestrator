@@ -704,7 +704,7 @@ export class OrchestratorService extends Service {
       let resolved: { ok: true; review: Review } | { ok: false; errors: string[] } | undefined
       for (let reviewAttempt = 1; reviewAttempt <= 2; reviewAttempt++) {
         const activeReviewer = resolveReviewerForRun(this.store.getRoles(), run, task) ?? reviewerRole
-        const activeReviewerSkills = this.skillsFor([...(activeReviewer.reviewSkillIds ?? activeReviewer.skillIds), ...task.review.skillIds])
+        const activeReviewerSkills = this.skillsFor([...task.review.skillIds, ...(activeReviewer.reviewSkillIds ?? activeReviewer.skillIds)])
         this.emit(run, 'task.review_started', 'Review round ' + round + ' by ' + activeReviewer.id + (reviewAttempt > 1 ? ' (retry after invalid output)' : ''), taskId, { round, reviewAttempt })
         await this.persist(run)
         let raw: ReviewRunOutput
@@ -844,7 +844,7 @@ export class OrchestratorService extends Service {
         this.notifyWaiters(run.id)
         return
       }
-      const skills = this.skillsFor([...(role.reviewSkillIds ?? role.skillIds), ...finalPolicy.skillIds])
+      const skills = this.skillsFor([...finalPolicy.skillIds, ...(role.reviewSkillIds ?? role.skillIds)])
       const runner = this.runnerFor(run)
       const finalUsage = createRunUsageHandle(run).final()
       let resolved: { ok: true; review: Review } | { ok: false; errors: string[] } | undefined

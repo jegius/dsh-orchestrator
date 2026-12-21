@@ -44,7 +44,7 @@ test('store: built-in skills, role/settings updates, user skills, run persistenc
   try {
     const store = new StateStore({ rootDir: dir, packageRoot: root, builtinSkillsDir: resolve(root, 'skills') })
     await store.init()
-    assert.equal(store.getSkills(true).length, 15)
+    assert.equal(store.getSkills(true).length, 20)
     assert.ok(store.getSkills(false).every(skill => skill.trust !== 'quarantined'))
     assert.equal(store.getRoles().length, 9)
     assert.equal(store.getSettings().execution.defaultMode, 'demo')

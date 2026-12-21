@@ -2,7 +2,7 @@
 import type { ReviewPolicy, RoleConfig, SkillRecord, Task } from './types.ts'
 
 export const MAX_SKILLS_PER_TASK = 4
-export const MAX_SKILL_CHARS = 6000
+export const MAX_SKILL_CHARS = 26_000
 
 function isUsable(skill: SkillRecord | undefined): skill is SkillRecord {
   return skill !== undefined && skill.trust !== 'quarantined' && skill.content.trim().length > 0

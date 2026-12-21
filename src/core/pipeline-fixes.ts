@@ -7,9 +7,10 @@ import {
 import type { PipelineInput } from './pipeline-coding.ts'
 
 const PLAN_REVIEW = ['review-core']
-const ARCH_REVIEW = ['review-core', 'review-architecture']
+const ARCH_REVIEW = ['review-core', 'web-design-review', 'review-architecture']
 const CODE_REVIEW = ['review-core', 'review-code', 'review-tests']
-const TEST_REVIEW = ['review-core', 'review-tests']
+const FRONTEND_REVIEW = ['review-core', 'web-design-review', 'review-code', 'review-tests']
+const TEST_REVIEW = ['review-core', 'web-design-review', 'review-tests']
 
 function bugfixPlan(input: PipelineInput): TaskSeed {
   return pipelineSeed({
@@ -28,7 +29,7 @@ function bugfixPlan(input: PipelineInput): TaskSeed {
 function reproduceSeed(input: PipelineInput): TaskSeed {
   return pipelineSeed({
     key: 'reproduce', title: 'QA: reproduce and characterize the defect', roleId: 'tester', stage: 'reproduce',
-    description: 'Reproduce the defect in the real application flow/context from the report: start/run the application where it is runnable (server/dev server/CLI, HTTP or headless browser/Playwright where available), identify the failing path and record exact reproduction steps, expected vs actual behavior, affected entry points and app-level impact (adjacent flows/callers). Add a minimal failing reproduction/regression test in the test scope. Do NOT modify production code or fix the defect; hand off reproduction steps and the failing test to the developer.\n\n' + input.ctx,
+    description: 'Reproduce the defect in the real application flow/context from the report: start/run the application where it is runnable (server/dev server/CLI, HTTP or headless browser/Playwright where available), identify the failing path and record exact reproduction steps, expected vs actual behavior, affected entry points and app-level impact (adjacent flows/callers); for UI defects capture screenshots/measurements (viewport/theme/locale/state) and keyboard/contrast evidence where relevant. Add a minimal failing reproduction/regression test in the test scope. Do NOT modify production code or fix the defect; hand off reproduction steps and the failing test to the developer.\n\n' + input.ctx,
     dependsOn: ['plan'], skills: input.taskSkillIds, writeScopes: TEST_TASK_SCOPES, reviewSkills: TEST_REVIEW,
     producesCode: true, requireDiff: true,
     acceptance: [
@@ -58,12 +59,13 @@ function fixSeed(input: PipelineInput, roleId: string): TaskSeed {
   const scopes = roleId === 'frontend-dev' ? FRONTEND_TASK_SCOPES : BACKEND_TASK_SCOPES
   return pipelineSeed({
     key: 'fix', title: 'Developer: implement the minimal fix', roleId, stage: 'fix',
-    description: 'Implement the minimal correct fix for the diagnosed root cause inside your layer and write scope, checking impact on the whole application: keep adjacent app behavior/contracts working and report blast radius/regression notes. Do NOT edit tests (QA owns the regression test), do NOT make unrelated changes, do NOT do QA verification, do NOT rewrite the architecture. Hand off changed files, the fix rationale and evidence to QA and lead review.\n\n' + input.ctx,
-    dependsOn: ['root-cause'], skills: input.taskSkillIds, writeScopes: scopes, reviewSkills: CODE_REVIEW,
+    description: 'Implement the minimal correct fix for the diagnosed root cause inside your layer and write scope, checking impact on the whole application: keep adjacent app behavior/contracts working and report blast radius/regression notes. For UI fixes, preserve/improve the design direction and design system (tokens, typography, color, composition, states, responsiveness, WCAG 2.2 AA); fix the visual/UX defect, not just the logic, and avoid generic/template regressions. Do NOT edit tests (QA owns the regression test), do NOT make unrelated changes, do NOT do QA verification, do NOT rewrite the architecture. Hand off changed files, the fix rationale and evidence to QA and lead review.\n\n' + input.ctx,
+    dependsOn: ['root-cause'], skills: input.taskSkillIds, writeScopes: scopes, reviewSkills: roleId === 'frontend-dev' ? FRONTEND_REVIEW : CODE_REVIEW,
     producesCode: true, requireDiff: true,
     acceptance: [
       'The root cause is fixed, not just the symptom; the change stays inside the diagnosed blast radius and the layer write scope.',
       'Existing adjacent application behavior/contracts are preserved; app-level impact/blast-radius notes are reported.',
+      'For UI fixes: the rendered result follows the design direction/design system and web design guidelines (states, responsive, light/dark, keyboard/WCAG 2.2 AA, localized text); visual evidence is reported.',
       'Change is small-PR sized: ≤5 files and ≤300 changed lines per file; no unrelated refactors/generated files; the host-created PR(s) cover all changed code in this scope.',
       'No test files are edited by the developer (QA adds the regression test) and no unrelated behavior changes are introduced.',
       'Files, commands and evidence are reported; skipped checks are explained.',
@@ -74,13 +76,14 @@ function fixSeed(input: PipelineInput, roleId: string): TaskSeed {
 function regressionSeed(input: PipelineInput): TaskSeed {
   return pipelineSeed({
     key: 'regression', title: 'QA: regression test and verification', roleId: 'tester', stage: 'regression',
-    description: 'Add the regression test for the reproduced defect (it must fail without the fix and pass with it), run the reproduction AND broader application-level checks — existing test suite/build/typecheck, adjacent flows, real app flow (start server/CLI/headless browser where available) and blast-radius checks — inspect the diff for unintended changes, and confirm the original expected behavior and that the rest of the app still works. Do NOT modify production code or fix defects; report failures honestly. Hand off tests and evidence to the teamlead.\n\n' + input.ctx,
+    description: 'Add the regression test for the reproduced defect (it must fail without the fix and pass with it), run the reproduction AND broader application-level checks — existing test suite/build/typecheck, adjacent flows, real app flow (start server/CLI/headless browser where available) and blast-radius checks — inspect the diff for unintended changes, and confirm the original expected behavior and that the rest of the app still works; for UI fixes verify the rendered result (desktop/mobile, light/dark, key states, keyboard/WCAG 2.2 AA, long/localized text) with screenshots/measurements. Do NOT modify production code or fix defects; report failures honestly. Hand off tests and evidence to the teamlead.\n\n' + input.ctx,
     dependsOn: ['fix'], skills: input.taskSkillIds, writeScopes: TEST_TASK_SCOPES, reviewSkills: TEST_REVIEW,
     producesCode: true, requireDiff: true,
     acceptance: [
       'The original reproduction passes, the regression test is present and would fail without the fix.',
       'Existing app checks/tests were run (existing suite/build/typecheck or closest available) and adjacent flows exercised; results recorded or unavailability justified.',
       'The application was actually run where runnable (server/CLI/HTTP or headless browser/Playwright) and the regression/real flow exercised; commands/URLs/outputs recorded.',
+      'For UI fixes: the rendered UI is verified at desktop/mobile (incl. 320px), light/dark where supported, key states, keyboard-only, WCAG 2.2 AA and long/localized text; screenshots/measurements and design/a11y defects are reported.',
       'The diff has no unrelated behavior changes or debug leftovers; app-level regressions are reported with evidence.',
       'Small PRs (fix and tests) are verified as a set; QA evidence covers the PR changes and existing app regression/blast radius.',
       'No production code is modified by QA; defects/failures are reported with evidence.',
@@ -91,8 +94,8 @@ function regressionSeed(input: PipelineInput): TaskSeed {
 function leadReviewSeed(input: PipelineInput): TaskSeed {
   return pipelineSeed({
     key: 'lead-review', title: 'Teamlead chain review and handoff', roleId: 'teamlead', stage: 'lead_review',
-    description: 'Rely on three sources: inspect the actual fix/test code and diffs in the workspace (not only summaries), read the QA reproduction/regression report/evidence and cross-check it against the code, and map every requirement of the ORIGINAL user report to concrete code + QA evidence — task acceptance criteria alone are not enough. Review the complete bugfix chain AND the whole application delivery: plan, QA reproduction, developer root cause and fix, QA regression, and their reviews — including cross-task integration, existing behavior/regression, consistency with the existing app and solution quality in the app. Task-local criteria alone are not enough. Check role boundaries and write scopes (QA did not edit production code; the developer did not edit tests), handoffs, app-level QA evidence and acceptance criteria. Do NOT edit code or tests and do NOT redo QA/developer work. Add follow-up tasks only for real gaps using the contract below; otherwise state explicitly that none are needed and hand off to the final gate.\n\n' + FOLLOW_UP_CONTRACT + '\n\n' + input.ctx,
-    dependsOn: ['regression'], skills: input.taskSkillIds, writeScopes: LEAD_REVIEW_SCOPES, reviewSkills: ['review-core', 'review-final'],
+    description: 'Rely on three sources: inspect the actual fix/test code and diffs in the workspace (not only summaries), read the QA reproduction/regression report/evidence and cross-check it against the code, and map every requirement of the ORIGINAL user report to concrete code + QA evidence — task acceptance criteria alone are not enough. For UI fixes, review the rendered UI/evidence against the design brief/design system/web design guidelines (visual craft/direction, states, responsive/mobile, light/dark, WCAG 2.2 AA, localized text; screenshots/measurements). Review the complete bugfix chain AND the whole application delivery: plan, QA reproduction, developer root cause and fix, QA regression, and their reviews — including cross-task integration, existing behavior/regression, consistency with the existing app and solution quality in the app. Task-local criteria alone are not enough. Check role boundaries and write scopes (QA did not edit production code; the developer did not edit tests), handoffs, app-level QA evidence and acceptance criteria. Do NOT edit code or tests and do NOT redo QA/developer work. Add follow-up tasks only for real gaps using the contract below; otherwise state explicitly that none are needed and hand off to the final gate.\n\n' + FOLLOW_UP_CONTRACT + '\n\n' + input.ctx,
+    dependsOn: ['regression'], skills: input.taskSkillIds, writeScopes: LEAD_REVIEW_SCOPES, reviewSkills: ['review-core', 'review-final', 'web-design-review'],
     acceptance: [
       'Every stage artifact is reviewed against the report/acceptance criteria; role boundaries (QA vs developer) and handoffs are verified.',
       'Whole-application delivery is reviewed: the fix does not regress adjacent flows, app-level checks/evidence are verified and the solution fits the existing app; task-local criteria alone are not accepted.',
@@ -100,6 +103,7 @@ function leadReviewSeed(input: PipelineInput): TaskSeed {
       'The actual fix/test code and diffs were inspected, and the QA report/evidence was read and cross-checked against the code and the original report; code-vs-report mismatches are handled.',
       'Every original user report requirement is traced to inspected code + QA evidence (not only task criteria); missing/contradicted requirements are follow-ups or explicit blockers.',
       'Gaps are covered by valid follow-up tasks (follow-up contract) or the artifact explicitly states that none are needed.',
+      'For UI fixes, the rendered UI/evidence is reviewed against the design brief/design system/web design guidelines (visual craft, states, responsive, light/dark, WCAG 2.2 AA, localized text); a generic look or missing visual/a11y evidence is a follow-up or blocker.',
       'No code/tests are authored by the teamlead; final-gate readiness and remaining app-level risks are stated.',
     ],
   })
@@ -127,35 +131,37 @@ export function designSeeds(input: PipelineInput): TaskSeed[] {
     }),
     pipelineSeed({
       key: 'analysis', title: 'System analysis: requirements and constraints', roleId: 'system-analyst', stage: 'analysis',
-      description: 'Extract functional/non-functional requirements, actors, flows, edge cases, constraints, assumptions and testable acceptance criteria for the design IN THE CONTEXT OF THE EXISTING APPLICATION: affected modules/flows, adjacent features, compatibility/constraints and app-level risks. Do NOT design the architecture, write code or tests. Hand off requirements and criteria to the architect and teamlead.\n\n' + input.ctx,
+      description: 'Extract functional/non-functional requirements, actors, flows, edge cases, constraints, assumptions and testable acceptance criteria for the design IN THE CONTEXT OF THE EXISTING APPLICATION: affected modules/flows, adjacent features, compatibility/constraints and app-level risks. For user-facing UI design, include UX flows: users/jobs, journeys, information architecture/navigation, key states, content/microcopy and usability/accessibility risks. Do NOT design the architecture, write code or tests. Hand off requirements and criteria to the architect and teamlead.\n\n' + input.ctx,
       dependsOn: ['plan'], skills: input.taskSkillIds, writeScopes: ANALYSIS_SCOPES, reviewSkills: ARCH_REVIEW, depth: input.depth,
       acceptance: [
         'Requirements, actors, flows and edge cases are explicit; assumptions/open questions are listed.',
         'Existing application context is covered: affected modules/flows, adjacent features, compatibility/constraints and app-level risks.',
-        'Acceptance criteria are testable and traceable to the request.',
+        'Acceptance criteria are testable and traceable to the request; for UI design, UX flows, states and usability/accessibility risks are explicit.',
         'No architecture decisions, code or tests are included.',
       ],
     }),
     pipelineSeed({
       key: 'architecture', title: 'Architecture and contracts (design only)', roleId: 'solution-architect', stage: 'architecture',
-      description: 'Design the solution for the EXISTING application: components/boundaries, data flow, interfaces/contracts, error handling, security, trade-offs, rejected alternatives and risks; inspect current modules/contracts/conventions and state integration points, compatibility/migration, blast radius and app-level regression risks. Record decisions so engineers could implement them without guessing. Do NOT write product code, scratch source files or tests; do NOT implement or run verification loops. Hand off the design to the teamlead/engineers.\n\n' + input.ctx,
+      description: 'Design the solution for the EXISTING application: components/boundaries, data flow, interfaces/contracts, error handling, security, trade-offs, rejected alternatives and risks; inspect current modules/contracts/conventions and state integration points, compatibility/migration, blast radius and app-level regression risks. For UI design, include the UX flows, design direction and design-system/token contract: hierarchy/composition, typography/color/spacing, component/state inventory, motion/reduced-motion, responsive breakpoints and WCAG 2.2 AA accessibility — a distinctive, consistent direction, not a generic template. Record decisions so engineers could implement them without guessing. Do NOT write product code, scratch source files or tests; do NOT implement or run verification loops. Hand off the design to the teamlead/engineers.\n\n' + input.ctx,
       dependsOn: ['analysis'], skills: input.taskSkillIds, writeScopes: ARCHITECTURE_SCOPES, reviewSkills: ARCH_REVIEW, depth: input.depth,
       acceptance: [
         'Components, boundaries, data flow and interfaces/contracts are specified.',
         'Error handling, security, failure modes and trade-offs/risks are addressed where relevant.',
         'The design fits the existing application architecture/contracts/conventions; integration points, compatibility/blast radius and app-level regression risks are stated.',
         'The design is implementable without guessing and contains no implementation, scratch code or tests.',
+        'For UI design: UX flows, design direction/visual craft, design-system/token contract, states, responsive breakpoints, motion and WCAG 2.2 AA accessibility are specified; the direction is distinctive and consistent with the app, not generic.',
       ],
     }),
     pipelineSeed({
       key: 'lead-review', title: 'Teamlead design review and handoff', roleId: 'teamlead', stage: 'lead_review',
       description: 'Rely on the actual analysis/architecture docs and evidence (inspect the docs, not only summaries) and map every requirement of the ORIGINAL user request to the analysis/architecture decisions and evidence — task acceptance criteria alone are not enough. Review the analysis and architecture end to end against the request/acceptance criteria AND the whole application context: fit with existing modules/contracts/conventions, integration/compatibility, blast radius, app-level risks and open questions. Do NOT edit the design/code or redo the analyst/architect work. Add follow-up tasks only for real gaps using the contract below; otherwise state explicitly that none are needed and hand off to the final gate.\n\n' + FOLLOW_UP_CONTRACT + '\n\n' + input.ctx,
-      dependsOn: ['architecture'], skills: input.taskSkillIds, writeScopes: LEAD_REVIEW_SCOPES, reviewSkills: ['review-core', 'review-final'], depth: input.depth,
+      dependsOn: ['architecture'], skills: input.taskSkillIds, writeScopes: LEAD_REVIEW_SCOPES, reviewSkills: ['review-core', 'review-final', 'web-design-review'], depth: input.depth,
       acceptance: [
         'Analysis and architecture are reviewed against the request/acceptance criteria; role boundaries and handoffs are verified.',
         'Whole-application fit is reviewed: existing modules/contracts/conventions, integration/compatibility and app-level risks are covered.',
         'Every original user request requirement is traced to the actual analysis/architecture docs and evidence (not only task criteria); gaps are follow-ups or explicit blockers.',
         'Gaps are covered by valid follow-up tasks (follow-up contract) or the artifact explicitly states that none are needed.',
+        'For UI design, visual craft/design direction (not generic), UX flows, design-system/tokens, states, responsive/mobile, accessibility WCAG 2.2 AA and evidence are reviewed; gaps are follow-ups or blockers.',
         'No design/code is authored by the teamlead; final-gate readiness and open questions are stated.',
       ],
     }),
