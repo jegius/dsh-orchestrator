@@ -40,6 +40,8 @@ export interface EventRowModel {
   time: string
   type: string
   tone: 'neutral' | 'info' | 'success' | 'warn' | 'danger'
+  /** Historical failure/stall event that was later resolved by a passing retry. */
+  resolved?: boolean
 }
 
 export interface TaskRounds {
@@ -121,14 +123,21 @@ function criterionRows(task: Task, review: Review | undefined, t: Translate): Cr
   }))
 }
 
-function eventRows(events: readonly RunEvent[], lang: Lang): EventRowModel[] {
-  return events.map(event => ({
-    seq: event.seq,
-    message: event.message,
-    time: formatClock(event.at, lang, true),
-    type: event.type,
-    tone: eventTone(event.type),
-  }))
+const RESOLVABLE_EVENTS = new Set(['task.blocked', 'task.stalled', 'task.add_rejected', 'task.followup_route_fallback'])
+
+/** Build activity rows; when the task later passed, historical failure/stall events are marked resolved. */
+export function eventRows(events: readonly RunEvent[], lang: Lang, taskPassed = false): EventRowModel[] {
+  return events.map(event => {
+    const resolved = taskPassed && RESOLVABLE_EVENTS.has(event.type)
+    return {
+      seq: event.seq,
+      message: event.message,
+      time: formatClock(event.at, lang, true),
+      type: event.type,
+      tone: resolved ? 'neutral' : eventTone(event.type),
+      ...(resolved ? { resolved: true } : {}),
+    }
+  })
 }
 
 /** Attempts and review-round budgets shown in the header/identity sections. */
@@ -193,7 +202,7 @@ export function buildTaskDetailView(input: TaskDetailViewInput): TaskDetailView 
     review,
     earlier: earlierReviews(task),
     criteria: criterionRows(task, review, t),
-    events: eventRows(taskEvents(run, task.id), lang),
+    events: eventRows(taskEvents(run, task.id), lang, task.status === 'done'),
     rounds,
     identity: identityView({ state, run, task, t, lang, role, rounds }),
     artifact: artifactView(task.artifact, contentExpanded, t),

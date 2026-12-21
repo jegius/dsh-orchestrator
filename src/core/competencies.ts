@@ -171,6 +171,7 @@ export function competencePromptBlock(roleId: string, stage: string, allowedScop
   }
   lines.push('Whole-application context: your work is judged in the context of the ENTIRE application, not only this task\'s diff; inspect surrounding modules/flows/contracts and avoid regressions.')
   lines.push('Git delivery obligation: if the project uses git, task-scope changes must be committed and pushed to a branch by the host before the task is complete (PR branches for code/tests, base/current branch for docs/direct flow); keep changes inside your write scope, verify git.pushed (or explicit no-remote git.push_skipped), never claim pushed when git.push_failed; do not run git commit/push/merge yourself.')
+  lines.push('Scratch files: for implementation/fix/testing/regression/reproduce stages, /tmp (and the OS temp dir) is allowed for temporary scripts/oracles via write/edit/bash; never write scratch outside the workspace anywhere else. Design-only stages stay read-only/scoped-docs and must not use /tmp scratch or code execution. Keep deliverables inside your task write scope.')
   if (roleId === 'tester') lines.push('QA whole-app scope: verify the new behavior AND the existing application (existing regression suite/build/typecheck, adjacent/integration flows); report app-level defects, not only task-local acceptance criteria.')
   lines.push('Stage contract (' + stage + '): ' + stageRule(stage))
   if (DESIGN_ONLY_STAGES.has(stage)) {
