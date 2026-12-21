@@ -1,7 +1,7 @@
 /** Prompt builders for experts, reviewers and the final delivery gate. Pure string assembly. */
 import type { Artifact, Review, RoleConfig, Run, SkillRecord, Task } from './types.ts'
 import { renderSkillBlock } from './skills.ts'
-import { competencePromptBlock, finalGateBoundaryLines, reviewerBoundaryBlock } from './competencies.ts'
+import { competencePromptBlock, finalGateBoundaryLines, reviewerBoundaryBlock, wholeAppFinalBlock, wholeAppReviewBlock } from './competencies.ts'
 import { allowedScopesLabel, effectiveAllowedScopes } from './write-guard.ts'
 import { REVIEW_OUTPUT_SCHEMA } from './review.ts'
 
@@ -194,6 +194,8 @@ export function buildReviewerPrompt(input: {
   lines.push('')
   lines.push(...reviewerBoundaryBlock(task.roleId, task.stage, allowedForTrace(run, task)))
   lines.push('')
+  lines.push(...wholeAppReviewBlock())
+  lines.push('')
   lines.push('# Task under review: ' + task.key + ' — ' + task.title)
   lines.push('Stage: ' + task.stage + ' · author role: ' + task.roleId + ' · attempt: ' + task.attempts + ' · review round: ' + round)
   lines.push('')
@@ -240,7 +242,7 @@ export function buildFinalReviewPrompt(input: { run: Run; role: RoleConfig; skil
   lines.push('# Role: ' + role.title + ' (' + role.id + ') — final delivery gate')
   lines.push(role.systemPrompt)
   lines.push('')
-  lines.push('You own the final gate for this run. Verify the COMPLETE result against the original request, every task acceptance criterion and the recorded reviews. Do not trust summaries alone; inspect artifacts and evidence. You may not edit the artifact; return a verdict only.')
+  lines.push('You own the final gate for this run. Verify the COMPLETE application delivery against the original request, every task acceptance criterion, the recorded reviews AND the whole-application context (integration, regressions, consistency, solution quality in the app). Do not trust summaries alone; inspect artifacts, workspace/app code and app-level evidence where available. You may not edit the artifact; return a verdict only.')
   lines.push('')
   lines.push('# Original request')
   lines.push(clip(run.request, 6000))
@@ -248,6 +250,7 @@ export function buildFinalReviewPrompt(input: { run: Run; role: RoleConfig; skil
   lines.push('Playbook: ' + run.playbookId + ' · run: ' + run.id + ' · working directory: ' + (run.cwd ?? '(not set)'))
   lines.push(...userCommentsBlock(input.comments))
   lines.push(...finalGateBoundaryLines())
+  lines.push(...wholeAppFinalBlock())
   lines.push('')
   lines.push('# Tasks and reviews')
   for (const task of run.tasks) {

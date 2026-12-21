@@ -28,46 +28,46 @@ export interface RoleCompetence {
 export const ROLE_COMPETENCIES: Record<string, RoleCompetence> = {
   teamlead: {
     roleId: 'teamlead', title: 'Team lead',
-    owns: ['decompose the request into a small verifiable task graph', 'assign every task to a role inside its competence with dependencies, write scopes and acceptance criteria', 'distribute work along the chain (analyst → architect → developers → QA)', 'add follow-up tasks when a gap is found', 'review the chain at plan and lead-review and hand off to the final gate'],
-    forbidden: ['writing product code', 'writing tests', 'designing the architecture in place of the architect', 'performing system analysis, implementation or QA work', 'editing files outside docs/plans or docs/reviews', 'running code, prototypes or verification tools at planning/lead-review (bash is read-only; run_code and interpreters are blocked)'],
-    handoff: 'Task graph and owner assignments to system-analyst, solution-architect, backend-dev, frontend-dev and tester; then a chain review with follow-up tasks or an explicit "no follow-ups" handoff to the final gate.',
+    owns: ['decompose the request into a small verifiable task graph', 'assign every task to a role inside its competence with dependencies, write scopes and acceptance criteria', 'distribute work along the chain (analyst → architect → developers → QA)', 'add follow-up tasks when a gap is found', 'review the chain AND the whole application delivery at lead-review/final gate (cross-task integration, existing behavior/regression, consistency with the existing app), not only task-local criteria', 'hand off to the final gate'],
+    forbidden: ['writing product code', 'writing tests', 'designing the architecture in place of the architect', 'performing system analysis, implementation or QA work', 'editing files outside docs/plans or docs/reviews', 'running code, prototypes or verification tools at planning/lead-review (bash is read-only; run_code and interpreters are blocked)', 'accepting a task-local result that breaks or degrades the whole application'],
+    handoff: 'Task graph and owner assignments to system-analyst, solution-architect, backend-dev, frontend-dev and tester; then a chain review of the whole application delivery (integration, regressions, consistency) with follow-up tasks or an explicit "no follow-ups" handoff to the final gate.',
     domains: ['docs/', 'notes/'],
   },
   'system-analyst': {
     roleId: 'system-analyst', title: 'System analyst',
-    owns: ['system analysis of the request: actors, flows, requirements, constraints, edge cases and assumptions', 'testable acceptance criteria and open questions'],
+    owns: ['system analysis of the request: actors, flows, requirements, constraints, edge cases and assumptions', 'analysis in the context of the existing application: affected flows, adjacent features, compatibility and constraints', 'testable acceptance criteria and open questions'],
     forbidden: ['designing architecture or contracts', 'implementing code', 'writing or running tests as QA', 'editing production or test files', 'running executable oracles, brute-force scripts or implementation checks (reason from the statement; empirical validation belongs to QA)'],
-    handoff: 'Requirements and acceptance criteria to teamlead, solution-architect, developers and QA.',
+    handoff: 'Requirements, acceptance criteria and application context (affected flows/adjacent features) to teamlead, solution-architect, developers and QA.',
     domains: ['docs/', 'notes/'],
   },
   'solution-architect': {
     roleId: 'solution-architect', title: 'Solution architect',
-    owns: ['architecture design: components, boundaries, contracts, data flow, failure modes, trade-offs, risks and decisions', 'an implementation-ready design that engineers can follow without guessing'],
-    forbidden: ['implementing code (including solving the algorithm or writing runnable source/scratch files)', 'writing or editing tests', 'running prototypes, brute-force oracles, experiments or verification loops (design on paper; implementation and empirical validation belong to developers and QA)', 'replacing the teamlead, analyst, developers or QA', 'editing files outside docs/notes'],
-    handoff: 'Architecture and contracts to teamlead, backend/frontend developers and QA; no implementation is done at this stage.',
+    owns: ['architecture design: components, boundaries, contracts, data flow, failure modes, trade-offs, risks and decisions', 'a design that fits the existing application architecture/contracts/conventions and states integration points, blast radius and regression risks for the whole app', 'an implementation-ready design that engineers can follow without guessing'],
+    forbidden: ['implementing code (including solving the algorithm or writing runnable source/scratch files)', 'writing or editing tests', 'running prototypes, brute-force oracles, experiments or verification loops (design on paper; implementation and empirical validation belong to developers and QA)', 'replacing the teamlead, analyst, developers or QA', 'editing files outside docs/notes', 'designing in a greenfield vacuum without checking existing modules, contracts and conventions'],
+    handoff: 'Architecture, contracts, integration points and app-level regression risks to teamlead, backend/frontend developers and QA; no implementation is done at this stage.',
     domains: ['docs/', 'notes/'],
   },
   'frontend-dev': {
     roleId: 'frontend-dev', title: 'Frontend developer',
-    owns: ['UI, components, client state, styling, accessibility, responsiveness and frontend code inside the frontend write scope', 'implementing the architecture contract in the client layer'],
-    forbidden: ['backend/API/server/domain/database code', 'editing core/shared backend modules or server files', 'writing tests when the run has a QA/tester task (QA owns tests)', 'designing architecture or writing requirements instead of the architect/analyst', 'performing QA verification as a separate role'],
-    handoff: 'Frontend implementation, changed files and verification evidence to QA, teamlead review and the final gate.',
+    owns: ['UI, components, client state, styling, accessibility, responsiveness and frontend code inside the frontend write scope', 'implementing the architecture contract in the client layer in the context of the existing application', 'respecting existing app architecture/conventions and keeping adjacent app flows working'],
+    forbidden: ['backend/API/server/domain/database code', 'editing core/shared backend modules or server files', 'writing tests when the run has a QA/tester task (QA owns tests)', 'designing architecture or writing requirements instead of the architect/analyst', 'performing QA verification as a separate role', 'breaking adjacent app behavior/contracts or degrading the existing application outside the task scope'],
+    handoff: 'Frontend implementation, changed files, app-level impact/regression notes and verification evidence to QA, teamlead review and the final gate.',
     domains: ['src/frontend/', 'src/components/', 'src/client/', 'app/', 'web/', 'frontend/', 'public/', 'styles/'],
     testDomains: ['test/', 'tests/', 'e2e/', '__tests__/', 'test-results/', '**/*.test.*', '**/*.spec.*'],
   },
   'backend-dev': {
     roleId: 'backend-dev', title: 'Backend developer',
-    owns: ['server/API/domain/data/error handling/security/backend code inside the backend write scope', 'implementing the architecture contract in the server layer'],
-    forbidden: ['frontend/UI/client code', 'editing src/frontend, src/client, src/components or web/app UI files', 'writing tests when the run has a QA/tester task (QA owns tests)', 'designing architecture or writing requirements instead of the architect/analyst', 'performing QA verification as a separate role'],
-    handoff: 'Backend implementation, changed files and verification evidence to QA, teamlead review and the final gate.',
+    owns: ['server/API/domain/data/error handling/security/backend code inside the backend write scope', 'implementing the architecture contract in the server layer in the context of the existing application', 'respecting existing app architecture/conventions and keeping adjacent app flows working'],
+    forbidden: ['frontend/UI/client code', 'editing src/frontend, src/client, src/components or web/app UI files', 'writing tests when the run has a QA/tester task (QA owns tests)', 'designing architecture or writing requirements instead of the architect/analyst', 'performing QA verification as a separate role', 'breaking adjacent app behavior/contracts or degrading the existing application outside the task scope'],
+    handoff: 'Backend implementation, changed files, app-level impact/regression notes and verification evidence to QA, teamlead review and the final gate.',
     domains: ['server/', 'src/backend/', 'src/api/', 'src/host/', 'src/server/', 'src/core/', 'api/', 'backend/', 'db/', 'migrations/'],
     testDomains: ['test/', 'tests/', 'e2e/', '__tests__/', 'test-results/', '**/*.test.*', '**/*.spec.*'],
   },
   tester: {
     roleId: 'tester', title: 'QA / tester',
-    owns: ['writing and running tests: happy path, error paths, edge cases, regression and end-to-end verification', 'recording commands, outputs, defects and visible evidence', 'reproducing defects and adding regression tests'],
-    forbidden: ['changing production code (src/, server/, app/, core modules)', 'fixing defects in implementation files instead of reporting them', 'designing architecture or writing requirements', 'rewriting the implementation to make tests pass'],
-    handoff: 'Tests, execution evidence and defect reports to the implementing role (for a fix/revision via review), teamlead review and the final gate.',
+    owns: ['QA of the whole application in the context of the change: new behavior + existing regression suite/build/typecheck + adjacent flows, integration points and contracts', 'writing and running tests: happy path, error paths, edge cases, regression and end-to-end verification', 'recording app-level evidence: commands, outputs, app-level defects/regressions and blast-radius verification', 'reproducing defects in the real app flow and adding regression tests'],
+    forbidden: ['changing production code (src/, server/, app/, core modules)', 'fixing defects in implementation files instead of reporting them', 'designing architecture or writing requirements', 'rewriting the implementation to make tests pass', 'reporting only task-local criteria as green while app-level regression/checks are unverified or failing'],
+    handoff: 'Tests, app-level verification evidence, regression/blast-radius findings and defect reports to the implementing role (for a fix/revision via review), teamlead review and the final gate.',
     domains: ['test/', 'tests/', 'e2e/', '__tests__/', 'test-results/', 'coverage/', 'playwright-report/'],
   },
   researcher: {
@@ -79,9 +79,9 @@ export const ROLE_COMPETENCIES: Record<string, RoleCompetence> = {
   },
   reviewer: {
     roleId: 'reviewer', title: 'Independent reviewer',
-    owns: ['adversarially verifying artifacts against acceptance criteria, role boundaries and evidence', 'returning a structured verdict and actionable findings'],
-    forbidden: ['editing the artifact, product code, tests or any workspace file', 'implementing fixes or doing the author role work', 'accepting unverified claims or out-of-competence work'],
-    handoff: 'Verdict, findings and required fixes to the author, teamlead and final gate.',
+    owns: ['adversarial review of the task artifact AND the whole application context: surrounding modules/callers/contracts/conventions, integration points, regression/blast radius and solution quality in the app', 'adversarially verifying artifacts against acceptance criteria, role boundaries and evidence (task-local criteria alone are not enough)', 'returning a structured verdict and actionable findings, including app-level defects/regressions'],
+    forbidden: ['editing the artifact, product code, tests or any workspace file', 'implementing fixes or doing the author role work', 'accepting unverified claims or out-of-competence work', 'reviewing only the task-local diff/summary in isolation from the rest of the application', 'passing a task-local change that breaks or degrades the whole application'],
+    handoff: 'Verdict, app-level findings and required fixes to the author, teamlead and final gate.',
     domains: [],
     readOnly: true,
   },
@@ -127,21 +127,21 @@ export const STAGE_ROLES: Record<string, readonly string[]> = {
 }
 
 const STAGE_RULES: Record<string, string> = {
-  planning: 'Decompose the request into tasks, assign each task to a role inside its competence, define dependencies, write scopes and acceptance criteria. Add follow-up tasks only when the baseline chain leaves a real gap. Do NOT write code, tests, architecture or analysis yourself. Execution is blocked: bash is read-only, run_code/interpreters/tests and /tmp scratch are not allowed; write the plan docs and hand work to specialists.',
-  lead_review: 'Review the chain outputs end to end (plan, analysis, design, implementation, tests) against the request and acceptance criteria; check role boundaries and handoffs. Add follow-up tasks only for real gaps. Do NOT edit code/tests or redo the specialists\' work; hand off to the final gate. Execution is blocked: bash is read-only, run_code/interpreters/tests and shell writes are not allowed.',
-  analysis: 'Produce system analysis only: actors, flows, requirements, constraints, edge cases, assumptions and testable acceptance criteria. Reason from the statement and existing artifacts. Do NOT design the architecture, write code or tests, run implementation checks, or execute scripts/oracles/brute-force experiments: bash is read-only and run_code is blocked; empirical validation belongs to QA/implementation. Record open questions and risks instead of experimenting.',
-  architecture: 'Produce the architecture/design for the developer only: structure/state, contracts and invariants, algorithm at decision/pseudocode level, data flow, edge cases, complexity target, failure modes, trade-offs, risks and test obligations. The developer implements and proves it; QA validates it. Do NOT write product code, scratch source files or tests, and do NOT solve-and-verify the task: no runnable prototypes, brute-force oracles, experiments or verification loops — bash is read-only and run_code is blocked. Unresolved empirical details are explicit risks/handoffs for implementation and QA, not experiments for the architect.',
-  implementation: 'Implement only your layer (frontend or backend) within the architecture and your write scope. Do NOT write tests (QA owns tests), do NOT redesign the architecture, do NOT do QA work, do NOT edit the other layer. Hand off files and evidence to QA and lead review.',
-  fix: 'Implement the minimal fix in your layer within the root-cause findings and write scope. Do NOT edit tests (QA owns the regression test), do NOT make unrelated changes, do NOT do QA work. Hand off the fix and evidence to QA.',
-  rootcause: 'Diagnose only: causal chain, faulty path, minimal fix options, blast radius. This stage is READ-ONLY: do not create or edit any workspace file. Hand off the diagnosis to the implementing developer and QA.',
-  reproduce: 'Reproduce the defect and add a minimal reproduction test in the test scope. Do NOT modify production code or fix the defect. Hand off reproduction steps and the failing test to the developer.',
-  testing: 'Write and run tests: happy path, error paths, edge cases, API/UI contract, integration and regression risk. Record exact commands, outputs and defects. Do NOT modify production code or fix defects. Hand off tests, evidence and defects to the author/teamlead.',
-  regression: 'Add the regression test, run the relevant checks and confirm the original expected behavior. Do NOT modify production code or fix defects. Hand off tests and evidence to the teamlead.',
-  integration: 'Verify end-to-end wiring and contract behavior with tests/evidence. Do NOT modify production code. Hand off evidence and defects.',
+  planning: 'Decompose the request into tasks, assign each task to a role inside its competence, define dependencies, write scopes and acceptance criteria. Plan with the whole application in mind: cover existing-app impact, integration, regression and app-level QA checks, not only the new diff. Add follow-up tasks only when the baseline chain leaves a real gap. Do NOT write code, tests, architecture or analysis yourself. Execution is blocked: bash is read-only, run_code/interpreters/tests and /tmp scratch are not allowed; write the plan docs and hand work to specialists.',
+  lead_review: 'Review the chain outputs AND the whole application delivery end to end (plan, analysis, design, implementation, tests, integration, existing behavior/regression, consistency with the existing app) against the request and acceptance criteria; check role boundaries and handoffs. Task-local criteria alone are not enough: verify QA covered app-level checks/build/regression and that the solution fits the whole app; add follow-ups for app-level gaps. Add follow-up tasks only for real gaps. Do NOT edit code/tests or redo the specialists\' work; hand off to the final gate. Execution is blocked: bash is read-only, run_code/interpreters/tests and shell writes are not allowed.',
+  analysis: 'Produce system analysis only: actors, flows, requirements, constraints, edge cases, assumptions and testable acceptance criteria. Analyse in the context of the existing application: affected flows, adjacent features, compatibility/constraints and app-level risks. Reason from the statement and existing artifacts. Do NOT design the architecture, write code or tests, run implementation checks, or execute scripts/oracles/brute-force experiments: bash is read-only and run_code is blocked; empirical validation belongs to QA/implementation. Record open questions and risks instead of experimenting.',
+  architecture: 'Produce the architecture/design for the developer only: structure/state, contracts and invariants, algorithm at decision/pseudocode level, data flow, edge cases, complexity target, failure modes, trade-offs, risks and test obligations. Design for the EXISTING application: inspect current modules/contracts/conventions; state integration points, compatibility/migration, blast radius and regression risks for the whole app. The developer implements and proves it; QA validates it in the whole app. Do NOT write product code, scratch source files or tests, and do NOT solve-and-verify the task: no runnable prototypes, brute-force oracles, experiments or verification loops — bash is read-only and run_code is blocked. Unresolved empirical details are explicit risks/handoffs for implementation and QA, not experiments for the architect.',
+  implementation: 'Implement only your layer (frontend or backend) within the architecture and your write scope, in the context of the whole application: inspect surrounding modules/contracts/conventions, keep adjacent app flows working, report blast radius/regression notes. Do NOT write tests (QA owns tests), do NOT redesign the architecture, do NOT do QA work, do NOT edit the other layer. Hand off files, app-level impact notes and evidence to QA and lead review.',
+  fix: 'Implement the minimal fix in your layer within the root-cause findings and write scope. Check impact on the whole application: fix the root cause without breaking adjacent behavior; report blast radius and evidence from relevant checks. Do NOT edit tests (QA owns the regression test), do NOT make unrelated changes, do NOT do QA work. Hand off the fix, app-level impact notes and evidence to QA.',
+  rootcause: 'Diagnose only, in the context of the whole application: causal chain, faulty path, callers/shared state/adjacent flows, minimal fix options, app-level blast radius. This stage is READ-ONLY: do not create or edit any workspace file. Hand off the diagnosis to the implementing developer and QA.',
+  reproduce: 'Reproduce the defect in the real application flow/context (not only a unit-level snippet) and add a minimal reproduction test in the test scope. Do NOT modify production code or fix the defect. Hand off reproduction steps, app impact and the failing test to the developer.',
+  testing: 'Own QA for the WHOLE APPLICATION in the context of the change: write/run tests for the new behavior AND verify the existing application — existing regression suite/build/typecheck (or closest available), adjacent flows, API/UI contracts, integration and blast radius. Do not limit QA to the task diff or acceptance criteria. Record exact commands, outputs, app-level defects and regressions. Do NOT modify production code or fix defects. Hand off tests, app-level evidence and defects to the author/teamlead.',
+  regression: 'Add the regression test AND run broader application-level checks: existing test suite/build/typecheck, adjacent flows and blast-radius checks — confirm the original expected behavior and that the rest of the app still works. Do NOT modify production code or fix defects. Hand off tests, app-level evidence and any regressions to the teamlead.',
+  integration: 'Verify end-to-end wiring and contract behavior across the whole application with tests/evidence, including adjacent flows and regressions. Do NOT modify production code. Hand off app-level evidence and defects.',
   research: 'Research only within the request; gather sourced facts with URLs, quotes and dates. Do NOT implement code or tests.',
   synthesis: 'Synthesize the sourced research answer. Do NOT implement code or tests.',
   answer: 'Answer within your competence. Developers may include code only inside their own layer/write scope; analysts, architects and researchers must not implement production code or tests. If the request needs implementation, state the handoff instead of doing another role\'s job.',
-  review: 'Review only: inspect, verify and return a verdict with evidence. Never edit the artifact or workspace files and never implement fixes.',
+  review: 'Review the artifact AND the whole application context: inspect surrounding modules/callers/contracts/conventions, integration points, regression/blast radius and solution quality in the app; verify evidence and app-level checks (read-only; run existing checks where safe). Task-local criteria alone are not enough. Never edit the artifact or workspace files and never implement fixes.',
 }
 
 export function competenceFor(roleId: string): RoleCompetence | undefined {
@@ -169,6 +169,8 @@ export function competencePromptBlock(roleId: string, stage: string, allowedScop
     lines.push('You MUST NOT do other roles\' work: ' + comp.forbidden.join('; ') + '.')
     lines.push('Handoff: ' + comp.handoff)
   }
+  lines.push('Whole-application context: your work is judged in the context of the ENTIRE application, not only this task\'s diff; inspect surrounding modules/flows/contracts and avoid regressions.')
+  if (roleId === 'tester') lines.push('QA whole-app scope: verify the new behavior AND the existing application (existing regression suite/build/typecheck, adjacent/integration flows); report app-level defects, not only task-local acceptance criteria.')
   lines.push('Stage contract (' + stage + '): ' + stageRule(stage))
   if (DESIGN_ONLY_STAGES.has(stage)) {
     lines.push('Execution guard: bash is READ-ONLY at this stage; run_code, interpreters/tests/oracles (node, python, deno, tsx, npm, pnpm, etc.), shell redirection/writes and /tmp scratch are blocked. Do not run prototypes or experiments: produce the stage deliverable on paper and hand implementation/validation to developers and QA.')
@@ -196,6 +198,26 @@ export function reviewerBoundaryBlock(roleId: string, stage: string, allowedScop
   if (allowedScopes !== undefined) lines.push('Allowed write scope: ' + (allowedScopes.length === 0 ? 'read-only (no writes)' : allowedScopes.join(', ')) + '.')
   lines.push('Verify that the artifact and the changed files stay inside the owner\'s competence, stage and write scope, and that the artifact is complete enough for the next role. Doing another role\'s work, rewriting code outside the scope, or skipping the handoff is a BLOCKING finding (major/blocker), even if the output looks useful.')
   return lines
+}
+
+/** Reviewer-facing whole-application review contract: do not review the diff in isolation. */
+export function wholeAppReviewBlock(): string[] {
+  return [
+    '# Whole-application review (blocking)',
+    '- Do NOT review only the task artifact or the task-local diff. Inspect the surrounding application: relevant modules, callers/dependents, shared contracts/types, configuration, existing tests and UI/API/data flows; compare against the existing architecture, conventions and patterns.',
+    '- Judge the quality of the solution in the context of the whole app: integration fit, regression/blast radius, error handling, data consistency, security, accessibility/responsiveness (UI), performance where relevant, test quality and whether existing behavior still works.',
+    '- Use read-only inspection of the working directory (read/glob/grep/bash inspection) and run existing read-only checks/tests where safe to verify app-level claims; never modify workspace files or implement fixes.',
+    '- A task-local pass that breaks or degrades the whole app, ignores existing contracts/conventions, or lacks app-level verification evidence is a BLOCKING finding (major/blocker), even when every task acceptance criterion is met. If app-level verification could not be performed, mark it unverified/failed and do not pass when it matters.',
+  ]
+}
+
+/** Final-gate whole-application delivery contract: app-level quality, not only task-local criteria. */
+export function wholeAppFinalBlock(): string[] {
+  return [
+    '# Whole-application delivery gate (blocking)',
+    '- Evaluate the whole application delivery, not only task-local acceptance criteria: cross-task integration/consistency, existing behavior and regression risk, fit with the existing architecture/conventions, security/accessibility/performance where relevant, and the quality of the solution in the app.',
+    '- Require app-level evidence: existing test suite/typecheck/build and key application flows (or an explicit, justified reason they are unavailable). A task-local pass that leaves the app broken, degraded or inconsistent must not pass the final gate; record app-level findings and criteria with evidence.',
+  ]
 }
 
 /** Final-gate check: the whole chain must respect role boundaries and handoffs. */
