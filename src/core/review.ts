@@ -1,5 +1,6 @@
 /** Review verdict parsing, validation and the deterministic review gate. */
 import { unresolvedPriorBlockers } from './prior-blockers.ts'
+import { leadFollowUpGateReasons } from './followup-gate.ts'
 import type {
   Finding,
   FindingCategory,
@@ -108,6 +109,8 @@ export interface GateOptions {
   now?: string
   /** Explicit owner override: bypasses prior-blocker closure and code/source evidence requirements. */
   manual?: boolean
+  /** Validated follow-up contract errors from the host (lead followUpTasks semantic validation). */
+  followUpErrors?: string[]
 }
 
 export type BuildReviewResult =
@@ -383,6 +386,8 @@ export function evaluateGate(review: Review, task: Task, limits: ReviewLimits, o
     ...(options.manual ? { manual: true } : {}),
   })
   if (missingCommands.length > 0) commonReasons.push('required verification command(s) missing from review checks: ' + missingCommands.join(', '))
+  commonReasons.push(...leadFollowUpGateReasons(task))
+  commonReasons.push(...(options.followUpErrors ?? []))
 
   const chooseReviseOrEscalate = (reasons: string[]): GateDecision => {
     if (canRevise) {

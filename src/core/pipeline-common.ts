@@ -18,6 +18,7 @@ export const FOLLOW_UP_CONTRACT = [
   '```',
   'Rules: only real gaps; max 8 tasks; keys are unique slugs; stage must be one of analysis, architecture, implementation, fix, rootcause, testing, regression, reproduce and match the role (analyst→analysis, architect→architecture, backend/frontend→implementation/fix/rootcause, tester→testing/regression/reproduce); dependsOn is required (existing task keys or keys from this block; use ["lead-review"] to run after the lead review); writeScopes must stay inside the role competence and are mandatory when the default is too broad; acceptanceCriteria are required and testable; producesCode=true for code/test tasks.',
   'Do NOT add planning, lead_review or review tasks; do not assign work to a role outside its competence; the validator rejects the whole batch on any error.',
+  'CRITICAL: prose statements like "two follow-up tasks are added" create NO tasks. You MUST append the fenced JSON block above (or explicitly state that no follow-ups are needed). The review gate rejects lead artifacts that declare follow-ups in prose without a valid followUpTasks block, and the final gate will fail if promised follow-ups were never executed.',
 ].join('\n')
 
 export const FOLLOW_UP_REQUESTS_CONTRACT = [

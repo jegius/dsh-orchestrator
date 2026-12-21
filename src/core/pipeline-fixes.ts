@@ -108,7 +108,7 @@ function leadReviewSeed(input: PipelineInput): TaskSeed {
       'Small PRs are within limits (≤5 files, ≤300 changed lines per file), reviewed, tested and ready_for_merge (or merged when humanGate is off); the human gate handoff is stated.',
       'The actual fix/test code and diffs were inspected, and the QA report/evidence was read and cross-checked against the code and the original report; code-vs-report mismatches are handled.',
       'Every original user report requirement is traced to inspected code + QA evidence (not only task criteria); missing/contradicted requirements are follow-ups or explicit blockers.',
-      'Gaps are covered by valid follow-up tasks (follow-up contract) or the artifact explicitly states that none are needed.',
+      'Gaps are covered by valid follow-up tasks (follow-up contract) or the artifact explicitly states that none are needed; follow-ups declared only in prose without the fenced followUpTasks block are a blocking finding.',
       'Expert follow-up requests (followUpRequests) were routed/created or skipped with a reason; every created follow-up task is done before handoff (no open follow-ups remain).',
       'For UI fixes, the rendered UI/evidence is reviewed against the design brief/design system/web design guidelines (visual craft, states, responsive, light/dark, WCAG 2.2 AA, localized text); a generic look or missing visual/a11y evidence is a follow-up or blocker.',
       'Clean-code/TDD/Playwright evidence is reviewed: root-cause fix, boundaries/budgets, no suppressions/dead code; tests fail without the fix and are deterministic (no over-mocking/sleeps/skipped tests); Playwright automation quality (locators/assertions/isolation/trace); missing/degraded evidence is a follow-up or blocker.',

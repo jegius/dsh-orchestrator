@@ -40,8 +40,7 @@ import {
   findRunnableTasks,
   getPlaybook,
   heuristicRoute,
-  parseReviewText,
-  promoteReadyTasks,
+  parseReviewText, promoteReadyTasks,
   recordFinalReview,
   recordReview,
   recoverInterruptedRun,
@@ -96,10 +95,11 @@ import { createChatSession as createChatSessionOp, selectChatSession as selectCh
 import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
 import { createTaskProgress } from './task-progress.ts'
-import { bootResumeRun, effectiveRoleForTask, recoverStalledTask, resumeStalledOnBoot } from './stall-recovery.ts'
+import { bootResumeRun, effectiveRoleForTask, planBootRecovery, recoverStalledTask } from './stall-recovery.ts'
 import { createRoleGuard } from './role-guard.ts'
 import { applyTaskFollowUps } from './task-followups.ts'
 import { deliverTaskChanges } from './git-delivery.ts'
+import { leadFollowUpGateOptions } from '../core/followup-gate.ts'
 import { withDeadline } from './deadline.ts'
 import { initRunDelivery, onTaskPassed, prepareTaskPullRequests } from './pr-delivery.ts'
 import { completeDeliveryAfterGate } from './pr-merge.ts'
@@ -214,12 +214,11 @@ export class OrchestratorService extends Service {
   private async recoverRuns(): Promise<void> {
     const runs = this.store.getRuns()
     for (const run of runs) {
-      const needsRecovery = isActive(run.status) || run.tasks.some(t => t.status === 'in_progress' || t.status === 'in_review')
-      const stalled = resumeStalledOnBoot(run, nowIso())
-      if (!needsRecovery && stalled.length === 0) continue
+      const plan = planBootRecovery(run, nowIso())
+      if (!plan.needsRecovery && plan.stalled.length === 0 && plan.resumed.length === 0) continue
       try {
-        if (needsRecovery) recoverInterruptedRun(run, nowIso())
-        await bootResumeRun(stalled, { emitTask: (type, message, taskId) => { this.emit(run, type, message, taskId) }, persist: () => this.persist(run), drive: () => { this.drive(run.id) } })
+        if (plan.needsRecovery) recoverInterruptedRun(run, nowIso())
+        await bootResumeRun(plan.stalled, { emitTask: (type, message, taskId) => { this.emit(run, type, message, taskId) }, emitRun: (type, message, data) => { this.emit(run, type, message, undefined, data) }, persist: () => this.persist(run), drive: () => { this.drive(run.id) } }, plan.resumed)
       } catch (error) {
         console.warn('[dsh-orchestrator] failed to recover run ' + run.id + ': ' + errorMessage(error))
       }
@@ -753,7 +752,7 @@ export class OrchestratorService extends Service {
         const verifiedNames = new Set(verification.checks.map(c => c.name))
         review.checks = [...verification.checks, ...review.checks.filter(c => !verifiedNames.has(c.name))]
       }
-      const decision = recordReview(run, taskId, review, undefined, nowIso())
+      const decision = recordReview(run, taskId, review, leadFollowUpGateOptions(run, task, roles), nowIso())
       this.emit(run, 'task.reviewed', 'Review ' + review.verdict + ': ' + clip(review.summary, 300), taskId, {
         reviewId: review.id,
         verdict: review.verdict,

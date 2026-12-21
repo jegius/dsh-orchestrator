@@ -1,4 +1,5 @@
 /** Stall recovery: when the watchdog aborts a silent child, retry once on the role's documented fallback model. */
+import { isActiveRun } from '../core/run.ts'
 import type { RoleConfig, Run, Task } from '../core/types.ts'
 import { bindingLabel } from './runner-utils.ts'
 
@@ -93,15 +94,44 @@ export function resumeStalledOnBoot(run: Run, now: string): Task[] {
   return blocked
 }
 
+/** On boot, resume a needs_human run that has runnable pending tasks and no blocked/failed/in-flight work (e.g. queued follow-ups). */
+export function resumePendingOnBoot(run: Run, now: string): Task[] {
+  if (run.status !== 'needs_human') return []
+  if (run.tasks.some(task => task.status === 'blocked' || task.status === 'failed' || task.status === 'in_progress' || task.status === 'in_review')) return []
+  const pending = run.tasks.filter(task => task.status === 'ready' || task.status === 'changes_requested')
+  if (pending.length === 0) return []
+  run.status = 'running'
+  run.statusReason = undefined
+  run.finishedAt = undefined
+  run.updatedAt = now
+  return pending
+}
+
+export interface BootRecoveryPlan {
+  needsRecovery: boolean
+  stalled: Task[]
+  resumed: Task[]
+}
+
+/** Decide what boot recovery applies to a run: interrupted active work, stalled-only block, or pending runnable tasks. */
+export function planBootRecovery(run: Run, now: string): BootRecoveryPlan {
+  const needsRecovery = isActiveRun(run) || run.tasks.some(task => task.status === 'in_progress' || task.status === 'in_review')
+  const stalled = resumeStalledOnBoot(run, now)
+  const resumed = !needsRecovery && stalled.length === 0 ? resumePendingOnBoot(run, now) : []
+  return { needsRecovery, stalled, resumed }
+}
+
 export interface BootResumeDeps {
   emitTask: (type: string, message: string, taskId: string) => void
+  emitRun?: (type: string, message: string, data?: Record<string, unknown>) => void
   persist: () => Promise<void>
   drive: () => void
 }
 
-/** Persist boot recovery events for resumed stalled tasks and start the run driver. */
-export async function bootResumeRun(stalled: readonly Task[], deps: BootResumeDeps): Promise<void> {
+/** Persist boot recovery events for resumed stalled/pending tasks and start the run driver. */
+export async function bootResumeRun(stalled: readonly Task[], deps: BootResumeDeps, resumed: readonly Task[] = []): Promise<void> {
   for (const task of stalled) deps.emitTask('task.stall_retry', 'Boot recovery: retrying stalled ' + task.key + ' on the fallback model', task.id)
+  if (resumed.length > 0) deps.emitRun?.('run.resumed', 'Boot recovery: resumed run with pending tasks', { ready: resumed.map(task => task.key) })
   await deps.persist()
-  if (stalled.length > 0) deps.drive()
+  if (stalled.length > 0 || resumed.length > 0) deps.drive()
 }
