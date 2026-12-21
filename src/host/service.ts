@@ -90,7 +90,8 @@ import { applyRoleDesignRun } from './role-design.ts'
 import { resolveFinalReviewerForRun, resolveReviewerForRun, resolveRoleForRun } from './role-overrides.ts'
 import { ChatStore } from './chat-store.ts'
 import { buildOrchestratorState, playbookSummaries } from './state-view.ts'
-import { createChatSession as createChatSessionOp, selectChatSession as selectChatSessionOp, sendChatMessage as sendChatMessageOp, type ChatDeps } from './chat-service.ts'
+import { createChatSession as createChatSessionOp, selectChatSession as selectChatSessionOp, sendChatMessage as sendChatMessageOp } from './chat-service.ts'
+import { buildChatDeps } from './chat-wiring.ts'
 import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
 import { createTaskProgress } from './task-progress.ts'
@@ -119,7 +120,7 @@ import { applySettingsPatch, initialJevStatus, runJevTest, settingsFromConfig } 
 import type { Config } from './settings-ops.ts'
 import { runVerificationOp } from './verification-ops.ts'
 import { OrchestratorError, badRequest, limitExceeded, notFound } from './errors.ts'
-import { MAX_REQUEST_CHARS, clip, clipText, delay, errorMessage, isActive, isCancelledRun, isTerminal, nowIso } from './service-helpers.ts'
+import { MAX_REQUEST_CHARS, clip, delay, errorMessage, isActive, isCancelledRun, isTerminal, nowIso } from './service-helpers.ts'
 import { deleteChatSessionOp } from './chat-delete.ts'
 import { selectRunThread, syncChatOnBoot } from './chat-boot.ts'
 import { mountRoutes } from './routes.ts'
@@ -1078,24 +1079,18 @@ export class OrchestratorService extends Service {
   // Teamlead chat: a normal chat message starts an orchestrated run
   // ---------------------------------------------------------------------
 
-  private chatDeps(): ChatDeps {
-    return {
+  private chatDeps(): ReturnType<typeof buildChatDeps> {
+    return buildChatDeps({
       chatStore: this.chatStore,
-      createRun: request => this.createRun(request),
-      onRunStarted: async (run, message) => {
-        run.origin = 'chat'
-        this.emit(run, 'run.started', 'Teamlead chat message: ' + clipText(message, 140), undefined, { origin: 'chat', mode: run.mode })
-        await this.persist(run)
-      },
-      onComment: async (run, message) => {
-        this.emit(run, 'run.comment', 'User comment: ' + clipText(message, 300), undefined, { comment: message })
-        await this.persist(run)
-      },
+      createRun: input => this.createRun(input),
+      requestRevision: input => this.requestArtifactRevision(input),
+      emit: (run, type, message, data) => { this.emit(run, type, message, undefined, data) },
+      persist: run => this.persist(run),
       getRun: runId => this.store.getRun(runId),
       selectRun: async runId => { this.activeRunId = runId; await this.store.setActiveRun(runId) },
       getState: () => this.getState(),
       bumpRevision: () => { this.stateRevision += 1 },
-    }
+    })
   }
   /** Send a chat message to the teamlead; creates a normal orchestrated run and appends it to the session. */
   async sendChatMessage(input: ChatRequest): Promise<ChatResponse> {

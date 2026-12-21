@@ -1,9 +1,9 @@
-/** Teamlead chat threads: one bound thread per run (runtime comments) plus drafts (first message starts a run). */
+/** Teamlead chat threads: one bound thread per run; active runs take comments, terminal runs restart the pipeline (revision or fresh run). */
 import { randomUUID } from 'node:crypto'
 import type { ChatRequest, ChatResponse, ChatSessionResponse, CreateChatSessionRequest, SelectChatSessionRequest } from '../core/chat-protocol.ts'
 import type { CreateRunRequest, CreateRunResponse } from '../core/protocol.ts'
 import type { ChatTurn } from '../core/runtime-types.ts'
-import type { OrchestratorState, Run, RunMode } from '../core/types.ts'
+import type { OrchestratorState, PlaybookId, Run, RunMode } from '../core/types.ts'
 import { badRequest } from './errors.ts'
 import type { ChatStore } from './chat-store.ts'
 import { summaryOfSession } from './chat-store.ts'
@@ -13,13 +13,27 @@ export interface ChatDeps {
   createRun(input: CreateRunRequest): Promise<CreateRunResponse>
   /** Mark the freshly created run as chat-origin and persist/emit its start event. */
   onRunStarted(run: Run, message: string): Promise<void>
-  /** Record a runtime comment on an existing run (event + persistence; prompts pick it up). */
+  /** Record a runtime comment on an existing active run (event + persistence; prompts pick it up). */
   onComment(run: Run, message: string, turn: ChatTurn): Promise<void>
+  /**
+   * Restart the pipeline for a terminal bound run: a revision run when the run has a final artifact, otherwise a fresh run.
+   * Undefined falls back to a plain comment (e.g. when follow-ups are not available).
+   */
+  onFollowUp?: (run: Run, message: string, options: { mode: RunMode; playbookId?: PlaybookId }) => Promise<{ run: Run; fresh: boolean } | undefined>
   getRun(runId: string): Run | undefined
   /** Keep the active run in sync with the selected chat thread (undefined for a draft). */
   selectRun(runId: string | undefined): Promise<void>
   getState(): OrchestratorState
   bumpRevision(): void
+}
+
+interface FollowUpRun {
+  run: Run
+  fresh: boolean
+}
+
+function isActiveStatus(status: Run['status']): boolean {
+  return status === 'planning' || status === 'running'
 }
 
 function requireSessionId(value: unknown): string {
@@ -44,18 +58,39 @@ function resolveSession(deps: ChatDeps, input: ChatRequest): ReturnType<ChatStor
   return session
 }
 
-/** Send a message: a draft thread starts a new run; a bound thread records a runtime comment for its run. */
+async function recordComment(deps: ChatDeps, session: ReturnType<ChatStore['getSession']> & object, run: Run, message: string): Promise<ChatResponse> {
+  const turn: ChatTurn = { id: 'comment-' + randomUUID().slice(0, 8), roleId: 'teamlead', text: message, runId: run.id, mode: run.mode, createdAt: new Date().toISOString(), kind: 'comment' }
+  await deps.chatStore.appendTurn(turn, session.id)
+  await deps.onComment(run, message, turn)
+  deps.bumpRevision()
+  return { turn, run, state: deps.getState() }
+}
+
+/** Append the user's message as the request turn of the follow-up run's own thread (1:1 chat↔run) and select it. */
+async function startFollowUp(deps: ChatDeps, next: FollowUpRun, message: string): Promise<ChatResponse> {
+  const run = next.run
+  const turn: ChatTurn = { id: 'chat-' + run.id.slice(-8), roleId: 'teamlead', text: message, runId: run.id, mode: run.mode, createdAt: new Date().toISOString(), kind: 'request' }
+  const target = await deps.chatStore.ensureRunSession(run)
+  await deps.chatStore.selectSession(target.id)
+  await deps.chatStore.appendTurn(turn, target.id)
+  if (next.fresh) await deps.onRunStarted(run, message)
+  await deps.selectRun(run.id)
+  deps.bumpRevision()
+  return { turn, run, state: deps.getState() }
+}
+
+/** Send a message: a draft thread starts a run; an active run takes a runtime comment; a terminal run restarts the pipeline. */
 export async function sendChatMessage(deps: ChatDeps, input: ChatRequest): Promise<ChatResponse> {
   const { message, mode, playbookId } = parseMessage(input)
   const session = resolveSession(deps, input)
   if (session.runId !== undefined) {
     const run = deps.getRun(session.runId)
     if (run === undefined) throw badRequest('The run bound to this chat is no longer available.')
-    const turn: ChatTurn = { id: 'comment-' + randomUUID().slice(0, 8), roleId: 'teamlead', text: message, runId: run.id, mode: run.mode, createdAt: new Date().toISOString(), kind: 'comment' }
-    await deps.chatStore.appendTurn(turn, session.id)
-    await deps.onComment(run, message, turn)
-    deps.bumpRevision()
-    return { turn, run, state: deps.getState() }
+    if (!isActiveStatus(run.status) && deps.onFollowUp !== undefined) {
+      const next = await deps.onFollowUp(run, message, { mode, ...(playbookId !== undefined ? { playbookId } : {}) })
+      if (next !== undefined) return await startFollowUp(deps, next, message)
+    }
+    return await recordComment(deps, session, run, message)
   }
   const created = await deps.createRun({ request: message, mode, ...(playbookId !== undefined ? { playbookId } : {}) })
   const run = created.run

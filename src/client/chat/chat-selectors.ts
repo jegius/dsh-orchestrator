@@ -94,15 +94,19 @@ export function deriveChatOverview(state: OrchestratorState, lang: Lang): ChatOv
 
 /** Derive the lead bubble for the run bound to the active thread (comments are shown inside it). */
 export function deriveChatLeadView(state: OrchestratorState, run: Run, leadTitle: string, comments: readonly string[] = []): ChatLeadView {
-  const revisions = run.artifactRevisions ?? []
-  const latestRevision = revisions[revisions.length - 1]
+  const revisionOf = run.revisionOf
+  const source = revisionOf === undefined ? undefined : findRun(state, revisionOf)
+  const isRevisionView = revisionOf !== undefined
+  const revisions = isRevisionView ? (source?.artifactRevisions ?? []) : (run.artifactRevisions ?? [])
+  const matched = isRevisionView ? revisions.find(item => item.revisionRunId === run.id) : undefined
+  const latestRevision = matched ?? revisions[revisions.length - 1]
   return {
     run,
     playbookTitle: playbookFor(state, run).title,
     roles: teamRoleNames(state, leadTitle),
     revisions,
     latestRevision,
-    isRevisionView: false,
+    isRevisionView,
     artifactRun: run.artifact !== undefined ? run : undefined,
     stats: runStats(run),
     currentTask: currentTaskOf(run),

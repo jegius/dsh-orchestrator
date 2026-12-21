@@ -50,23 +50,29 @@ function ModeToggle({ t, mode, sending, onModeChange }: { t: Translate; mode: Ru
   )
 }
 
-function SendButton({ t, input, sending, commentMode, onSubmit }: { t: Translate; input: string; sending: boolean; commentMode: boolean; onSubmit: () => void }): ReactElement {
+function sendLabel(t: Translate, commentMode: boolean, commentRunning: boolean): string {
+  if (!commentMode) return t('chat.send')
+  return commentRunning ? t('chat.sendComment') : t('chat.sendFollowUp')
+}
+
+function SendButton({ t, input, sending, commentMode, commentRunning, onSubmit }: { t: Translate; input: string; sending: boolean; commentMode: boolean; commentRunning: boolean; onSubmit: () => void }): ReactElement {
+  const label = sendLabel(t, commentMode, commentRunning)
   return (
-    <button type="button" className="orch-btn orch-btn-primary orch-chat-send" onClick={onSubmit} disabled={sending || input.trim() === ''} title={commentMode ? t('chat.sendComment') : t('chat.send')}>
+    <button type="button" className="orch-btn orch-btn-primary orch-chat-send" onClick={onSubmit} disabled={sending || input.trim() === ''} title={label}>
       <Icon name={sending ? 'rotate' : 'arrowRight'} size={15} className={sending ? 'orch-spin' : undefined} />
-      <span>{sending ? t('chat.sending') : (commentMode ? t('chat.sendComment') : t('chat.send'))}</span>
+      <span>{sending ? t('chat.sending') : label}</span>
     </button>
   )
 }
 
 function composerHint(t: Translate, commentMode: boolean, commentRunning: boolean): string {
   if (!commentMode) return t('chat.enterHint')
-  return commentRunning ? t('chat.commentActiveHint') : t('chat.commentTerminalHint')
+  return commentRunning ? t('chat.commentActiveHint') : t('chat.followUpHint')
 }
 
 export function ChatComposer(props: ChatComposerProps): ReactElement {
   const { t, input, mode, sending, commentMode, commentRunning, error, inputRef, onInputChange, onModeChange, onSubmit } = props
-  const placeholder = commentMode ? t('chat.commentPlaceholder') : t('chat.inputPlaceholder')
+  const placeholder = commentMode ? (commentRunning ? t('chat.commentPlaceholder') : t('chat.followUpPlaceholder')) : t('chat.inputPlaceholder')
   return (
     <div className="orch-chat-composer">
       <ComposerError error={error} />
@@ -76,10 +82,10 @@ export function ChatComposer(props: ChatComposerProps): ReactElement {
           onChange={event => { onInputChange(event.target.value); }} onKeyDown={event => { onTextareaKeyDown(event, sending, onSubmit); }}
           placeholder={placeholder} aria-label={placeholder} rows={2} disabled={sending} autoComplete="off"
         />
-        <SendButton t={t} input={input} sending={sending} commentMode={commentMode} onSubmit={onSubmit} />
+        <SendButton t={t} input={input} sending={sending} commentMode={commentMode} commentRunning={commentRunning} onSubmit={onSubmit} />
       </div>
       <div className="orch-chat-composer-foot">
-        {commentMode ? <span className="orch-pill orch-pill-xs" data-tone="violet"><Icon name="message" size={9} />{t('chat.commentMode')}</span> : <ModeToggle t={t} mode={mode} sending={sending} onModeChange={onModeChange} />}
+        {commentMode ? <span className="orch-pill orch-pill-xs" data-tone="violet"><Icon name="message" size={9} />{commentRunning ? t('chat.commentMode') : t('chat.followUpMode')}</span> : <ModeToggle t={t} mode={mode} sending={sending} onModeChange={onModeChange} />}
         <span className="orch-hint">{composerHint(t, commentMode, commentRunning)}</span>
       </div>
     </div>

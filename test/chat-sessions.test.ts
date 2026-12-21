@@ -18,24 +18,39 @@ const turn = (id: string, text: string, runId: string, kind: ChatTurn['kind'] = 
 
 interface DepsHarness {
   deps: ChatDeps
-  state: { runs: number; started: string[]; comments: string[]; activeRun: string | undefined }
+  state: { runs: number; started: string[]; comments: string[]; followUps: string[]; activeRun: string | undefined }
 }
 
-function makeDeps(store: ChatStore): DepsHarness {
-  const state = { runs: 0, started: [] as string[], comments: [] as string[], activeRun: undefined as string | undefined }
+interface DepsOptions {
+  fresh?: boolean
+  followUp?: (run: Run, message: string) => Promise<{ run: Run; fresh: boolean } | undefined>
+}
+
+function makeDeps(store: ChatStore, options: DepsOptions = {}): DepsHarness {
+  const state = { runs: 0, started: [] as string[], comments: [] as string[], followUps: [] as string[], activeRun: undefined as string | undefined }
   const runs = new Map<string, Run>()
   let seq = 0
+  const addRun = (request: string, mode: string): Run => {
+    seq += 1
+    state.runs += 1
+    const run = { id: 'run-' + String(seq), request, mode, status: 'running', origin: 'chat', createdAt: STAMP, updatedAt: STAMP, tasks: [], events: [] } as unknown as Run
+    runs.set(run.id, run)
+    return run
+  }
   const deps: ChatDeps = {
     chatStore: store,
     createRun: input => {
-      seq += 1
-      state.runs += 1
-      const run = { id: 'run-' + String(seq), request: input.request, mode: input.mode ?? 'live', status: 'running', origin: 'chat', createdAt: STAMP, updatedAt: STAMP, tasks: [], events: [] } as unknown as Run
-      runs.set(run.id, run)
+      const run = addRun(input.request, input.mode ?? 'live')
       return Promise.resolve({ run, state: {} as never })
     },
     onRunStarted: (run, message) => { state.started.push(run.id + ':' + message); return Promise.resolve() },
     onComment: (run, message) => { state.comments.push(run.id + ':' + message); return Promise.resolve() },
+    onFollowUp: async (run, message) => {
+      state.followUps.push(run.id + ':' + message)
+      if (options.followUp !== undefined) return await options.followUp(run, message)
+      const next = addRun('follow-up: ' + message, run.mode)
+      return { run: next, fresh: options.fresh ?? false }
+    },
     getRun: runId => runs.get(runId),
     selectRun: runId => { state.activeRun = runId; return Promise.resolve() },
     getState: () => ({ chat: store.activeTurns(), chatSessions: store.summaries(), activeChatSessionId: store.activeSessionId() } as unknown as OrchestratorState),
@@ -126,7 +141,7 @@ await test('chat-service: first message starts a run bound to the thread with a 
   }
 })
 
-await test('chat-service: a follow-up message in a bound thread is a runtime comment, never a new run', async () => {
+await test('chat-service: a message to an active bound run is a runtime comment, never a new run', async () => {
   const dir = await tempDir()
   try {
     const store = new ChatStore(dir)
@@ -138,11 +153,88 @@ await test('chat-service: a follow-up message in a bound thread is a runtime com
     assert.equal(comment.turn.runId, 'run-1', 'comment stays on the same run')
     assert.equal(comment.run.id, 'run-1')
     assert.equal(state.runs, 1, 'comment never creates a run')
+    assert.deepEqual(state.followUps, [], 'active runs take comments, not follow-ups')
     assert.deepEqual(state.comments, ['run-1:Учти, что тесты уже зелёные'])
     assert.equal(comment.state.chat?.length, 2)
     assert.equal(comment.state.chat?.[1]?.kind, 'comment')
     assert.equal(state.activeRun, 'run-1')
     assert.deepEqual(store.commentsForRun('run-1'), ['Учти, что тесты уже зелёные'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('chat-service: a message to a completed run restarts the pipeline as a revision run with its own thread; the source chat is preserved', async () => {
+  const dir = await tempDir()
+  try {
+    const store = new ChatStore(dir)
+    await store.init()
+    const { deps, state } = makeDeps(store)
+    const first = await sendChatMessage(deps, { message: 'Исходная задача', mode: 'live' })
+    Object.assign(first.run, { status: 'completed', artifact: { summary: 'done', content: '# Done' } })
+    const follow = await sendChatMessage(deps, { message: 'Оптимизируй решение', mode: 'live' })
+    assert.deepEqual({ kind: follow.turn.kind, turnRun: follow.turn.runId, run: follow.run.id }, { kind: 'request', turnRun: 'run-2', run: 'run-2' })
+    assert.deepEqual(state.followUps, ['run-1:Оптимизируй решение'])
+    assert.deepEqual(state.comments, [], 'a terminal message is not recorded as a comment')
+    assert.equal(state.activeRun, 'run-2')
+    assert.deepEqual(state.started, ['run-1:Исходная задача'], 'revision run emits its own start; no duplicate chat start')
+    const sourceSession = follow.state.chatSessions?.find(item => item.runId === 'run-1')
+    const revisionSession = follow.state.chatSessions?.find(item => item.runId === 'run-2')
+    assert.ok(sourceSession)
+    assert.ok(revisionSession)
+    assert.notEqual(sourceSession.id, revisionSession.id, 'revision gets its own chat thread')
+    assert.equal(follow.state.activeChatSessionId, revisionSession.id)
+    await store.selectSession(sourceSession.id)
+    assert.deepEqual(store.activeTurns().map(item => item.text), ['Исходная задача'], 'source chat keeps its history')
+    await store.selectSession(revisionSession.id)
+    assert.deepEqual(store.activeTurns().map(item => item.text), ['Оптимизируй решение'], 'revision thread starts with the follow-up message')
+    assert.equal(store.activeTurns()[0]?.kind, 'request')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('chat-service: a terminal run without a revision (fresh:true) starts a fresh run bound to a new thread and marks it chat-origin', async () => {
+  const dir = await tempDir()
+  try {
+    const store = new ChatStore(dir)
+    await store.init()
+    const { deps, state } = makeDeps(store, { fresh: true })
+    const first = await sendChatMessage(deps, { message: 'Сломанная задача', mode: 'live' })
+    first.run.status = 'failed'
+    const next = await sendChatMessage(deps, { message: 'Перезапусти и исправь', mode: 'live' })
+    assert.equal(next.run.id, 'run-2')
+    assert.equal(next.turn.kind, 'request')
+    assert.equal(next.turn.runId, 'run-2')
+    assert.deepEqual(state.followUps, ['run-1:Перезапусти и исправь'])
+    assert.deepEqual(state.started, ['run-1:Сломанная задача', 'run-2:Перезапусти и исправь'], 'fresh follow-up is marked chat-origin via onRunStarted')
+    assert.equal(state.activeRun, 'run-2')
+    assert.equal(store.summaries().length, 2, 'source and fresh threads coexist')
+    const freshSession = next.state.chatSessions?.find(item => item.runId === 'run-2')
+    assert.ok(freshSession)
+    assert.equal(next.state.activeChatSessionId, freshSession.id)
+    assert.deepEqual(store.activeTurns().map(item => item.text), ['Перезапусти и исправь'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('chat-service: a terminal message falls back to a comment when follow-up cannot start', async () => {
+  const dir = await tempDir()
+  try {
+    const store = new ChatStore(dir)
+    await store.init()
+    const { deps, state } = makeDeps(store, { followUp: () => Promise.resolve(undefined) })
+    const first = await sendChatMessage(deps, { message: 'Исходная задача', mode: 'live' })
+    first.run.status = 'completed'
+    first.run.artifact = { summary: 'done', content: '# Done' }
+    const fallback = await sendChatMessage(deps, { message: 'Комментарий', mode: 'live' })
+    assert.equal(fallback.turn.kind, 'comment')
+    assert.equal(fallback.run.id, 'run-1')
+    assert.equal(state.runs, 1, 'no follow-up run was created')
+    assert.equal(state.activeRun, 'run-1')
+    assert.deepEqual(state.comments, ['run-1:Комментарий'])
+    assert.deepEqual(state.followUps, ['run-1:Комментарий'])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

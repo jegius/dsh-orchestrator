@@ -2,7 +2,7 @@
 import { OrchestratorApiError } from '../src/client/api.ts'
 import type { ChatRequest, ChatResponse, ChatSessionDeleteResponse, ChatSessionResponse, CreateChatSessionRequest, DeleteChatSessionRequest, SelectChatSessionRequest } from '../src/core/chat-protocol.ts'
 import type { ChatSession, ChatSessionSummary, ChatTurn } from '../src/core/runtime-types.ts'
-import type { OrchestratorState, PlaybookId, Run, RunMode } from '../src/core/types.ts'
+import type { ArtifactRevision, OrchestratorState, PlaybookId, Run, RunMode } from '../src/core/types.ts'
 import { clone } from './mock-data.ts'
 
 export interface MockChatHost {
@@ -159,6 +159,57 @@ export class MockChat {
     return { turn, run }
   }
 
+  /** Preview revision: a completed single-task run with a new artifact and a source revision record. */
+  private startRevisionRun(source: Run, message: string, now: string): Run {
+    const seq = this.host.nextSeq()
+    const revisionId = 'rev-mock-' + String(seq)
+    const runId = 'run-rev-' + String(seq)
+    const revision: ArtifactRevision = {
+      id: revisionId, sourceRunId: source.id, revisionRunId: runId,
+      comments: [{ id: 'c-mock-' + String(seq), text: message.slice(0, 2000), createdAt: now }],
+      note: message, createdAt: now, status: 'completed', planSource: 'heuristic', plannedRoleId: 'system-analyst',
+      plannedSkillIds: ['requirements', 'review-core'], planRationale: 'Preview mock: teamlead picked system-analyst for the revision.',
+      taskTitle: 'Revise the final artifact (preview)',
+    }
+    source.artifactRevisions = [...(source.artifactRevisions ?? []), revision]
+    const revised = clone(source)
+    revised.id = runId
+    revised.revisionOf = source.id
+    revised.status = 'completed'
+    revised.origin = 'chat'
+    revised.createdAt = now
+    revised.updatedAt = now
+    revised.finishedAt = now
+    delete revised.artifactRevisions
+    revised.artifact = {
+      summary: (source.artifact?.summary ?? 'Артефакт') + ' — доработка по сообщению (preview).',
+      content: (source.artifact?.content ?? '') + '\n\n---\nRevision applied (preview): ' + message,
+    }
+    const [firstTask] = source.tasks
+    const task = firstTask ?? { id: 'task-rev-' + String(seq), runId, key: 'revision', title: 'Revise the final artifact (preview)', description: '', roleId: 'system-analyst', stage: 'revision', status: 'done', dependsOn: [], skillIds: [], acceptanceCriteria: [], writeScopes: [], review: { required: true, depth: 'strict', reviewerRoleId: 'reviewer', skillIds: [] }, attempts: 1, reviewRound: 0, reviews: [], createdAt: now, updatedAt: now } as const
+    revised.tasks = [{ ...clone(task), id: 'task-rev-' + String(seq), runId, key: 'revision', title: 'Revise the final artifact (preview)', status: 'done' }]
+    revised.events = [{ seq: 1, runId, at: now, type: 'run.created', message: 'Revision run for ' + source.id + ' (preview)' }]
+    revised.eventSeq = 1
+    this.host.state.runs = [revised, ...this.host.state.runs].slice(0, 12)
+    this.host.state.activeRunId = runId
+    return revised
+  }
+
+  /** Terminal follow-up: revision run when the source has an artifact, otherwise a fresh run; both get their own thread. */
+  private startFollowUp(run: Run, message: string, now: string): { turn: ChatTurn; run: Run } {
+    const next = run.artifact !== undefined && (run.status === 'completed' || run.status === 'needs_human')
+      ? this.startRevisionRun(run, message, now)
+      : this.host.createRun(message, undefined, run.mode)
+    const target = this.ensureRunSession(next)
+    const turn: ChatTurn = { id: 'chat-preview-' + String(this.host.nextSeq()), roleId: 'teamlead', text: message, runId: next.id, mode: next.mode, createdAt: now, kind: 'request' }
+    if (target.title.trim() === '') target.title = autoTitle(message)
+    target.turns = [...target.turns, turn]
+    target.updatedAt = now
+    this.activeId = target.id
+    this.host.state.activeRunId = next.id
+    return { turn, run: next }
+  }
+
   async sendChatMessage(input: ChatRequest, signal?: AbortSignal): Promise<ChatResponse> {
     await this.host.wait(signal, 220)
     const message = input.message.trim()
@@ -170,6 +221,12 @@ export class MockChat {
     if (session.runId !== undefined) {
       const run = this.host.state.runs.find(item => item.id === session.runId)
       if (run === undefined) throw new OrchestratorApiError('bad_request', 'The run bound to this chat is no longer available.', 400)
+      if (run.status !== 'planning' && run.status !== 'running') {
+        const follow = this.startFollowUp(run, message, now)
+        this.sync()
+        this.host.touch()
+        return { turn: clone(follow.turn), run: clone(follow.run), state: this.host.snapshot() }
+      }
       const comment = this.appendComment(session, run, message, now)
       this.sync()
       this.host.touch()

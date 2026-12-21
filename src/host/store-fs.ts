@@ -19,9 +19,13 @@ export async function readJsonFile<T>(filePath: string, fallback: T): Promise<T>
   }
 }
 
+let atomicSeq = 0
+
 export async function atomicWrite(filePath: string, data: string): Promise<void> {
   await mkdir(path.dirname(filePath), { recursive: true })
-  const tmp = `${filePath}.${String(process.pid)}.${String(Date.now())}.tmp`
+  atomicSeq += 1
+  // Unique per write: concurrent persists (run save + active-run selection) must not share a temp path.
+  const tmp = `${filePath}.${String(process.pid)}.${String(Date.now())}.${String(atomicSeq)}.tmp`
   await writeFile(tmp, data, 'utf8')
   await rename(tmp, filePath)
 }

@@ -86,7 +86,7 @@ await test('deriveChatLeadView: completed run exposes artifact, full team roles,
   assert.equal(view.stats.total, completed.tasks.length)
 })
 
-await test('deriveChatLeadView: running run exposes current task; revisions are listed but do not override the selected run', () => {
+await test('deriveChatLeadView: the source run lists revisions; a revision run shows its own revision view, not the source view', () => {
   const base = baseState()
   const sourceTask = base.runs[0]?.tasks[0]
   assert.ok(sourceTask)
@@ -95,7 +95,7 @@ await test('deriveChatLeadView: running run exposes current task; revisions are 
     status: 'running', planSource: 'heuristic', plannedRoleId: 'researcher', plannedSkillIds: ['research'], planRationale: 'fix terms', taskTitle: 'Revise article',
   }
   const source = run({ id: 'run-src', status: 'completed', artifact: { summary: 'Old', content: 'Old article' }, artifactRevisions: [revision] })
-  const revisionRun = run({ id: 'run-rev', status: 'running', tasks: [{ ...sourceTask, status: 'in_progress', title: 'Revise article' }] })
+  const revisionRun = run({ id: 'run-rev', revisionOf: 'run-src', status: 'running', tasks: [{ ...sourceTask, status: 'in_progress', title: 'Revise article' }] })
   const state: OrchestratorState = { ...base, runs: [source, revisionRun] }
   const sourceView = deriveChatLeadView(state, source, 'Тимлид')
   assert.equal(sourceView.run.id, 'run-src')
@@ -108,6 +108,30 @@ await test('deriveChatLeadView: running run exposes current task; revisions are 
   assert.equal(revisionView.run.id, 'run-rev')
   assert.equal(revisionView.running, true)
   assert.equal(revisionView.currentTask?.title, 'Revise article')
+  assert.equal(revisionView.isRevisionView, true, 'revision run shows the revision view')
   assert.equal(revisionView.artifactRun, undefined, 'revision run has no artifact yet')
-  assert.equal(revisionView.latestRevision, undefined, 'revision run thread is independent of the source revisions list')
+  assert.equal(revisionView.latestRevision?.id, 'rev-1', 'revision run links to its own revision record')
+  assert.equal(revisionView.revisions.length, 1)
+})
+
+await test('deriveChatLeadView: a completed revision run exposes its own new artifact and the revision metadata', () => {
+  const base = baseState()
+  const sourceTask = base.runs[0]?.tasks[0]
+  assert.ok(sourceTask)
+  const revision: ArtifactRevision = {
+    id: 'rev-1', sourceRunId: 'run-src', revisionRunId: 'run-rev', comments: [], createdAt: new Date(NOW).toISOString(),
+    status: 'completed', planSource: 'heuristic', plannedRoleId: 'researcher', plannedSkillIds: ['research'], planRationale: 'fix terms', taskTitle: 'Revise article',
+  }
+  const source = run({ id: 'run-src', status: 'completed', artifact: { summary: 'Old', content: 'Old article' }, artifactRevisions: [revision] })
+  const revisionRun = run({ id: 'run-rev', revisionOf: 'run-src', status: 'completed', artifact: { summary: 'New', content: 'New article' }, tasks: [{ ...sourceTask, status: 'done', title: 'Revise article' }] })
+  const state: OrchestratorState = { ...base, runs: [source, revisionRun] }
+  const view = deriveChatLeadView(state, revisionRun, 'Тимлид')
+  assert.equal(view.isRevisionView, true)
+  assert.equal(view.running, false)
+  assert.equal(view.artifactRun?.id, 'run-rev', 'the new revision artifact wins over the source artifact')
+  assert.equal(view.artifactRun?.artifact?.summary, 'New')
+  assert.equal(view.latestRevision?.id, 'rev-1')
+  const sourceView = deriveChatLeadView(state, source, 'Тимлид')
+  assert.equal(sourceView.isRevisionView, false)
+  assert.equal(sourceView.artifactRun?.id, 'run-src')
 })
