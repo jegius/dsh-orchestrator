@@ -1,0 +1,94 @@
+/** Shell parsing helpers for the design-stage execution guard: heredocs, flow keywords, substitutions. */
+
+/** Remove heredoc bodies (their text is file content, not shell commands); keeps the opening line and trailing lines. */
+export function stripHeredocBodies(command: string): string {
+  const lines = command.split('\n')
+  const kept: string[] = []
+  let delimiters: string[] = []
+  for (const line of lines) {
+    if (delimiters.length > 0) {
+      const trimmed = line.trim()
+      delimiters = delimiters.filter(delimiter => delimiter !== trimmed)
+      continue
+    }
+    kept.push(line)
+    const matches = line.matchAll(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/g)
+    for (const match of matches) { if (match[2] !== undefined) delimiters.push(match[2]) }
+  }
+  return kept.join('\n')
+}
+
+/** Drop fd duplications like 2>&1 / 1>&2: they only route streams and write no files. */
+export function stripFdDuplications(command: string): string {
+  return command.replace(/\d*>&\d+/g, '')
+}
+
+export function stripSingleQuoted(command: string): string {
+  return command.replace(/'[^']*'/g, "''")
+}
+
+/** Split on unquoted &&, ||, ;, |, newlines and shell flow keywords; quoted strings stay in one segment. */
+export function commandSegments(command: string): string[] {
+  const normalised = command.replace(/\b(?:do|then|else|elif|fi|done|esac)\b/g, ';')
+  const segments = normalised.match(/(?:[^'"|;&\n]|'[^']*'|"(?:\\.|[^"\\])*")+/g) ?? []
+  return segments.map(part => part.trim()).filter(part => part !== '')
+}
+
+function skipSingleQuoted(command: string, start: number): number {
+  const end = command.indexOf("'", start + 1)
+  return end === -1 ? command.length : end + 1
+}
+
+function skipDoubleQuoted(command: string, start: number): number {
+  let index = start + 1
+  while (index < command.length && command[index] !== '"') index += command[index] === '\\' ? 2 : 1
+  return index + 1
+}
+
+function findClosingParen(command: string, openIndex: number): number {
+  let depth = 0
+  let index = openIndex
+  while (index < command.length) {
+    const ch = command[index] ?? ''
+    if (ch === '\\') { index += 2; continue }
+    if (ch === "'") { index = skipSingleQuoted(command, index); continue }
+    if (ch === '"') { index = skipDoubleQuoted(command, index); continue }
+    if (ch === '(') depth += 1
+    if (ch === ')') { depth -= 1; if (depth === 0) return index }
+    index += 1
+  }
+  return -1
+}
+
+interface SubstitutionAt {
+  inner?: string
+  next: number
+}
+
+function substitutionAt(command: string, index: number): SubstitutionAt | undefined {
+  const ch = command[index] ?? ''
+  if (ch === '\\') return { next: index + 2 }
+  if (ch === "'") return { next: skipSingleQuoted(command, index) }
+  if (ch === '`') {
+    const end = command.indexOf('`', index + 1)
+    return end === -1 ? { inner: command.slice(index + 1), next: command.length } : { inner: command.slice(index + 1, end), next: end + 1 }
+  }
+  if (ch === '$' && command[index + 1] === '(') {
+    const end = findClosingParen(command, index + 1)
+    return end === -1 ? { inner: command.slice(index + 2), next: command.length } : { inner: command.slice(index + 2, end), next: end + 1 }
+  }
+  return undefined
+}
+
+/** Extract command substitutions ($(...) and backticks) outside single quotes for recursive validation. */
+export function extractSubstitutions(command: string): string[] {
+  const out: string[] = []
+  let index = 0
+  while (index < command.length) {
+    const found = substitutionAt(command, index)
+    if (found === undefined) { index += 1; continue }
+    if (found.inner !== undefined) out.push(found.inner)
+    index = found.next
+  }
+  return out
+}

@@ -9,10 +9,9 @@
 import { DESIGN_ONLY_STAGES } from './competencies.ts'
 import type { AgentTraceEvent } from './agent-trace.ts'
 import { awkViolation, findViolation } from './execution-find.ts'
-
-const TICK = String.fromCodePoint(96)
+import { commandSegments, extractSubstitutions, stripFdDuplications, stripHeredocBodies, stripSingleQuoted } from './execution-shell.ts'
 const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
-  'cd', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'find', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'stat',
+  'cd', '<', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'find', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'stat',
   'file', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false', 'date', 'tree', 'du', 'df', 'basename', 'dirname',
   'realpath', 'readlink', 'which', 'type', 'uname', 'whoami', 'hostname', 'sed', 'git', 'awk', 'nl', 'column', 'tac',
   'rev', 'comm', 'cmp', 'md5', 'shasum', 'sha256sum',
@@ -27,39 +26,6 @@ const GIT_BLOCKED: ReadonlySet<string> = new Set([
   'cherry-pick', 'stash', 'apply', 'am', 'rm', 'mv', 'init', 'clone', 'config', 'tag', 'branch', 'remote', 'submodule', 'worktree',
 ])
 const RUN_CODE_TOOLS: ReadonlySet<string> = new Set(['run_code', 'run_js', 'execute_code'])
-
-/** Remove heredoc bodies (their text is file content, not shell commands); keeps the opening line and trailing lines. */
-function stripHeredocBodies(command: string): string {
-  const lines = command.split('\n')
-  const kept: string[] = []
-  let delimiters: string[] = []
-  for (const line of lines) {
-    if (delimiters.length > 0) {
-      const trimmed = line.trim()
-      delimiters = delimiters.filter(delimiter => delimiter !== trimmed)
-      continue
-    }
-    kept.push(line)
-    const matches = line.matchAll(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/g)
-    for (const match of matches) { if (match[2] !== undefined) delimiters.push(match[2]) }
-  }
-  return kept.join('\n')
-}
-
-/** Drop fd duplications like 2>&1 / 1>&2: they only route streams and write no files. */
-function stripFdDuplications(command: string): string {
-  return command.replace(/\d*>&\d+/g, '')
-}
-
-function stripSingleQuoted(command: string): string {
-  return command.replace(/'[^']*'/g, "''")
-}
-
-/** Split on unquoted &&, ||, ;, | and newlines; quoted strings stay in one segment. */
-function commandSegments(command: string): string[] {
-  const segments = command.match(/(?:[^'"|;&\n]|'[^']*'|"(?:\\.|[^"\\])*")+/g) ?? []
-  return segments.map(part => part.trim()).filter(part => part !== '')
-}
 
 function shellTokens(segment: string): string[] {
   const raw = segment.match(/(?:[^\s'"]+|'[^']*'|"(?:\\.|[^"\\])*")+/g) ?? []
@@ -226,7 +192,20 @@ function isVersionProbe(base: string, args: readonly string[]): boolean {
   return args.every(arg => arg === '-v' || arg === '--version' || arg === '-V')
 }
 
+const FLOW_SEGMENT = /^(?:for\s+[A-Za-z_][A-Za-z0-9_]*\s+in(?:\s|$)|(?:while|until)\s+read(?:\s|$)|if\s+|[A-Za-z_][A-Za-z0-9_]*=)/
+
+/** Allow read-only shell flow: for/in over literal words/globs, while read, if <inspection>, variable assignments. */
+function shellFlowViolation(rest: string, scopes: readonly string[]): string | undefined {
+  if (/^for\s+[A-Za-z_][A-Za-z0-9_]*\s+in(?:\s|$)/.test(rest)) return undefined
+  if (/^(?:while|until)\s+read(?:\s|$)/.test(rest)) return undefined
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(rest)) return undefined
+  if (/^if\s+/.test(rest)) return readOnlyToolViolation(rest.slice(3).trim(), scopes)
+  return 'unsupported shell control structure'
+}
+
 function readOnlyToolViolation(segment: string, allowedScopes: readonly string[]): string | undefined {
+  const trimmedSegment = segment.trim()
+  if (FLOW_SEGMENT.test(trimmedSegment)) return shellFlowViolation(trimmedSegment, allowedScopes)
   const rest = stripEnvPrefixes(segment)
   const tokens = shellTokens(rest)
   const token = tokens[0] ?? ''
@@ -244,7 +223,11 @@ export function bashViolation(command: string, allowedScopes?: readonly string[]
   const scopes = [...(allowedScopes ?? [])]
   const inspectable = stripFdDuplications(stripHeredocBodies(command)).trim()
   if (inspectable === '') return 'empty bash command'
-  if (stripSingleQuoted(inspectable).includes('$(') || stripSingleQuoted(inspectable).includes(TICK)) return 'shell command substitution executes code'
+  if (/[<>]\(/.test(stripSingleQuoted(inspectable))) return 'process substitution executes code'
+  for (const inner of extractSubstitutions(inspectable)) {
+    const problem = bashViolation(inner, scopes)
+    if (problem !== undefined) return 'command substitution executes code (' + problem + ')'
+  }
   const redirect = redirectionViolation(inspectable, scopes)
   if (redirect !== undefined) return redirect
   for (const segment of commandSegments(inspectable)) {

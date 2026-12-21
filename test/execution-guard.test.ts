@@ -131,6 +131,12 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     'npm --version',
     'python3 --version',
     'command -v node',
+    'for f in docs/design/leetcode-2060-design.md docs/adr/0001-digit-surplus-dp.md; do echo "== $f"; grep -oE \']\\(([^)]+)\\)\' "$f" | sed -E \'s/^\]\\(|\\)$//g\' | sort -u | while read -r p; do d=$(dirname "$f"); [ -e "$d/$p" ] && echo "ok $p" || echo "MISSING $p"; done; done',
+    'echo "today: $(date)"',
+    'x=$(dirname docs/design/x.md); echo "$x"',
+    'if [ -d docs/design ]; then ls docs/design; fi',
+    'for f in docs/design/*.md; do wc -l "$f"; done',
+    'while read -r p; do echo "$p"; done < docs/design/x.md',
   ]
   for (const command of allowed) assert.equal(bashViolation(command, scopes), undefined, command)
   const blocked: [string, RegExp][] = [
@@ -153,6 +159,13 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     ['node server/server.js', /command "node" is not in the read-only allowlist/],
     ['npm test', /command "npm" is not in the read-only allowlist/],
     ['node --version && node -e 1', /command "node" is not in the read-only allowlist/],
+    ['for f in docs; do node -e 1; done', /command "node" is not in the read-only allowlist/],
+    ['d=$(node -e 1); echo "$d"', /command substitution executes code/],
+    ['echo `node -e 1`', /command substitution executes code/],
+    ['while read -r p; do sh -c "node -e 1"; done', /command "sh" is not in the read-only allowlist/],
+    ['if node -e 1; then echo ok; fi', /command "node" is not in the read-only allowlist/],
+    ['cat <(node -e 1)', /process substitution executes code/],
+    ['for f in docs; do echo $(python3 -c 1); done', /command substitution executes code/],
   ]
   for (const [command, expected] of blocked) {
     const problem = bashViolation(command, scopes)

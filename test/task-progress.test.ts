@@ -53,6 +53,7 @@ await test('task progress: tool calls emit throttled progress events, update tas
   const target = task()
   const progress = createTaskProgress({ task: target, emit: emitInto(rec), persist: () => { rec.persisted += 1; return Promise.resolve() }, emitEveryMs: 0, stallMs: 5_000, heartbeatMs: 4_000 })
   try {
+    const before = new Date().toISOString()
     progress.onTrace({ kind: 'tool_call', toolName: 'job_output', step: 48, arguments: '{"wait":true,"timeout_ms":900000}' })
     progress.onTrace({ kind: 'reasoning', step: 49, model: 'qwen' })
     assert.equal(rec.events.length, 2, 'two tool/step events emit progress')
@@ -61,7 +62,8 @@ await test('task progress: tool calls emit throttled progress events, update tas
     assert.equal(rec.events[0]?.data['step'], 48)
     assert.equal(rec.events[0]?.data['tool'], 'job_output')
     assert.equal(rec.events[0]?.data['steps'], 66)
-    assert.equal(target.updatedAt, new Date().toISOString(), 'task.updatedAt reflects live activity')
+    const after = new Date().toISOString()
+    assert.ok(target.updatedAt !== undefined && target.updatedAt >= before && target.updatedAt <= after, 'task.updatedAt reflects live activity')
     assert.equal(rec.persisted, 2, 'each progress event persists the run')
     progress.onUsage()
     assert.equal(rec.events.length, 3, 'activity samples also count as progress')
