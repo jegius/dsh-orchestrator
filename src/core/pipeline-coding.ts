@@ -71,6 +71,7 @@ function backendSeed(input: PipelineInput, dependsOn: readonly string[]): TaskSe
       'API/domain/data behavior matches the agreed architecture contract and acceptance criteria.',
       'Validation, error paths, edge cases and security-relevant concerns are handled in the backend scope.',
       'Existing adjacent backend/shared behavior and contracts are preserved; app-level impact/blast-radius notes are reported.',
+      'Change is small-PR sized: ≤5 files and ≤300 changed lines per file; no unrelated refactors/generated files; the host-created PR(s) cover all changed code in this scope.',
       'No frontend/client files and no test files are modified by this task.',
       'Files, commands and evidence are reported; skipped checks are explained.',
     ],
@@ -87,6 +88,7 @@ function frontendSeed(input: PipelineInput, dependsOn: readonly string[]): TaskS
       'UI behavior matches the architecture contract and acceptance criteria; loading, error, empty and edge states are handled.',
       'Accessibility and responsiveness are respected; the frontend stays inside its write scope.',
       'Existing adjacent frontend/shared behavior and contracts are preserved; app-level impact/blast-radius notes are reported.',
+      'Change is small-PR sized: ≤5 files and ≤300 changed lines per file; no unrelated refactors/generated files; the host-created PR(s) cover all changed code in this scope.',
       'No backend/server files and no test files are modified by this task.',
       'Files, commands and evidence are reported; skipped checks are explained.',
     ],
@@ -103,6 +105,7 @@ function testsSeed(input: PipelineInput, dependsOn: readonly string[], scopeNote
       'Tests cover the happy path, error paths and key edge cases; acceptance criteria are traced to evidence.',
       'Existing application checks were actually run (existing suite/build/typecheck or closest available) and adjacent flows/integration were exercised; commands/outputs recorded or unavailability justified.',
       'App-level defects and regressions are reported with reproduction/evidence; no task-local green while app-level checks are failing or unverified.',
+      'The small PRs under test are verified as a set; QA evidence covers the PR changes, existing app regression and adjacent flows.',
       'No production code is modified by QA — only tests/fixtures and test artifacts in the test scope.',
     ],
   })
@@ -116,6 +119,7 @@ function leadReviewSeed(input: PipelineInput, dependsOn: readonly string[]): Tas
     acceptance: [
       'Every stage artifact is reviewed against the request/acceptance criteria; role boundaries and handoffs are verified.',
       'Whole-application delivery is reviewed: cross-task integration, existing behavior/regression, architecture/convention fit and app-level QA evidence; task-local criteria alone are not accepted.',
+      'Small PRs are within limits (≤5 files, ≤300 changed lines per file), reviewed, tested and ready_for_merge (or merged when humanGate is off); the human gate handoff is stated.',
       'Gaps are covered by valid follow-up tasks (follow-up contract) or the artifact explicitly states that none are needed.',
       'No code/tests/design are authored by the teamlead; final-gate readiness and remaining app-level risks are stated.',
     ],

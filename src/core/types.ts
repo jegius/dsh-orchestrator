@@ -38,7 +38,6 @@ export type TaskStatus =
   | 'done'
   | 'failed'
   | 'cancelled'
-
 export type ReviewDepth = 'light' | 'standard' | 'strict'
 
 export type ReviewVerdict = 'pass' | 'revise' | 'reject'
@@ -458,7 +457,6 @@ export interface RunCounters {
   tasksTotal: number
   tasksDone: number
 }
-
 export interface Run {
   id: RunId
   request: string
@@ -472,6 +470,8 @@ export interface Run {
   finalReview: FinalReviewPolicy
   finalReviewRecord?: Review
   finalReviewDecision?: GateDecision
+  /** Small PR delivery / human gate state (live git coder runs). */
+  delivery?: import('./delivery.ts').RunDelivery
   /** Model tokens/activity across all tasks and the final gate (live DSH only). */
   usage?: ModelUsage | undefined
   /** Source run when this run was created to revise a final artifact. */
@@ -613,7 +613,7 @@ export type RunAction =
   | 'replan'
   | 'unblock'
   | 'reject_task'
-  | 'delete_run' | 'accept_final' | 'retry_final_gate'
+  | 'delete_run' | 'accept_final' | 'retry_final_gate' | 'approve_merge'
 
 export interface RunActionInput {
   action: RunAction

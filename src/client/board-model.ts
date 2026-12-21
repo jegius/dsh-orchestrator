@@ -3,6 +3,8 @@
  * the final-gate summary. No React, no DOM.
  */
 import type { GateDecision, OrchestratorState, PlaybookSummary, Review, Run } from '../core/types.ts'
+import { humanGatePending } from '../core/delivery.ts'
+import type { HumanGateStatus, PullRequest, RunDelivery } from '../core/delivery.ts'
 import type { IconName } from './icons.tsx'
 import {
   buildPipeline,
@@ -169,6 +171,16 @@ export interface FinalGateModel {
   allTasksDone: boolean
   canAccept: boolean
   canRetry: boolean
+  /** PR delivery is waiting for the owner (human gate pending, or a PR merge failed and needs retry). */
+  humanGate: boolean
+  humanGateStatus: HumanGateStatus | undefined
+  /** PRs delivered by the run (empty for non-git or demo runs). */
+  prs: readonly PullRequest[]
+  baseBranch: string
+  mergeError: string | undefined
+  /** Recorded human approval note/time after the PRs were approved and merged. */
+  humanReviewNote: string | undefined
+  humanReviewedAt: string | undefined
 }
 
 export interface FinalGateReasonState {
@@ -182,22 +194,104 @@ export function finalGateReasonState(reason: string): FinalGateReasonState {
   return { tooShort: length > 0 && length < 3, canSubmit: length >= 3 }
 }
 
+interface HumanGateFields {
+  humanGate: boolean
+  humanGateStatus: HumanGateStatus | undefined
+  prs: readonly PullRequest[]
+  baseBranch: string
+  mergeError: string | undefined
+  summary: string | undefined
+  humanReviewNote: string | undefined
+  humanReviewedAt: string | undefined
+}
+
+function deliveryBaseBranch(delivery: RunDelivery | undefined): string {
+  const baseline = delivery?.baseline
+  return baseline === undefined ? 'main' : baseline.baseBranch
+}
+
+/** True when PR delivery is blocked on the owner: human gate pending or merge failed (including auto-merge). */
+function deliveryAwaitingHuman(run: Run): boolean {
+  if (humanGatePending(run)) return true
+  const delivery = run.delivery
+  return delivery !== undefined && delivery.prs.length > 0 && delivery.humanGateStatus === 'merge_failed'
+}
+
+function humanGateWaiting(run: Run): boolean {
+  return run.status === 'needs_human' && deliveryAwaitingHuman(run)
+}
+
+function approvedDelivery(run: Run): RunDelivery | undefined {
+  const delivery = run.delivery
+  return delivery?.humanGateStatus === 'approved' ? delivery : undefined
+}
+
+/** Compact data summary for the human gate card: merge error, or PR count and base branch. */
+function humanGateSummaryText(prs: readonly PullRequest[], baseBranch: string, mergeError: string | undefined): string {
+  if (mergeError !== undefined && mergeError !== '') return mergeError
+  return String(prs.length) + ' PR · ' + baseBranch
+}
+
+/** Delivery fields the final-gate card needs, separate from gate verdict logic. */
+function humanGateFields(run: Run): HumanGateFields {
+  const delivery = run.delivery
+  const prs = delivery === undefined ? [] : delivery.prs
+  const baseBranch = deliveryBaseBranch(delivery)
+  const mergeError = delivery?.mergeError
+  const humanGateStatus = delivery?.humanGateStatus
+  const humanGate = humanGateWaiting(run)
+  const summary = humanGate ? humanGateSummaryText(prs, baseBranch, mergeError) : undefined
+  const approved = approvedDelivery(run)
+  return {
+    humanGate,
+    humanGateStatus,
+    prs,
+    baseBranch,
+    mergeError,
+    summary,
+    humanReviewNote: approved?.humanReviewNote,
+    humanReviewedAt: approved?.humanReviewedAt,
+  }
+}
+
+function gateSummaryText(manualReason: string | undefined, review: Review | undefined, decision: GateDecision | undefined): string {
+  if (manualReason !== undefined) return manualReason
+  if (review !== undefined) return review.summary
+  return decision?.reasons.join(' ') ?? ''
+}
+
+function canAcceptFinal(needsHuman: boolean, allTasksDone: boolean, humanGate: boolean): boolean {
+  return needsHuman && allTasksDone && !humanGate
+}
+
+function canRetryFinal(needsHuman: boolean, allTasksDone: boolean, required: boolean, humanGate: boolean): boolean {
+  return needsHuman && allTasksDone && required && !humanGate
+}
+
 /** Final-gate card data plus whether a human decision is currently possible. */
 export function finalGateView(run: Run): FinalGateModel {
   const review = run.finalReviewRecord
   const decision = run.finalReviewDecision
   const manualReason = manualFinalAcceptance(run)
+  const delivery = humanGateFields(run)
   const allTasksDone = run.tasks.length > 0 && run.tasks.every(task => task.status === 'done')
   const needsHuman = run.status === 'needs_human'
   return {
     review,
     decision,
     state: finalGateState(run),
-    summary: manualReason ?? review?.summary ?? decision?.reasons.join(' ') ?? '',
+    summary: delivery.summary ?? gateSummaryText(manualReason, review, decision),
     summaryKey: finalGateSummaryKey(run),
     manualReason,
     allTasksDone,
-    canAccept: needsHuman && allTasksDone,
-    canRetry: needsHuman && allTasksDone && run.finalReview.required,
+    canAccept: canAcceptFinal(needsHuman, allTasksDone, delivery.humanGate),
+    canRetry: canRetryFinal(needsHuman, allTasksDone, run.finalReview.required, delivery.humanGate),
+    humanGate: delivery.humanGate,
+    humanGateStatus: delivery.humanGateStatus,
+    prs: delivery.prs,
+    baseBranch: delivery.baseBranch,
+    mergeError: delivery.mergeError,
+    humanReviewNote: delivery.humanReviewNote,
+    humanReviewedAt: delivery.humanReviewedAt,
   }
 }

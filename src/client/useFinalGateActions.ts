@@ -1,17 +1,21 @@
-/** Human final-gate actions: accept the result with a recorded override, or retry the final review. */
+/** Human final-gate actions: accept the result with a recorded override, retry the final review, or approve and merge small PRs. */
 import { useCallback, useState } from 'react'
 import type { OrchestratorState, RunId } from '../core/types.ts'
 import type { OrchestratorClient } from './api.ts'
 import { describeError } from './model.ts'
 import type { StringKey, Translate } from './strings.ts'
 
-export type FinalGatePending = 'accept' | 'retry' | null
+export type FinalGatePending = 'accept' | 'retry' | 'approve' | null
+type FinalGateAction = 'accept_final' | 'retry_final_gate' | 'approve_merge'
+type FinalGatePendingKind = Exclude<FinalGatePending, null>
 
 export interface FinalGateActions {
   pending: FinalGatePending
   error: string | null
   acceptFinal: (reason: string) => Promise<{ ok: boolean; error?: string }>
   retryFinalGate: () => Promise<{ ok: boolean; error?: string }>
+  /** Approve the small PRs with the recorded review note and merge them into the base branch. */
+  approveMerge: (reason: string) => Promise<{ ok: boolean; error?: string }>
 }
 
 export interface FinalGateActionsInput {
@@ -27,7 +31,7 @@ export function useFinalGateActions(input: FinalGateActionsInput): FinalGateActi
   const [pending, setPending] = useState<FinalGatePending>(null)
   const [failure, setFailure] = useState<{ runId: RunId; message: string } | null>(null)
 
-  const runAction = useCallback((action: 'accept_final' | 'retry_final_gate', reason: string | undefined, okKey: StringKey, kind: 'accept' | 'retry'): Promise<{ ok: boolean; error?: string }> => {
+  const runAction = useCallback((action: FinalGateAction, reason: string | undefined, okKey: StringKey, kind: FinalGatePendingKind): Promise<{ ok: boolean; error?: string }> => {
     if (runId === undefined) return Promise.resolve({ ok: false, error: t('run.empty') })
     setPending(kind)
     setFailure(null)
@@ -40,7 +44,7 @@ export function useFinalGateActions(input: FinalGateActionsInput): FinalGateActi
       .catch((caught: unknown) => {
         const message = describeError(t, caught)
         setFailure({ runId, message })
-        pushToast('error', t('run.finalGateError', { message }))
+        pushToast('error', t(kind === 'approve' ? 'run.humanGateError' : 'run.finalGateError', { message }))
         return { ok: false, error: message }
       })
       .finally(() => { setPending(null) })
@@ -48,10 +52,12 @@ export function useFinalGateActions(input: FinalGateActionsInput): FinalGateActi
 
   const acceptFinal = useCallback((reason: string): Promise<{ ok: boolean; error?: string }> => runAction('accept_final', reason, 'run.finalGateAcceptDone', 'accept'), [runAction])
   const retryFinalGate = useCallback((): Promise<{ ok: boolean; error?: string }> => runAction('retry_final_gate', undefined, 'run.finalGateRetryDone', 'retry'), [runAction])
+  const approveMerge = useCallback((reason: string): Promise<{ ok: boolean; error?: string }> => runAction('approve_merge', reason, 'run.humanGateApproved', 'approve'), [runAction])
   return {
     pending,
     error: failure !== null && failure.runId === runId ? failure.message : null,
     acceptFinal,
     retryFinalGate,
+    approveMerge,
   }
 }

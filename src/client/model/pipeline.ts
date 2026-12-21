@@ -4,6 +4,7 @@
  * Split from src/client/model.ts; re-exported by that barrel.
  */
 import type { StringKey } from '../strings.ts'
+import { humanGatePending } from '../../core/delivery.ts'
 import type { GateOutcome, OrchestratorState, PlaybookSummary, Run, Task } from '../../core/types.ts'
 
 // ---------------------------------------------------------------------------
@@ -111,8 +112,25 @@ export function manualFinalAcceptance(run: Run): string | undefined {
   return undefined
 }
 
+/** Summary key for the small-PR human gate; undefined when the run has no PR delivery state to show. */
+function humanGateSummaryKey(run: Run): StringKey | undefined {
+  const delivery = run.delivery
+  if (delivery === undefined || delivery.prs.length === 0) return undefined
+  // A failed auto-merge (human gate off) also lands in needs_human + merge_failed and is recovered via approve_merge.
+  const awaitingHuman = humanGatePending(run) || delivery.humanGateStatus === 'merge_failed'
+  if (run.status === 'needs_human' && awaitingHuman) {
+    return delivery.humanGateStatus === 'merge_failed' ? 'run.humanGateMergeFailed' : 'run.humanGatePending'
+  }
+  if (run.status !== 'completed') return undefined
+  if (delivery.humanGateStatus === 'approved') return 'run.humanGateApproved'
+  if (delivery.humanGateStatus === 'auto_approved') return 'run.humanGateAutoApproved'
+  return undefined
+}
+
 export function finalGateSummaryKey(run: Run): StringKey {
   if (manualFinalAcceptance(run) !== undefined) return 'run.finalGateManual'
+  const humanGateKey = humanGateSummaryKey(run)
+  if (humanGateKey !== undefined) return humanGateKey
   const outcome = finalGateOutcome(run)
   switch (outcome) {
     case 'pass': return 'run.finalGatePass'

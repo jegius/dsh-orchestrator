@@ -7,6 +7,7 @@ import { useDialogFocus } from './dialog.ts'
 import type { OrchestratorClient } from './api.ts'
 import { LeadModelPicker, type LeadModelChoice } from './LeadModelPicker.tsx'
 import type { PlaybookId, PlaybookSummary, RunMode } from '../core/types.ts'
+import { SMALL_PR_LIMITS } from '../core/delivery.ts'
 import { Icon } from './icons.tsx'
 import type { Translate } from './strings.ts'
 
@@ -16,6 +17,8 @@ export interface NewRunInput {
   playbookId?: PlaybookId
   cwd?: string
   leadModel?: LeadModelChoice
+  /** Human gate for small PRs (default true); demo runs ignore it. */
+  humanGate: boolean
 }
 
 export interface NewRunModalProps {
@@ -34,6 +37,7 @@ export function NewRunModal({ t, playbooks, client, defaultMode, liveUnavailable
   const [playbookId, setPlaybookId] = useState('')
   const [cwd, setCwd] = useState('')
   const [leadModel, setLeadModel] = useState<LeadModelChoice | undefined>(undefined)
+  const [humanGate, setHumanGate] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -78,6 +82,7 @@ export function NewRunModal({ t, playbooks, client, defaultMode, liveUnavailable
         ...(playbookId !== '' ? { playbookId } : {}),
         ...(cwd.trim() !== '' ? { cwd: cwd.trim() } : {}),
         ...(leadModel !== undefined && mode === 'live' ? { leadModel } : {}),
+        humanGate,
       })
       if (result.ok) {
         onClose()
@@ -231,6 +236,32 @@ export function NewRunModal({ t, playbooks, client, defaultMode, liveUnavailable
               />
               <span className="orch-hint">{t('newRun.cwdHint')}</span>
             </label>
+          </div>
+
+          <div className="orch-field">
+            <span className="orch-label">
+              <Icon name="shield" size={11} />
+              {t('newRun.humanGate')}
+            </span>
+            <label className="orch-switch">
+              <input
+                type="checkbox"
+                checked={humanGate}
+                disabled={submitting}
+                onChange={event => { setHumanGate(event.target.checked) }}
+                aria-label={t('newRun.humanGate')}
+              />
+              <span className="orch-switch-track"><span className="orch-switch-thumb" /></span>
+              {humanGate ? t('newRun.humanGateOn') : t('newRun.humanGateOff')}
+            </label>
+            {humanGate ? (
+              <span className="orch-hint">{t('newRun.humanGateHint', { files: SMALL_PR_LIMITS.maxFilesPerPr, lines: SMALL_PR_LIMITS.maxChangedLinesPerFile })}</span>
+            ) : (
+              <div className="orch-note" data-tone="warn" role="status">
+                <Icon name="alert" size={13} />
+                <span>{t('newRun.humanGateOffWarning')}</span>
+              </div>
+            )}
           </div>
 
           {error !== null ? (

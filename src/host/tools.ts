@@ -39,7 +39,8 @@ function reviewCount(run: Run): number {
 
 function summaryText(run: Run): string {
   const done = run.tasks.filter(task => task.status === 'done').length
-  const artifact = run.artifact?.summary ?? run.statusReason ?? 'No artifact was produced.'
+  const humanGate = run.delivery?.humanGateStatus === 'pending' || run.delivery?.humanGateStatus === 'merge_failed'
+  const artifact = humanGate ? (run.statusReason ?? 'Human gate pending') : (run.artifact?.summary ?? run.statusReason ?? 'No artifact was produced.')
   return clip(artifact, 1800) + ' [' + done + '/' + run.tasks.length + ' tasks done, ' + reviewCount(run) + ' review rounds]'
 }
 
@@ -50,6 +51,8 @@ export interface OrchestratorRunToolArgs {
   cwd?: string
   leadProvider?: string
   leadModel?: string
+  /** Human gate for small PRs; false = opt out (auto-merge after tests/reviews), like full access. */
+  humanGate?: boolean
 }
 
 function trimmed(value: string | undefined): string | undefined {
@@ -77,13 +80,14 @@ export function buildOrchestratorRunInput(args: OrchestratorRunToolArgs): Create
     ...(args.mode !== undefined ? { mode: args.mode } : {}),
     ...(cwd !== undefined ? { cwd } : {}),
     ...(lead !== undefined ? { overrides: { leadModel: lead } } : {}),
+    ...(typeof args.humanGate === 'boolean' ? { humanGate: args.humanGate } : {}),
   }
 }
 
 export function registerOrchestratorTools(ctx: Context, service: OrchestratorService): void {
   ctx.tools.register(defineTool({
     name: 'orchestrator_run',
-    description: 'Run the DSH Orchestrator: a self-validating multi-agent pipeline with a teamlead, expert DSH subagents, an independent reviewer gate on every task and a final gate. Prefer it in an ordinary DSH session for substantial multi-step work (coding, fullstack, design, bugfix, research, reviews) instead of doing every step inline; use plain tools for trivial lookups or small edits. Playbooks: auto (Jev/heuristic) or explicit quick_answer, research, design, bugfix, coding, fullstack, review_only, skill_review, role_design, tool_pr (tool_pr opens a human-gated PR and never merges). Blocks until the run completes or needs human attention and returns the run id, status, summary, tasks and review count. Live mode requires a calling agent and uses DSH subagents; demo is deterministic. leadProvider+leadModel pin the teamlead model for this run (e.g. a local qwen-tailscale/qwen-station model); cwd defaults to the current session workspace.',
+    description: 'Run the DSH Orchestrator: a self-validating multi-agent pipeline with a teamlead, expert DSH subagents, an independent reviewer gate on every task and a final gate. Prefer it in an ordinary DSH session for substantial multi-step work (coding, fullstack, design, bugfix, research, reviews) instead of doing every step inline; use plain tools for trivial lookups or small edits. Playbooks: auto (Jev/heuristic) or explicit quick_answer, research, design, bugfix, coding, fullstack, review_only, skill_review, role_design, tool_pr (tool_pr opens a human-gated PR and never merges). Blocks until the run completes or needs human attention and returns the run id, status, summary, tasks and review count. Live mode requires a calling agent and uses DSH subagents; demo is deterministic. leadProvider+leadModel pin the teamlead model for this run (e.g. a local qwen-tailscale/qwen-station model); cwd defaults to the current session workspace. Coder runs in a clean git repo deliver small PRs (max 5 files, max 300 changed lines per file); humanGate=false disables the human review gate and auto-merges PRs after tests/reviews.',
     parameters: {
       request: { type: 'string', required: true, description: 'The user request in full. Include relevant constraints, acceptance criteria and repository context the experts need.' },
       playbookId: { type: 'string', description: 'Optional explicit playbook: quick_answer, research, design, bugfix, coding, fullstack, review_only, skill_review, role_design, tool_pr. Omit to let Jev/heuristics route.' },
@@ -91,6 +95,7 @@ export function registerOrchestratorTools(ctx: Context, service: OrchestratorSer
       cwd: { type: 'string', description: 'Optional working directory for the run; defaults to the current session workspace.' },
       leadProvider: { type: 'string', description: 'Optional teamlead model provider for this run only (DSH catalogue, e.g. qwen-tailscale for a local model). Requires leadModel.' },
       leadModel: { type: 'string', description: 'Optional teamlead model id for this run only (e.g. Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw). Requires leadProvider.' },
+      humanGate: { type: 'boolean', description: 'Human review gate for small PRs (default true). false = full-access-style opt-out: PRs auto-merge into main after tests/reviews and the run completes without human approval.' },
     },
     output: {
       schema: {

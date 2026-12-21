@@ -63,6 +63,7 @@ function fixSeed(input: PipelineInput, roleId: string): TaskSeed {
     acceptance: [
       'The root cause is fixed, not just the symptom; the change stays inside the diagnosed blast radius and the layer write scope.',
       'Existing adjacent application behavior/contracts are preserved; app-level impact/blast-radius notes are reported.',
+      'Change is small-PR sized: ≤5 files and ≤300 changed lines per file; no unrelated refactors/generated files; the host-created PR(s) cover all changed code in this scope.',
       'No test files are edited by the developer (QA adds the regression test) and no unrelated behavior changes are introduced.',
       'Files, commands and evidence are reported; skipped checks are explained.',
     ],
@@ -79,6 +80,7 @@ function regressionSeed(input: PipelineInput): TaskSeed {
       'The original reproduction passes, the regression test is present and would fail without the fix.',
       'Existing app checks/tests were run (existing suite/build/typecheck or closest available) and adjacent flows exercised; results recorded or unavailability justified.',
       'The diff has no unrelated behavior changes or debug leftovers; app-level regressions are reported with evidence.',
+      'Small PRs (fix and tests) are verified as a set; QA evidence covers the PR changes and existing app regression/blast radius.',
       'No production code is modified by QA; defects/failures are reported with evidence.',
     ],
   })
@@ -92,6 +94,7 @@ function leadReviewSeed(input: PipelineInput): TaskSeed {
     acceptance: [
       'Every stage artifact is reviewed against the report/acceptance criteria; role boundaries (QA vs developer) and handoffs are verified.',
       'Whole-application delivery is reviewed: the fix does not regress adjacent flows, app-level checks/evidence are verified and the solution fits the existing app; task-local criteria alone are not accepted.',
+      'Small PRs are within limits (≤5 files, ≤300 changed lines per file), reviewed, tested and ready_for_merge (or merged when humanGate is off); the human gate handoff is stated.',
       'Gaps are covered by valid follow-up tasks (follow-up contract) or the artifact explicitly states that none are needed.',
       'No code/tests are authored by the teamlead; final-gate readiness and remaining app-level risks are stated.',
     ],

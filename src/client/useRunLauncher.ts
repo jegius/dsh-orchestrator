@@ -35,7 +35,7 @@ export function useRunLauncher(input: RunLauncherInput): RunLauncher {
       const common = { request: draft.request, ...(playbookId !== undefined ? { playbookId } : {}), ...(cwd !== undefined ? { cwd } : {}) }
       const result = draft.mode === 'demo'
         ? await client.startDemo(common)
-        : await client.createRun({ ...common, mode: 'live', ...(draft.leadModel !== undefined ? { overrides: { leadModel: draft.leadModel } } : {}) })
+        : await client.createRun({ ...common, mode: 'live', humanGate: draft.humanGate, ...(draft.leadModel !== undefined ? { overrides: { leadModel: draft.leadModel } } : {}) })
       commitSnapshot(result.state)
       onRunCreated(result.run.id)
       pushToast('success', t('newRun.success'))
@@ -55,7 +55,7 @@ export function useRunLauncher(input: RunLauncherInput): RunLauncher {
     if (demoPending) return
     setDemoPending(true)
     setDemoError(null)
-    const result = await launchRun({ request: t('newRun.sampleRequest'), mode: 'demo' })
+    const result = await launchRun({ request: t('newRun.sampleRequest'), mode: 'demo', humanGate: true })
     if (!result.ok) setDemoError(t('empty.demoError', { message: result.error ?? t('error.unknown') }))
     setDemoPending(false)
   }, [demoPending, launchRun, t])

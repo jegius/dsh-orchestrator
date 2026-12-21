@@ -8,9 +8,9 @@ import { badRequest, conflict, notFound } from './errors.ts'
 import { clip, errorMessage, isActive, isTerminal, nowIso } from './service-helpers.ts'
 import type { RunEventEmitter, RunPersister } from './ops-types.ts'
 import { deleteRunRecord } from './run-delete.ts'
+import { approveMergeAction } from './pr-merge.ts'
 import type { ChatStore } from './chat-store.ts'
 import type { StateStore } from './store.ts'
-
 export interface RunActionDeps extends RunEventEmitter, RunPersister {
   store: StateStore
   chatStore: ChatStore
@@ -23,7 +23,6 @@ export interface RunActionDeps extends RunEventEmitter, RunPersister {
   setActiveRunId: (runId: RunId | undefined) => void
   bumpRevision: () => void
 }
-
 interface ActionContext {
   deps: RunActionDeps
   runId: RunId
@@ -31,33 +30,31 @@ interface ActionContext {
   input: RunActionRequest
   reason: string
 }
-
 function readReason(input: RunActionRequest): string {
   return typeof input.reason === 'string' ? input.reason.trim() : ''
 }
-
 function isSettledForCancel(status: Run['status']): boolean {
   return status === 'completed' || status === 'failed' || status === 'cancelled'
 }
-
 function isCancellableTask(task: Task): boolean {
   return task.status !== 'done' && task.status !== 'cancelled' && task.status !== 'blocked' && task.status !== 'failed'
 }
-
 function requireActionTask(run: Run, taskId: string | undefined, action: string): Task {
   if (!taskId) throw badRequest('taskId is required for ' + action + '.')
   const task = run.tasks.find(candidate => candidate.id === taskId)
   if (!task) throw notFound('Unknown task: ' + taskId)
   return task
 }
-
 function selectReplanTargets(run: Run, input: RunActionRequest): Task[] {
   if (input.action === 'replan') {
     return run.tasks.filter(task => task.status === 'blocked' || task.status === 'failed' || task.status === 'changes_requested')
   }
   return run.tasks.filter(task => input.taskId ? task.id === input.taskId : (task.status === 'blocked' || task.status === 'failed'))
 }
-
+async function approveMergeRunAction(context: ActionContext): Promise<Run> {
+  const { deps, run, runId, reason } = context
+  return await approveMergeAction({ run, reason, emit: (type, message, data) => { deps.emit(run, type, message, undefined, data) }, persist: () => deps.persist(run), releaseRunner: () => { deps.releaseRunner(runId) }, notifyWaiters: () => { deps.notifyWaiters(runId) } })
+}
 async function deleteRunAction(context: ActionContext): Promise<Run> {
   const { deps, run, runId } = context
   if (isActive(run.status)) throw conflict('Cancel the run before deleting it.')
@@ -67,7 +64,6 @@ async function deleteRunAction(context: ActionContext): Promise<Run> {
   deps.bumpRevision()
   return removed
 }
-
 async function cancelAction(context: ActionContext): Promise<Run> {
   const { deps, run, runId, reason } = context
   // A needs_human run is still cancellable; only an already-settled outcome is a no-op.
@@ -91,7 +87,6 @@ async function cancelAction(context: ActionContext): Promise<Run> {
   deps.notifyWaiters(runId)
   return run
 }
-
 async function retryTaskAction(context: ActionContext): Promise<Run> {
   const { deps, run, runId, input, reason } = context
   const task = requireActionTask(run, input.taskId, 'retry_task')
@@ -111,7 +106,6 @@ async function retryTaskAction(context: ActionContext): Promise<Run> {
   deps.drive(runId)
   return run
 }
-
 async function replanAction(context: ActionContext): Promise<Run> {
   const { deps, run, runId, input, reason } = context
   const targets = selectReplanTargets(run, input)
@@ -136,12 +130,10 @@ function assertManualRunOpen(run: Run): void {
     throw conflict('Run is already ' + run.status + '; manual acceptance is not available.')
   }
 }
-
 function assertManualTaskOpen(task: Task): void {
   if (task.status === 'done') throw conflict('Task ' + task.key + ' is already done.')
   if (task.status === 'in_progress' || task.status === 'in_review') throw conflict('Task ' + task.key + ' is currently running; wait for it to settle before manual acceptance.')
 }
-
 function buildManualReview(task: Task, taskId: TaskId, reason: string, now: string): Review {
   return {
     id: 'manual-' + randomUUID().slice(0, 8),
@@ -159,7 +151,6 @@ function buildManualReview(task: Task, taskId: TaskId, reason: string, now: stri
     createdAt: now,
   }
 }
-
 function recordManualReview(run: Run, taskId: TaskId, review: Review, now: string): GateDecision {
   let decision: GateDecision
   try {
@@ -170,7 +161,6 @@ function recordManualReview(run: Run, taskId: TaskId, review: Review, now: strin
   if (decision.outcome !== 'pass') throw conflict('Manual acceptance was not applied: ' + decision.reasons.join('; '))
   return decision
 }
-
 async function manualAcceptAction(context: ActionContext): Promise<Run> {
   const { deps, run, runId, input, reason } = context
   assertManualRunOpen(run)
@@ -193,7 +183,6 @@ async function manualAcceptAction(context: ActionContext): Promise<Run> {
   if (isActive(run.status)) deps.drive(runId)
   return run
 }
-
 async function rejectTaskAction(context: ActionContext): Promise<Run> {
   const { deps, run, runId, input, reason } = context
   const task = requireActionTask(run, input.taskId, 'reject_task')
@@ -208,18 +197,17 @@ async function rejectTaskAction(context: ActionContext): Promise<Run> {
   }
   return run
 }
-
 function assertFinalAcceptable(run: Run, action: string): void {
   if (run.status !== 'needs_human') {
     throw conflict('Manual final acceptance is available only when the run needs a human decision (current status: ' + run.status + ').')
   }
   if (run.tasks.length === 0) throw conflict('Run has no tasks; nothing to accept.')
+  if (run.delivery?.humanGateStatus === 'pending' || run.delivery?.humanGateStatus === 'merge_failed') throw conflict('Human gate is pending: approve and merge the small PRs with approve_merge instead of manual final acceptance.')
   const unfinished = run.tasks.filter(task => task.status !== 'done')
   if (unfinished.length > 0) {
     throw conflict('Resolve unfinished tasks before ' + action + ': ' + unfinished.map(task => task.key + ' (' + task.status + ')').join(', '))
   }
 }
-
 function assertFinalRetryable(run: Run): void {
   if (run.status !== 'needs_human') {
     throw conflict('Retrying the final gate is available only when the run needs a human decision (current status: ' + run.status + ').')
@@ -227,11 +215,11 @@ function assertFinalRetryable(run: Run): void {
   if (!run.finalReview.required) {
     throw conflict('This playbook has no separate final gate; use retry_task/replan or accept_final.')
   }
+  if (run.delivery?.humanGateStatus === 'pending' || run.delivery?.humanGateStatus === 'merge_failed') throw conflict('Human gate is pending: approve/merge the small PRs or cancel; retrying the final gate is not available.')
   if (run.tasks.length === 0 || run.tasks.some(task => task.status !== 'done')) {
     throw conflict('All tasks must be done before retrying the final gate.')
   }
 }
-
 /** Explicit owner override after the final gate escalated: completes the run with an audit trail, keeping the gate record. */
 async function acceptFinalAction(context: ActionContext): Promise<Run> {
   const { deps, run, runId, reason } = context
@@ -268,6 +256,11 @@ async function retryFinalGateAction(context: ActionContext): Promise<Run> {
   return run
 }
 function dispatchRunAction(context: ActionContext): Promise<Run> {
+  if (context.input.action === 'approve_merge') return approveMergeRunAction(context)
+  return dispatchCoreAction(context)
+}
+
+function dispatchCoreAction(context: ActionContext): Promise<Run> {
   switch (context.input.action) {
   case 'delete_run':
     return deleteRunAction(context)
@@ -287,10 +280,9 @@ function dispatchRunAction(context: ActionContext): Promise<Run> {
   case 'reject_task':
     return rejectTaskAction(context)
   default:
-    return Promise.reject(badRequest('Unsupported action: ' + String(context.input.action)))
+    return Promise.reject(badRequest('Unsupported action: ' + context.input.action))
   }
 }
-
 /** Execute one owner/system run action; returns the mutated run (the caller appends the state snapshot). */
 export async function executeRunAction(deps: RunActionDeps, runId: RunId, input: RunActionRequest): Promise<Run> {
   if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')

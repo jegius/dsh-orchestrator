@@ -3,6 +3,7 @@ import type { Artifact, Review, RoleConfig, Run, SkillRecord, Task } from './typ
 import { renderSkillBlock } from './skills.ts'
 import { competencePromptBlock, finalGateBoundaryLines, reviewerBoundaryBlock, wholeAppFinalBlock, wholeAppReviewBlock } from './competencies.ts'
 import { allowedScopesLabel, effectiveAllowedScopes } from './write-guard.ts'
+import { prAuthorBlock, prReadinessBlock, prReviewBlock } from './delivery.ts'
 import { REVIEW_OUTPUT_SCHEMA } from './review.ts'
 
 function clip(text: string, max: number): string {
@@ -124,6 +125,8 @@ export function buildExpertPrompt(input: {
   lines.push('')
   lines.push('# Handoff from previous stages (read; do not redo their work)')
   lines.push(...handoffBlock(run, task))
+  const prBlock = prAuthorBlock(run, task)
+  if (prBlock.length > 0) { lines.push(''); lines.push(...prBlock) }
   lines.push('')
   lines.push('# Acceptance criteria (your artifact will be reviewed against each)')
   lines.push(bullets(task.acceptanceCriteria))
@@ -195,6 +198,8 @@ export function buildReviewerPrompt(input: {
   lines.push(...reviewerBoundaryBlock(task.roleId, task.stage, allowedForTrace(run, task)))
   lines.push('')
   lines.push(...wholeAppReviewBlock())
+  const prBlock = prReviewBlock(run, task)
+  if (prBlock.length > 0) { lines.push(''); lines.push(...prBlock) }
   lines.push('')
   lines.push('# Task under review: ' + task.key + ' — ' + task.title)
   lines.push('Stage: ' + task.stage + ' · author role: ' + task.roleId + ' · attempt: ' + task.attempts + ' · review round: ' + round)
@@ -251,6 +256,7 @@ export function buildFinalReviewPrompt(input: { run: Run; role: RoleConfig; skil
   lines.push(...userCommentsBlock(input.comments))
   lines.push(...finalGateBoundaryLines())
   lines.push(...wholeAppFinalBlock())
+  lines.push(...prReadinessBlock(run))
   lines.push('')
   lines.push('# Tasks and reviews')
   for (const task of run.tasks) {

@@ -98,6 +98,9 @@ import { createRunUsageHandle } from './run-usage.ts'
 import { createTaskProgress } from './task-progress.ts'
 import { createRoleGuard } from './role-guard.ts'
 import { applyLeadFollowUps } from './lead-additions.ts'
+import { withDeadline } from './deadline.ts'
+import { initRunDelivery, onTaskPassed, prepareTaskPullRequests } from './pr-delivery.ts'
+import { completeDeliveryAfterGate } from './pr-merge.ts'
 import { buildRunArtifact } from '../core/run-artifact.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
 import { openArtifactOp, readArtifactOp } from './artifact-ops.ts'
@@ -497,6 +500,7 @@ export class OrchestratorService extends Service {
       throw limitExceeded('The plan has ' + tasks.length + ' tasks, exceeding maxTasksPerRun=' + settings.review.maxTasksPerRun + '.')
     }
     const limits = { ...settings.review }
+    if (input.humanGate !== undefined && typeof input.humanGate !== 'boolean') throw badRequest('humanGate must be a boolean.')
     const now = nowIso()
     const runId = 'run-' + randomUUID().slice(0, 8)
     let run: Run
@@ -520,6 +524,7 @@ export class OrchestratorService extends Service {
     if (run.startedAt === undefined) run.startedAt = now
     run.updatedAt = now
     run.demo = mode === 'demo'
+    run.delivery = { humanGate: input.humanGate !== false, prs: [] }
     this.emit(run, 'route.decided', 'Route: ' + route.playbookId + ' via ' + route.source + ' (' + route.roleIds.join(', ') + ')', undefined, {
       source: route.source,
       fallbackReason: route.fallbackReason ?? null,
@@ -529,6 +534,7 @@ export class OrchestratorService extends Service {
       skillIds: route.skillIds,
     })
     this.emit(run, 'run.started', 'Run started in ' + mode + ' mode', undefined, { mode })
+    await initRunDelivery({ run, now, emit: (type, message, data) => { this.emit(run, type, message, undefined, data) }, persist: () => this.persist(run) })
     await this.persist(run)
     await selectRunThread(this.chatStore, run)
     if (mode === 'live' && options.parent !== undefined) this.dshAdapter.registerParent(runId, options.parent)
@@ -652,7 +658,7 @@ export class OrchestratorService extends Service {
       })
       let artifact: Awaited<ReturnType<ExecutionAdapter['executeTask']>>
       try {
-        artifact = await this.withDeadline(signal, this.store.getSettings().review.taskTimeoutMs, 'task ' + task.key, async (taskSignal) => {
+        artifact = await withDeadline(signal, this.store.getSettings().review.taskTimeoutMs, 'task ' + task.key, async (taskSignal) => {
           const currentRoles = this.store.getRoles()
           const currentRole = resolveRoleForRun(currentRoles, run, task.roleId)
           if (!currentRole) throw new Error('Role not found or disabled: ' + task.roleId)
@@ -687,6 +693,8 @@ export class OrchestratorService extends Service {
       if (fallbackNote) {
         this.emit(run, 'task.model_fallback', 'Model fallback for ' + task.key + ': ' + fallbackNote.value, taskId, { value: fallbackNote.value })
       }
+      const prError = await prepareTaskPullRequests({ run, task, now: nowIso(), emit: (type, message, data) => { this.emit(run, type, message, taskId, data) }, persist: () => this.persist(run) })
+      if (prError !== undefined) { await this.blockTask(run, taskId, prError); return }
       await this.persist(run)
       const round = task.reviews.length + 1
       const reviewUsage = usage.review()
@@ -698,7 +706,7 @@ export class OrchestratorService extends Service {
         await this.persist(run)
         let raw: ReviewRunOutput
         try {
-          raw = await this.withDeadline(signal, this.store.getSettings().review.reviewerTimeoutMs, 'review of ' + task.key, async (reviewSignal) => {
+          raw = await withDeadline(signal, this.store.getSettings().review.reviewerTimeoutMs, 'review of ' + task.key, async (reviewSignal) => {
             return runner.reviewTask({
               run,
               task,
@@ -757,6 +765,7 @@ export class OrchestratorService extends Service {
       } else {
         this.emit(run, 'task.blocked', 'Task blocked: ' + decision.reasons.join('; '), taskId, { outcome: decision.outcome, round })
       }
+      onTaskPassed({ run, task, now: nowIso(), emit: (type, message, data) => { this.emit(run, type, message, taskId, data) }, persist: () => this.persist(run) })
       if (task.roleId === 'teamlead' && (task.stage === 'planning' || task.stage === 'lead_review')) {
         await applyLeadFollowUps({ run, task, roles: this.store.getRoles(), now: nowIso(), emit: (type, message, addedTaskId, data) => { this.emit(run, type, message, addedTaskId, data) }, persist: () => this.persist(run) })
       }
@@ -767,18 +776,6 @@ export class OrchestratorService extends Service {
       await this.blockTask(run, taskId, 'Execution failed: ' + message)
     }
   }
-  private async withDeadline<T>(parent: AbortSignal, ms: number, label: string, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    if (parent.aborted) throw new Error(parent.reason instanceof Error ? parent.reason.message : 'aborted')
-    const controller = new AbortController()
-    const timer = setTimeout(() => { controller.abort(new Error('timeout after ' + ms + 'ms during ' + label)); }, Math.max(1, ms))
-    const signal = AbortSignal.any([parent, controller.signal])
-    try {
-      return await operation(signal)
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-
   private buildReview(
     raw: ReviewRunOutput,
     taskId: TaskId,
@@ -852,7 +849,7 @@ export class OrchestratorService extends Service {
         this.emit(run, 'run.final_review_started', 'Final delivery gate by ' + role.id + (attempt > 1 ? ' (retry after invalid output)' : ''), undefined, { attempt })
         await this.persist(run)
         try {
-          const raw = await this.withDeadline(signal, this.store.getSettings().review.reviewerTimeoutMs, 'final review', async (reviewSignal) => {
+          const raw = await withDeadline(signal, this.store.getSettings().review.reviewerTimeoutMs, 'final review', async (reviewSignal) => {
             return runner.reviewFinal({
               run,
               role,
@@ -895,6 +892,8 @@ export class OrchestratorService extends Service {
       })
       if (run.status === 'completed') {
         run.artifact = run.artifact ?? buildRunArtifact(run, resolved.review.summary)
+        const delivery = await completeDeliveryAfterGate({ run, now: nowIso(), emit: (type, message, data) => { this.emit(run, type, message, undefined, data) }, persist: () => this.persist(run) })
+        if (delivery !== 'not_applicable') { if (delivery === 'completed') this.releaseRunner(run.id); this.notifyWaiters(run.id); return }
         this.emit(run, 'run.completed', 'Run completed: ' + clip(resolved.review.summary, 240), undefined, { tasks: run.tasks.length })
         await this.persist(run)
         this.notifyWaiters(run.id)

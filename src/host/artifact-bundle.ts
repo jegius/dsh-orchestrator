@@ -5,6 +5,7 @@ import path from 'node:path'
 import { buildArtifactTree, type ArtifactTreeView } from '../core/artifact-tree.ts'
 import type { EvidenceItem, Run, Task } from '../core/types.ts'
 import { isPathInside } from './service-helpers.ts'
+import { prDocPath, renderPrMarkdown } from '../core/delivery.ts'
 
 export interface ArtifactBundle extends ArtifactTreeView {
   root: string
@@ -163,6 +164,13 @@ export async function ensureArtifactBundle(rootDir: string, run: Run): Promise<A
     writes.push(writeFile(path.join(tasksDir, pad(index) + '-' + safeKey(task.key) + '.md'), taskMarkdown(task, index), 'utf8'))
   })
   await Promise.all(writes)
+  const prsDir = path.join(root, 'pull-requests')
+  await rm(prsDir, { recursive: true, force: true })
+  await Promise.all((run.delivery?.prs ?? []).map(async pr => {
+    const file = path.join(root, prDocPath(pr))
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, renderPrMarkdown(pr, run), 'utf8')
+  }))
   const sources = sourcesMarkdown(run)
   if (sources === undefined) await rm(path.join(root, 'sources.md'), { force: true })
   else await writeFile(path.join(root, 'sources.md'), sources, 'utf8')

@@ -22,7 +22,6 @@ import type {
   SkillId,
   SkillRecord,
 } from './types.ts'
-
 export const API_PREFIX = '/api/orchestrator'
 
 export const API_ROUTES = {
@@ -54,12 +53,13 @@ export type { ChatRequest, ChatResponse, CreateChatSessionRequest, SelectChatSes
  * DSH exact Fetch routes support only GET, HEAD and POST, so every mutation
  * (including role, skill and settings updates) is a POST.
  */
-
 export interface CreateRunRequest {
   request: string
   cwd?: string
   playbookId?: PlaybookId
   mode?: RunMode
+  /** Human review gate for small PRs (default true). false = full-access-style opt-out: PRs auto-merge after tests/reviews. */
+  humanGate?: boolean
   /** Optional explicit overrides that bypass Jev for this run. */
   overrides?: {
     roleIds?: RoleId[]
