@@ -95,6 +95,7 @@ import { buildOrchestratorState, playbookSummaries } from './state-view.ts'
 import { createChatSession as createChatSessionOp, selectChatSession as selectChatSessionOp, sendChatMessage as sendChatMessageOp, type ChatDeps } from './chat-service.ts'
 import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
+import { createTaskProgress } from './task-progress.ts'
 import { buildRunArtifact } from '../core/run-artifact.ts'
 import type { ExecutionAdapter, ReviewRunOutput } from './runner.ts'
 import { openArtifactOp, readArtifactOp } from './artifact-ops.ts'
@@ -301,7 +302,6 @@ export class OrchestratorService extends Service {
     })
     return createHash('sha1').update(payload).digest('hex').slice(0, 12)
   }
-
   private skillsFor(ids: readonly string[]): SkillRecord[] {
     const seen = new Set<string>()
     const out: SkillRecord[] = []
@@ -314,7 +314,6 @@ export class OrchestratorService extends Service {
     }
     return out
   }
-
   private runnerFor(run: Run): ExecutionAdapter {
     if (run.demo || run.mode === 'demo') {
       return new DemoAdapter(this.store.getSettings().execution.demoDelayMs)
@@ -324,7 +323,6 @@ export class OrchestratorService extends Service {
   // ---------------------------------------------------------------------
   // Persistence and events
   // ---------------------------------------------------------------------
-
   private async persist(run: Run): Promise<void> {
     this.stateRevision += 1
     this.activeRunId = run.id
@@ -335,7 +333,6 @@ export class OrchestratorService extends Service {
     })
     await next
   }
-
   private emit(run: Run, type: RunEvent['type'], message: string, taskId?: TaskId, data?: Record<string, unknown>): RunEvent {
     const seq = (run.eventSeq ?? 0) + 1
     run.eventSeq = seq
@@ -354,12 +351,10 @@ export class OrchestratorService extends Service {
     if (!isTerminal(run.status) || type.startsWith('run.')) run.revision = (run.revision ?? 0) + 1
     return event
   }
-
   private applyJevStatus(status: JevStatus): void {
     this.jevStatus = status
     this.stateRevision += 1
   }
-
   private async refreshJevStatus(): Promise<JevStatus> {
     try {
       const status = await this.jevClient.check()
@@ -377,7 +372,6 @@ export class OrchestratorService extends Service {
       return status
     }
   }
-
   private resolveCwd(inputCwd: string | undefined, parent: Agent | undefined, mode: RunMode): string | undefined {
     const parentCwd = (parent as unknown as { session?: { header?: { cwd?: string } } } | undefined)?.session?.header?.cwd
     let cwd: string | undefined
@@ -402,11 +396,9 @@ export class OrchestratorService extends Service {
     }
     return cwd
   }
-
   // ---------------------------------------------------------------------
   // Run creation and routing
   // ---------------------------------------------------------------------
-
   async createRun(input: CreateRunRequest, options: { parent?: Agent; modeOverride?: RunMode } = {}): Promise<CreateRunResponse> {
     this.assertReady()
     if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
@@ -436,12 +428,10 @@ export class OrchestratorService extends Service {
       }
       overrides.leadModel = { provider: overrides.leadModel.provider.trim(), model: overrides.leadModel.model.trim() }
     }
-
     const catalog = this.catalog()
     const catalogRevision = this.catalogRevision(catalog)
     let route!: RoutingDecision
     let attempt: JevAttempt | undefined
-
     if (mode === 'demo') {
       route = heuristicRoute(request, catalog, overrides)
       route.fallbackReason = 'demo-mode'
@@ -657,23 +647,33 @@ export class OrchestratorService extends Service {
       })
       await this.persist(run)
 
-      const artifact = await this.withDeadline(signal, this.store.getSettings().review.taskTimeoutMs, 'task ' + task.key, async (taskSignal) => {
-        const currentRoles = this.store.getRoles()
-        const currentRole = resolveRoleForRun(currentRoles, run, task.roleId)
-        if (!currentRole) throw new Error('Role not found or disabled: ' + task.roleId)
-        return runner.executeTask({
-          run,
-          task,
-          role: currentRole,
-          skills: this.skillsFor([...currentRole.skillIds, ...task.skillIds]),
-          ...(feedback !== undefined ? { feedback } : {}),
-          signal: taskSignal,
-          ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
-          onUsage: usage.author.record,
-          onTrace: usage.author.trace,
-          comments: this.chatStore.commentsForRun(run.id),
-        })
+      const progress = createTaskProgress({
+        task,
+        emit: (type, message, data) => { this.emit(run, type, message, taskId, data) },
+        persist: () => this.persist(run),
       })
+      let artifact: Awaited<ReturnType<ExecutionAdapter['executeTask']>>
+      try {
+        artifact = await this.withDeadline(signal, this.store.getSettings().review.taskTimeoutMs, 'task ' + task.key, async (taskSignal) => {
+          const currentRoles = this.store.getRoles()
+          const currentRole = resolveRoleForRun(currentRoles, run, task.roleId)
+          if (!currentRole) throw new Error('Role not found or disabled: ' + task.roleId)
+          return runner.executeTask({
+            run,
+            task,
+            role: currentRole,
+            skills: this.skillsFor([...currentRole.skillIds, ...task.skillIds]),
+            ...(feedback !== undefined ? { feedback } : {}),
+            signal: AbortSignal.any([taskSignal, progress.signal]),
+            ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
+            onUsage: event => { usage.author.record(event); progress.onUsage() },
+            onTrace: event => { usage.author.trace(event); progress.onTrace(event) },
+            comments: this.chatStore.commentsForRun(run.id),
+          })
+        })
+      } finally {
+        progress.stop()
+      }
       const verification = await runVerificationOp(task, run.cwd, signal)
       if (verification.evidence.length > 0) {
         artifact.evidence = [...(artifact.evidence ?? []), ...verification.evidence]

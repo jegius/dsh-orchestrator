@@ -143,10 +143,10 @@ export function reviewSourceKey(source: Review['source']): StringKey {
 }
 
 export function eventTone(type: string): 'neutral' | 'info' | 'success' | 'warn' | 'danger' {
-  if (/(failed|blocked|reject|error|cancelled)/.test(type)) return 'danger'
+  if (/(failed|blocked|reject|error|cancelled|stalled)/.test(type)) return 'danger'
   if (/(revised|changes|needs_human|escalat)/.test(type)) return 'warn'
   if (/(done|completed|reviewed|artifact|passed)/.test(type)) return 'success'
-  if (/(started|created|route|check|verification)/.test(type)) return 'info'
+  if (/(started|created|route|check|verification|progress)/.test(type)) return 'info'
   return 'neutral'
 }
 

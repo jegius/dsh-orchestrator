@@ -96,13 +96,35 @@ function buildEntry(meta: AgentTraceMeta, event: AgentTraceEvent, sequence: numb
   return entry
 }
 
-/** Append one observed event, enforcing entry/character caps; once truncated, later events are dropped. */
+function nextSequence(entries: readonly AgentTraceEntry[]): number {
+  let max = 0
+  for (const entry of entries) {
+    const suffix = Number(entry.id.slice(entry.id.lastIndexOf(':') + 1))
+    if (Number.isFinite(suffix) && suffix > max) max = suffix
+  }
+  return max + 1
+}
+
+/** Drop the oldest entries until the trace fits the caps again; the newest entry is always kept. */
+function trimTrace(entries: AgentTraceEntry[]): { entries: AgentTraceEntry[]; truncated: boolean } {
+  let kept = entries
+  let truncated = false
+  while (kept.length > AGENT_TRACE_LIMITS.maxEntries || (kept.length > 1 && traceChars({ entries: kept }) > AGENT_TRACE_LIMITS.maxTotalChars)) {
+    kept = kept.slice(1)
+    truncated = true
+  }
+  return { entries: kept, truncated }
+}
+
+/**
+ * Append one observed event, keeping a sliding window of the latest entries: when the entry/character caps are
+ * reached the OLDEST entries are dropped (and the trace is marked truncated), so a retry or a long attempt never
+ * goes silent just because an earlier attempt exhausted the budget.
+ */
 export function appendAgentTrace(trace: AgentTrace | undefined, meta: AgentTraceMeta, event: AgentTraceEvent): AgentTrace {
   const current = trace ?? { entries: [] }
-  if (current.truncated === true) return current
-  if (current.entries.length >= AGENT_TRACE_LIMITS.maxEntries || traceChars(current) >= AGENT_TRACE_LIMITS.maxTotalChars) {
-    return { ...current, truncated: true }
-  }
-  const entry = buildEntry(meta, event, current.entries.length + 1)
-  return { ...current, entries: [...current.entries, entry] }
+  const entry = buildEntry(meta, event, nextSequence(current.entries))
+  const trimmed = trimTrace([...current.entries, entry])
+  const truncated = current.truncated === true || trimmed.truncated
+  return { entries: trimmed.entries, ...(truncated ? { truncated: true } : {}) }
 }

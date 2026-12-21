@@ -133,6 +133,16 @@ function assertEntryMeta(entry: NonNullable<ReturnType<typeof appendAgentTrace>[
   assert.equal(entry.text?.length, AGENT_TRACE_LIMITS.maxEntryChars + 1, 'clipped with ellipsis')
 }
 
+function assertSlidingWindow(trace: ReturnType<typeof appendAgentTrace> | undefined): void {
+  assert.equal(trace?.truncated, true)
+  assert.ok((trace?.entries.length ?? 0) < 20, 'character cap keeps a sliding window')
+  const after = appendAgentTrace(trace, { stage: 'author', roleId: 'backend-dev', attempt: 1 }, { kind: 'message', text: 'late' })
+  assert.equal(after.truncated, true, 'truncation flag stays set once old entries were dropped')
+  assert.equal(after.entries.at(-1)?.text, 'late', 'the newest event is always retained')
+  assert.equal(after.entries.length, trace?.entries.length, 'window size stays within the cap')
+  assert.equal(new Set(after.entries.map(entry => entry.id)).size, after.entries.length, 'entry ids stay unique after dropping oldest')
+}
+
 function assertAppendCaps(first: ReturnType<typeof appendAgentTrace>): void {
   const review = appendAgentTrace(first, { stage: 'review', roleId: 'reviewer', round: 2 }, { kind: 'tool_call', toolName: 'bash', arguments: 'y'.repeat(AGENT_TRACE_LIMITS.maxArgumentChars + 10) })
   assert.equal(review.entries[1]?.id, 'review:reviewer:r2:2')
@@ -141,10 +151,21 @@ function assertAppendCaps(first: ReturnType<typeof appendAgentTrace>): void {
   const heavy: AgentTraceEvent = { kind: 'reasoning', text: 'z'.repeat(AGENT_TRACE_LIMITS.maxEntryChars) }
   let trace = undefined as ReturnType<typeof appendAgentTrace> | undefined
   for (let index = 0; index < 20; index += 1) trace = appendAgentTrace(trace, { stage: 'author', roleId: 'backend-dev', attempt: 1 }, heavy)
-  assert.equal(trace?.truncated, true)
-  assert.ok((trace?.entries.length ?? 0) < 20, 'character cap stops appends')
-  const after = appendAgentTrace(trace, { stage: 'author', roleId: 'backend-dev', attempt: 1 }, { kind: 'message', text: 'late' })
-  assert.equal(after.entries.length, trace?.entries.length, 'truncated trace ignores further events')
+  assertSlidingWindow(trace)
+}
+
+/** Cross-attempt sliding window: a retry's events keep replacing the oldest entries instead of being dropped. */
+function assertRetryTrace(first: ReturnType<typeof appendAgentTrace>): void {
+  let trace = first
+  const heavy: AgentTraceEvent = { kind: 'reasoning', text: 'z'.repeat(AGENT_TRACE_LIMITS.maxEntryChars) }
+  for (let index = 0; index < 20; index += 1) trace = appendAgentTrace(trace, { stage: 'author', roleId: 'backend-dev', attempt: 1 }, heavy)
+  for (let index = 0; index < 6; index += 1) trace = appendAgentTrace(trace, { stage: 'author', roleId: 'backend-dev', attempt: 2 }, { kind: 'tool_call', toolName: 'job_output', step: 48, arguments: '{"wait":true}' })
+  const attempt2 = trace.entries.filter(entry => entry.attempt === 2)
+  assert.equal(attempt2.length, 6, 'attempt 2 events are recorded even after attempt 1 filled the budget')
+  assert.equal(new Set(trace.entries.map(entry => entry.id)).size, trace.entries.length, 'attempt 2 ids do not collide with attempt 1')
+  assert.equal(trace.truncated, true)
+  assert.equal(trace.entries.at(-1)?.attempt, 2, 'latest attempt stays visible in the trace window')
+  assert.ok(trace.entries.every(entry => entry.id.endsWith(':' + entry.id.slice(entry.id.lastIndexOf(':') + 1))), 'ids keep the sequence suffix')
 }
 
 function assertTaskTrace(target: Task): void {
@@ -169,6 +190,7 @@ await test('appendAgentTrace: metadata, clipping, entry/character caps and trunc
   assert.ok(entry)
   assertEntryMeta(entry)
   assertAppendCaps(first)
+  assertRetryTrace(first)
 })
 
 await test('run-usage: trace sink records author/reviewer entries with attempt/round metadata on the task', () => {
