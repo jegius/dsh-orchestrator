@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DESIGN_ONLY_STAGES, toolWritePath } from '../core/competencies.ts'
 import { executionViolation } from '../core/execution-guard.ts'
-import { boundaryViolationMessage, effectiveAllowedScopes, isWriteAllowed } from '../core/write-guard.ts'
+import { boundaryViolationMessage, effectiveAllowedScopes, isWriteAllowed, matchesScope } from '../core/write-guard.ts'
 import type { AgentTraceEvent } from '../core/agent-trace.ts'
 
 const EXCLUDED_DIRS: ReadonlySet<string> = new Set([
@@ -34,6 +34,8 @@ export interface RoleGuardInput {
   cwd: string | undefined
   /** False for demo runs (no child agent can write). */
   enabled?: boolean
+  /** Write scopes of OTHER tasks currently in flight: their writes are not attributed to this task. */
+  otherActiveScopes?: readonly string[]
 }
 
 export interface RoleGuard {
@@ -127,14 +129,15 @@ function throwSeen(seen: readonly string[]): void {
   if (message !== undefined) throw new Error(message)
 }
 
-function diffViolations(before: WorkspaceSnapshot, after: WorkspaceSnapshot, ctx: { roleId: string; stage: string; allowed: readonly string[] }): string[] {
+function diffViolations(before: WorkspaceSnapshot, after: WorkspaceSnapshot, ctx: { roleId: string; stage: string; allowed: readonly string[]; ignoreScopes?: readonly string[] }): string[] {
   const changed: string[] = []
   for (const [file, stamp] of after) {
     const prev = before.get(file)
     if (prev?.mtimeMs !== stamp.mtimeMs || prev.size !== stamp.size) changed.push(file)
   }
   for (const file of before.keys()) if (!after.has(file)) changed.push(file)
-  return changed.sort().filter(file => !isWriteAllowed(file, ctx.allowed)).map(file => boundaryViolationMessage({ roleId: ctx.roleId, stage: ctx.stage, file, allowedScopes: ctx.allowed }))
+  const ignore = ctx.ignoreScopes ?? []
+  return changed.sort().filter(file => !isWriteAllowed(file, ctx.allowed) && !ignore.some(scope => matchesScope(file, scope))).map(file => boundaryViolationMessage({ roleId: ctx.roleId, stage: ctx.stage, file, allowedScopes: ctx.allowed }))
 }
 
 export function createRoleGuard(input: RoleGuardInput): RoleGuard {
@@ -185,7 +188,7 @@ export function createRoleGuard(input: RoleGuardInput): RoleGuard {
       }
       if (before !== undefined) {
         const after = snapshotWorkspace(cwd)
-        if (after !== undefined) seen.push(...diffViolations(before, after, { roleId: input.roleId, stage: input.stage, allowed }))
+        if (after !== undefined) seen.push(...diffViolations(before, after, { roleId: input.roleId, stage: input.stage, allowed, ...(input.otherActiveScopes !== undefined ? { ignoreScopes: input.otherActiveScopes } : {}) }))
       }
       throwSeen(seen)
     },

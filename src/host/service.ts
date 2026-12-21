@@ -651,7 +651,8 @@ export class OrchestratorService extends Service {
         attempt: task.attempts,
       })
       await this.persist(run)
-      const guard = createRoleGuard({ roleId: role.id, stage: task.stage, taskScopes: task.writeScopes, hasQa: run.tasks.some(candidate => candidate.roleId === 'tester'), cwd: run.cwd, enabled: run.mode === 'live' })
+      const otherActiveScopes = run.tasks.filter(candidate => candidate.id !== task.id && (candidate.status === 'in_progress' || candidate.status === 'in_review')).flatMap(candidate => candidate.writeScopes)
+      const guard = createRoleGuard({ roleId: role.id, stage: task.stage, taskScopes: task.writeScopes, hasQa: run.tasks.some(candidate => candidate.roleId === 'tester'), cwd: run.cwd, enabled: run.mode === 'live', otherActiveScopes })
       const before = guard.snapshot()
       const progress = createTaskProgress({
         task,

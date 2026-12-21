@@ -214,3 +214,20 @@ await test('role guard: /tmp scratch writes are allowed for implementation stage
     await rm(root, { recursive: true, force: true })
   }
 })
+
+await test('role guard: writes inside ANOTHER in-flight task\'s scope are not attributed to this agent (concurrent workspace diff)', async () => {
+  const root = await workspace()
+  try {
+    const guard = createRoleGuard({ roleId: 'backend-dev', stage: 'implementation', taskScopes: ['server/'], hasQa: true, cwd: root, enabled: true, otherActiveScopes: ['src/frontend/'] })
+    const before = guard.snapshot()
+    await writeFile(path.join(root, 'src', 'frontend', 'app.tsx'), 'export const a = 2\n')
+    guard.assertClean(before)
+    assert.equal(guard.signal.aborted, false, 'frontend change during a concurrent frontend task is not a backend violation')
+    const strict = createRoleGuard({ roleId: 'backend-dev', stage: 'implementation', taskScopes: ['server/'], hasQa: true, cwd: root, enabled: true })
+    const strictBefore = strict.snapshot()
+    await writeFile(path.join(root, 'src', 'frontend', 'app.tsx'), 'export const a = 3\n')
+    assert.throws(() => { strict.assertClean(strictBefore) }, /role boundary violation: backend-dev at stage implementation modified "src\/frontend\/app\.tsx"/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
