@@ -18,8 +18,8 @@ export function depsSatisfied(run: Run, task: Task): boolean {
     const dep = run.tasks.find(candidate => candidate.id === depId)
     if (dep === undefined) return false
     if (dep.status === 'done') return true
-    // Verification/QA may pipeline behind an in-review CODE artifact, but must wait for analysis/design/service
-    // artifacts (which can still be revised by their reviewer) before starting against them.
-    return allowReview && dep.status === 'in_review' && dep.artifact !== undefined && (dep.stage === 'implementation' || dep.stage === 'fix')
+    // Verification/QA may pipeline behind an in-review artifact, but must wait for analysis/design docs
+    // (which can still be revised by their reviewer) so QA never races a changing criterion/design.
+    return allowReview && dep.status === 'in_review' && dep.artifact !== undefined && dep.stage !== 'analysis' && dep.stage !== 'architecture'
   })
 }
