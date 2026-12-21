@@ -1,5 +1,6 @@
 /** Shared seed builder for the role-separated pipeline playbooks (coding/fullstack/bugfix/design). */
 import { ROLE_COMPETENCIES } from './competencies.ts'
+import { GIT_DELIVERY_CRITERION } from './git-obligation.ts'
 import type { ReviewDepth, ReviewPolicy, TaskSeed } from './types.ts'
 
 export const FRONTEND_TASK_SCOPES: readonly string[] = ROLE_COMPETENCIES['frontend-dev']?.domains ?? []
@@ -61,7 +62,7 @@ export function pipelineSeed(spec: PipelineSeedSpec): TaskSeed {
     stage: spec.stage,
     dependsOnKeys: [...(spec.dependsOn ?? [])],
     skillIds: [...new Set(spec.skills)],
-    acceptanceCriteria: [...spec.acceptance, ...(expert ? [followUp] : [])],
+    acceptanceCriteria: [...spec.acceptance, ...(expert ? [followUp] : []), GIT_DELIVERY_CRITERION],
     writeScopes: [...spec.writeScopes],
     review,
     ...(spec.producesCode === true ? { producesCode: true } : {}),

@@ -7,6 +7,7 @@ import type { Run } from '../core/types.ts'
 import { buildRunArtifact } from '../core/run-artifact.ts'
 import { badRequest, conflict } from './errors.ts'
 import { mergePrBranches, withRunLock } from './pr-git.ts'
+import { pushBranchToOrigin } from './git-push.ts'
 import { appendPrsToArtifact, ensureDelivery, markReady, type DeliveryDeps, type DeliveryEmit } from './pr-delivery.ts'
 
 function clip(text: string, max: number): string {
@@ -47,6 +48,53 @@ interface MergeResult {
   ok: boolean
   error?: string
   prs: PullRequest[]
+}
+
+async function pushBaseBranch(deps: DeliveryDeps & { now: string }, base: string): Promise<string | undefined> {
+  const delivery = ensureDelivery(deps.run)
+  const baseline = delivery.baseline
+  if (baseline?.eligible !== true) return undefined
+  const push = await pushBranchToOrigin(baseline.root, base)
+  const data = { branch: base, remote: push.remote }
+  if (push.pushed) { delivery.basePushedAt = deps.now; deps.emit('git.pushed', 'Base branch ' + base + ' pushed to origin after merge', data); return undefined }
+  if (!push.remote) { deps.emit('git.push_skipped', 'Base branch ' + base + ' not pushed: no origin remote configured', data); return undefined }
+  const error = push.error ?? 'git push failed'
+  delivery.basePushError = error
+  deps.emit('git.push_failed', 'Base branch push failed after merge: ' + error, { ...data, error })
+  return error
+}
+
+function pushFailureOutcome(deps: DeliveryDeps & { now: string }, base: string, error: string, note?: string): void {
+  const where = note === undefined ? '' : ' (' + clip(note, 120) + ')'
+  applyRunOutcome(deps.run, { status: 'needs_human', finishedAt: deps.now, statusReason: 'PRs merged locally into ' + base + where + ' but push to origin failed: ' + error + '. Push the base branch manually or fix remote/auth, then retry/complete.' })
+  deps.run.artifact = buildRunArtifact(deps.run, deps.run.statusReason ?? '')
+  appendPrsToArtifact(deps.run)
+  deps.emit('run.needs_human', deps.run.statusReason ?? 'Base push failed', { baseBranch: base, prs: deps.run.delivery?.prs.length ?? 0, error })
+}
+
+async function approvePushFailed(deps: ApproveMergeDeps, input: { base: string; error: string; note: string; now: string }): Promise<void> {
+  const delivery = ensureDelivery(deps.run)
+  applyGatePatch(deps.run, { status: 'approved', mergedAt: input.now, humanReviewedAt: input.now, humanReviewNote: input.note })
+  pushFailureOutcome({ ...deps, now: input.now }, input.base, input.error, input.note)
+  deps.emit('run.human_gate_approved', 'Human gate approved; PRs merged locally into ' + input.base + ' but base push failed — ' + clip(input.note, 200), { reason: input.note, prs: delivery.prs.map(pr => pr.id), baseBranch: input.base, pushError: input.error })
+  await deps.persist()
+  deps.notifyWaiters()
+}
+
+async function completeApproved(deps: ApproveMergeDeps, input: { base: string; note: string; now: string; merged: { prs: PullRequest[] } }): Promise<void> {
+  const { run, emit, persist, releaseRunner, notifyWaiters } = deps
+  const delivery = ensureDelivery(run)
+  const count = delivery.prs.length
+  applyGatePatch(run, { status: 'approved', mergedAt: input.now, humanReviewedAt: input.now, humanReviewNote: input.note })
+  applyRunOutcome(run, { status: 'completed', finishedAt: input.now, statusReason: 'Human gate approved: ' + String(count) + ' small PR(s) merged into ' + input.base + ' — ' + clip(input.note, 200) })
+  run.artifact = buildRunArtifact(run, 'Human gate approved by owner: ' + clip(input.note, 500))
+  appendPrsToArtifact(run)
+  emit('run.human_gate_approved', 'Human gate approved: ' + String(count) + ' small PR(s) merged into ' + input.base + ' — ' + clip(input.note, 200), { reason: input.note, prs: delivery.prs.map(pr => pr.id), baseBranch: input.base })
+  for (const pr of input.merged.prs) emit('pr.merged', pr.id + ' merged into ' + input.base + ': ' + pr.title, { prId: pr.id, mergeCommit: pr.mergeCommit ?? null })
+  emit('run.completed', 'Run completed: ' + String(count) + ' small PR(s) approved and merged into ' + input.base, { tasks: run.tasks.length, prs: delivery.prs.map(pr => pr.id) })
+  await persist()
+  releaseRunner()
+  notifyWaiters()
 }
 
 async function mergeDeliveryPrs(run: Run, now: string): Promise<MergeResult> {
@@ -91,6 +139,8 @@ async function autoMergeGate(deps: DeliveryDeps & { now: string }): Promise<'com
   const count = delivery.prs.length
   const merged = await mergeDeliveryPrs(run, now)
   if (!merged.ok) return await autoMergeFailed(deps, merged.error)
+  const pushError = await pushBaseBranch(deps, base)
+  if (pushError !== undefined) { pushFailureOutcome({ ...deps, now }, base, pushError); await persist(); return 'held' }
   applyGatePatch(run, { status: 'auto_approved', mergedAt: now })
   applyRunOutcome(run, { status: 'completed', finishedAt: now, statusReason: 'Completed: ' + String(count) + ' small PR(s) auto-merged into ' + base + ' (human gate disabled)' })
   run.artifact = buildRunArtifact(run, run.statusReason ?? '')
@@ -148,7 +198,7 @@ function validateApproval(run: Run, reason: string): string {
 }
 
 async function approveAndComplete(deps: ApproveMergeDeps, note: string): Promise<Run> {
-  const { run, emit, persist, releaseRunner, notifyWaiters } = deps
+  const { run, emit, persist, notifyWaiters } = deps
   const delivery = ensureDelivery(run)
   const base = delivery.baseline?.baseBranch ?? 'main'
   const now = new Date().toISOString()
@@ -163,16 +213,12 @@ async function approveAndComplete(deps: ApproveMergeDeps, note: string): Promise
     notifyWaiters()
     return run
   }
-  applyGatePatch(run, { status: 'approved', mergedAt: now, humanReviewedAt: now, humanReviewNote: note })
-  applyRunOutcome(run, { status: 'completed', finishedAt: now, statusReason: 'Human gate approved: ' + String(delivery.prs.length) + ' small PR(s) merged into ' + base + ' — ' + clip(note, 200) })
-  run.artifact = buildRunArtifact(run, 'Human gate approved by owner: ' + clip(note, 500))
-  appendPrsToArtifact(run)
-  emit('run.human_gate_approved', 'Human gate approved: ' + String(delivery.prs.length) + ' small PR(s) merged into ' + base + ' — ' + clip(note, 200), { reason: note, prs: delivery.prs.map(pr => pr.id), baseBranch: base })
-  for (const pr of merged.prs) emit('pr.merged', pr.id + ' merged into ' + base + ': ' + pr.title, { prId: pr.id, mergeCommit: pr.mergeCommit ?? null })
-  emit('run.completed', 'Run completed: ' + String(delivery.prs.length) + ' small PR(s) approved and merged into ' + base, { tasks: run.tasks.length, prs: delivery.prs.map(pr => pr.id) })
-  await persist()
-  releaseRunner()
-  notifyWaiters()
+  const pushError = await pushBaseBranch({ ...deps, now }, base)
+  if (pushError !== undefined) {
+    await approvePushFailed(deps, { base, error: pushError, note, now })
+    return run
+  }
+  await completeApproved(deps, { base, note, now, merged })
   return run
 }
 

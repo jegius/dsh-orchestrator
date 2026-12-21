@@ -99,6 +99,7 @@ import { createTaskProgress } from './task-progress.ts'
 import { bootResumeRun, effectiveRoleForTask, recoverStalledTask, resumeStalledOnBoot } from './stall-recovery.ts'
 import { createRoleGuard } from './role-guard.ts'
 import { applyTaskFollowUps } from './task-followups.ts'
+import { deliverTaskChanges } from './git-delivery.ts'
 import { withDeadline } from './deadline.ts'
 import { initRunDelivery, onTaskPassed, prepareTaskPullRequests } from './pr-delivery.ts'
 import { completeDeliveryAfterGate } from './pr-merge.ts'
@@ -770,6 +771,8 @@ export class OrchestratorService extends Service {
       }
       onTaskPassed({ run, task, now: nowIso(), emit: (type, message, data) => { this.emit(run, type, message, taskId, data) }, persist: () => this.persist(run) })
       await applyTaskFollowUps({ run, task, roles: this.store.getRoles(), jev: this.jevClient, now: nowIso(), emit: (type, message, addedTaskId, data) => { this.emit(run, type, message, addedTaskId, data) }, persist: () => this.persist(run) })
+      const gitError = await deliverTaskChanges({ run, task, ...(run.cwd !== undefined ? { cwd: run.cwd } : {}), now: nowIso(), emit: (type, message, data) => { this.emit(run, type, message, taskId, data) } })
+      if (gitError !== undefined) { await this.blockTask(run, taskId, gitError); return }
       await this.persist(run)
     } catch (error) {
       if (signal.aborted || isCancelledRun(run) || this.shuttingDown) return

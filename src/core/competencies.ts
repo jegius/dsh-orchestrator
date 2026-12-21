@@ -170,6 +170,7 @@ export function competencePromptBlock(roleId: string, stage: string, allowedScop
     lines.push('Handoff: ' + comp.handoff)
   }
   lines.push('Whole-application context: your work is judged in the context of the ENTIRE application, not only this task\'s diff; inspect surrounding modules/flows/contracts and avoid regressions.')
+  lines.push('Git delivery obligation: if the project uses git, task-scope changes must be committed and pushed to a branch by the host before the task is complete (PR branches for code/tests, base/current branch for docs/direct flow); keep changes inside your write scope, verify git.pushed (or explicit no-remote git.push_skipped), never claim pushed when git.push_failed; do not run git commit/push/merge yourself.')
   if (roleId === 'tester') lines.push('QA whole-app scope: verify the new behavior AND the existing application (existing regression suite/build/typecheck, adjacent/integration flows); report app-level defects, not only task-local acceptance criteria.')
   lines.push('Stage contract (' + stage + '): ' + stageRule(stage))
   if (DESIGN_ONLY_STAGES.has(stage)) {
@@ -197,6 +198,8 @@ export function reviewerBoundaryBlock(roleId: string, stage: string, allowedScop
   lines.push('Stage contract: ' + stageRule(stage))
   if (allowedScopes !== undefined) lines.push('Allowed write scope: ' + (allowedScopes.length === 0 ? 'read-only (no writes)' : allowedScopes.join(', ')) + '.')
   lines.push('Verify that the artifact and the changed files stay inside the owner\'s competence, stage and write scope, and that the artifact is complete enough for the next role. Doing another role\'s work, rewriting code outside the scope, or skipping the handoff is a BLOCKING finding (major/blocker), even if the output looks useful.')
+  lines.push('Git delivery verification: if the project uses git, require push evidence for tasks that changed files (PR pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote is blocking; read-only stages make no changes.')
+  lines.push('Git delivery verification: if the project uses git, require push evidence for tasks that changed files (PR pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote is blocking; read-only stages make no changes.')
   return lines
 }
 
@@ -211,6 +214,7 @@ export function wholeAppReviewBlock(): string[] {
     '- For UI changes, audit the rendered result with the web-design-review skill: design direction/visual craft (is it generic/template?), design-system/token consistency, states, responsive/mobile, light/dark, keyboard and WCAG 2.2 AA, long/localized text and visual evidence (screenshots/measurements); missing rendered/a11y evidence or a generic look where a design direction was required is a BLOCKING finding.',
     '- Review code quality and test quality: clean-code smells/budgets/boundaries; tests are behaviour-focused, deterministic, would fail without the change and are not over-mocked (no sleeps/arbitrary timeouts, skipped/vacuous tests or snapshot-only evidence); E2E automation follows Playwright quality (accessible locators, web-first assertions, isolated data/auth, trace/screenshots on failure). Missing TDD/test evidence or test smells are blocking/major findings.',
     '- Review readability and design principles: no single-letter/cryptic variable or test-fixture names, repo indentation/formatting/import order (no mixed tabs or reformat noise); DRY for repeated knowledge (not coincidental coupling), KISS (no needless layers/patterns), SOLID pragmatically (SRP/LSP/ISP/DIP at real seams, no interface explosion), YAGNI (no speculative features/options/abstractions/dead code).',
+    '- Verify git delivery: tasks that changed files have push evidence (PR branches pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote or a false pushed claim is blocking; read-only stages need no push.',
     '- A task-local pass that breaks or degrades the whole app, ignores existing contracts/conventions, or lacks app-level verification evidence is a BLOCKING finding (major/blocker), even when every task acceptance criterion is met. If app-level verification could not be performed, mark it unverified/failed and do not pass when it matters.',
   ]
 }
@@ -224,6 +228,7 @@ export function wholeAppFinalBlock(): string[] {
     '- For UI changes, require evidence of rendered UI review: design direction/visual craft, states, responsive/mobile, light/dark, WCAG 2.2 AA, design-system consistency and screenshots/measurements; unit tests alone do not verify the interface, and a generic template look where a design direction was required is a finding.',
     '- Require code-quality, TDD and test-automation evidence: clean-code review, tests that would fail without the change and are deterministic (unit/integration/Playwright E2E where relevant), no vacuous/skipped tests, arbitrary sleeps, over-mocking or retries hiding flake; missing test/quality evidence blocks a pass.',
     '- Require readability/principles evidence: no single-letter/cryptic names, repo formatting/indentation, DRY/KISS/SOLID/YAGNI pragmatism (no speculative abstractions/dead code or coincidental DRY); readability/formatting debt and over-engineering are findings.',
+    '- Require git delivery evidence: every task that changed files is pushed (PR branches pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote, an unpushed required change or a false pushed claim blocks a pass; read-only tasks need no push.',
     '- A task-local pass that leaves the app broken, degraded or inconsistent must not pass the final gate; record app-level findings and criteria with evidence.',
   ]
 }

@@ -1,0 +1,2 @@
+/** Git delivery obligation shared by pipeline acceptance criteria (prompt blocks live in competencies/delivery). */
+export const GIT_DELIVERY_CRITERION = 'Git delivery: if the workspace is a git repository, task-scope changes are committed and pushed to a branch (PR branch for code/tests, base branch for docs, or the current branch in direct flow) or an explicit no-remote/push-failure is reported; no unpushed task changes when a remote is configured.'

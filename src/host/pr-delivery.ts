@@ -5,6 +5,7 @@
 import type { Run, Task } from '../core/types.ts'
 import { prDocPath, prSummaryLines, SMALL_PR_LIMITS, splitPrFileChunks, validatePrFiles, type PullRequest, type PullRequestStatus, type GitBaseline, type RunDelivery } from '../core/delivery.ts'
 import { captureGitBaseline, collectTaskChanges, createPrBranch, deletePrBranches, validateCollectedFiles, withRunLock } from './pr-git.ts'
+import { pushBranchToOrigin } from './git-push.ts'
 
 export type DeliveryEmit = (type: string, message: string, data?: Record<string, unknown>) => void
 
@@ -77,6 +78,22 @@ function blockReason(problems: readonly string[]): string {
   return 'Small PR limit: ' + problems.join(' ')
 }
 
+async function pushPrBranch(context: PartContext, branch: string): Promise<{ pushedAt?: string; pushError?: string; remote?: string; block?: string }> {
+  const push = await pushBranchToOrigin(context.baseline.root, branch)
+  const data = { taskKey: context.task.key, branch, remote: push.remote }
+  if (push.pushed) {
+    context.emit('git.pushed', 'Git pushed PR branch ' + branch + ' → origin (task ' + context.task.key + ')', data)
+    return { pushedAt: context.now, ...(push.remote ? { remote: 'origin' } : {}) }
+  }
+  if (!push.remote) {
+    context.emit('git.push_skipped', 'Git push skipped for PR branch ' + branch + ': no origin remote configured', data)
+    return {}
+  }
+  const error = push.error ?? 'git push failed'
+  context.emit('git.push_failed', 'Git push failed for PR branch ' + branch + ': ' + error, { ...data, error })
+  return { pushError: error, remote: 'origin', block: 'Git push failed for ' + branch + ': ' + error + '. Fix the remote/auth and Retry; PR branch remains local.' }
+}
+
 async function createPart(context: PartContext, index: number, number: number): Promise<string | undefined> {
   const files = context.chunks[index]
   if (files === undefined) return undefined
@@ -88,12 +105,17 @@ async function createPart(context: PartContext, index: number, number: number): 
   }
   const part = index + 1
   const created = await createPrBranch({ cwd: context.baseline.root, baseline: context.baseline, runId: context.run.id, task: context.task, part, parts: context.chunks.length, files, contents: context.contents })
+  const pushed = await pushPrBranch(context, created.branch)
   const id = 'PR-' + String(number).padStart(2, '0')
   const pr = prRecord({ run: context.run, task: context.task, baseline: context.baseline, files, id, part, parts: context.chunks.length, now: context.now, created })
+  if (pushed.pushedAt !== undefined) pr.pushedAt = pushed.pushedAt
+  if (pushed.pushError !== undefined) pr.pushError = pushed.pushError
+  if (pushed.remote !== undefined) pr.remote = pushed.remote
   ensureDelivery(context.run).prs.push(pr)
   context.emit('pr.created', id + ' created: ' + pr.title + ' — branch ' + pr.branch + ' → ' + pr.baseBranch + ', ' + String(files.length) + ' file(s), ' + String(pr.changedLines) + ' changed line(s)' + (context.chunks.length > 1 ? ' (part ' + String(part) + '/' + String(context.chunks.length) + ')' : ''), {
-    prId: pr.id, taskKey: context.task.key, branch: pr.branch, baseBranch: pr.baseBranch, files: files.map(file => file.path), changedLines: pr.changedLines, part, parts: context.chunks.length, docPath: prDocPath(pr),
+    prId: pr.id, taskKey: context.task.key, branch: pr.branch, baseBranch: pr.baseBranch, files: files.map(file => file.path), changedLines: pr.changedLines, part, parts: context.chunks.length, docPath: prDocPath(pr), pushed: pr.pushedAt !== undefined, ...(pr.pushError !== undefined ? { pushError: pr.pushError } : {}),
   })
+  if (pushed.block !== undefined) return pushed.block
   return await createPart(context, index + 1, number + 1)
 }
 
