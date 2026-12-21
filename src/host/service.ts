@@ -110,7 +110,7 @@ import { runVerificationOp } from './verification-ops.ts'
 import { OrchestratorError, badRequest, limitExceeded, notFound } from './errors.ts'
 import { MAX_REQUEST_CHARS, clip, clipText, delay, errorMessage, isActive, isCancelledRun, isTerminal, nowIso } from './service-helpers.ts'
 import { deleteChatSessionOp } from './chat-delete.ts'
-import { syncChatOnBoot } from './chat-boot.ts'
+import { selectRunThread, syncChatOnBoot } from './chat-boot.ts'
 import { mountRoutes } from './routes.ts'
 import { registerOrchestratorTools } from './tools.ts'
 export const ORCHESTRATOR_VERSION = '0.1.0'
@@ -286,7 +286,6 @@ export class OrchestratorService extends Service {
     const id = this.activeRunId
     return id ? this.store.getRun(id) : this.store.getRuns()[0]
   }
-
   private catalog(): RouterCatalog {
     return {
       playbooks: BUILTIN_PLAYBOOKS,
@@ -294,7 +293,6 @@ export class OrchestratorService extends Service {
       skills: this.store.getSkills(false),
     }
   }
-
   private catalogRevision(catalog: RouterCatalog): string {
     const payload = JSON.stringify({
       playbooks: catalog.playbooks.map(p => [p.id, p.reviewDepth]),
@@ -540,6 +538,7 @@ export class OrchestratorService extends Service {
     })
     this.emit(run, 'run.started', 'Run started in ' + mode + ' mode', undefined, { mode })
     await this.persist(run)
+    await selectRunThread(this.chatStore, run)
     if (mode === 'live' && options.parent !== undefined) this.dshAdapter.registerParent(runId, options.parent)
     this.drive(runId)
     return { run, state: this.getState() }
@@ -1153,6 +1152,7 @@ export class OrchestratorService extends Service {
     }, input)
     this.activeRunId = result.run.id
     await this.store.setActiveRun(result.run.id)
+    await selectRunThread(this.chatStore, result.run)
     this.stateRevision += 1
     this.drive(result.run.id)
     return { ...result, state: this.getState() }

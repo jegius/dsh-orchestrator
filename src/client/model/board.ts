@@ -60,6 +60,17 @@ export function columnLabelKey(column: ColumnId): StringKey {
 // Run / task state
 // ---------------------------------------------------------------------------
 
+const RUN_STATUS_MARK: Record<RunStatus, string> = {
+  planning: '…', running: '…', needs_human: '!', completed: '✓', failed: '✕', cancelled: '⊘',
+}
+
+/** Compact run picker label: request + done/total + status mark so closed runs and tasks are visible at a glance. */
+export function runPickerLabel(run: Run): string {
+  const done = run.tasks.filter(task => task.status === 'done').length
+  const request = run.request.length > 40 ? run.request.slice(0, 39) + '…' : run.request
+  return request + ' · ' + String(done) + '/' + String(run.tasks.length) + ' ' + RUN_STATUS_MARK[run.status]
+}
+
 export function isActiveRunStatus(status: RunStatus): boolean {
   return status === 'planning' || status === 'running'
 }

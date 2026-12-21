@@ -17,6 +17,11 @@ function columnIcon(column: ColumnId): IconName {
   return COLUMN_DEFS.find(entry => entry.id === column)?.icon ?? 'layers'
 }
 
+/** Cancelled tasks are archived outside the six columns, but remain inspectable. */
+export function archivedTaskCards(state: OrchestratorState, run: Run, t: Translate): TaskCardModel[] {
+  return run.tasks.filter(task => task.status === 'cancelled').map(task => taskCardView({ task, run, state, t }))
+}
+
 /** Project a run into the six board columns with prepared task-card views. */
 export function boardColumns(state: OrchestratorState, run: Run, t: Translate): BoardColumnModel[] {
   return buildBoard(run).columns.map(column => ({

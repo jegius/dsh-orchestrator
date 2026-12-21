@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import type { RoleConfig, Run } from '../src/core/types.ts'
 import { buildExpertPrompt, buildFinalReviewPrompt, buildReviewerPrompt } from '../src/core/prompts.ts'
 import { ChatStore } from '../src/host/chat-store.ts'
-import { syncChatOnBoot } from '../src/host/chat-boot.ts'
+import { selectRunThread, syncChatOnBoot } from '../src/host/chat-boot.ts'
 import { StateStore } from '../src/host/store.ts'
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -59,7 +59,35 @@ await test('prompt builders include runtime user comments as instructions; empty
   assert.doesNotMatch(buildFinalReviewPrompt({ run, role, skills: [] }), /# User comments during the run/)
 })
 
-await test('syncChatOnBoot: creates one bound thread per run and follows the explicitly selected run thread', async () => {
+await test('selectRunThread: a newly created run gets its own bound thread and becomes the active chat thread', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'dsh-orch-activate-'))
+  try {
+    const store = new StateStore({ rootDir: root, packageRoot: PACKAGE_ROOT })
+    await store.init()
+    const chatStore = new ChatStore(root)
+    await chatStore.init()
+    const oldRun = runFixture('run-old', 'Old task')
+    const newRun = runFixture('run-new', 'New task')
+    await store.saveRun(oldRun); await store.saveRun(newRun)
+    await selectRunThread(chatStore, oldRun)
+    const oldThread = chatStore.activeSessionId()
+    assert.equal(chatStore.activeSession().runId, 'run-old')
+    const activated = await selectRunThread(chatStore, newRun)
+    assert.equal(activated, 'run-new')
+    assert.equal(chatStore.activeSession().runId, 'run-new', 'new run thread becomes active')
+    assert.equal(chatStore.activeSession().title, 'New task')
+    const newThreads = chatStore.summaries().filter(item => item.runId === 'run-new')
+    assert.equal(newThreads.length, 1, 'exactly one bound thread for the new run')
+    assert.equal(newThreads[0]?.id, chatStore.activeSessionId())
+    assert.equal(chatStore.getSession(oldThread)?.runId, 'run-old', 'older run keeps its own thread')
+    await selectRunThread(chatStore, newRun)
+    assert.equal(chatStore.summaries().filter(item => item.runId === 'run-new').length, 1, 're-activation is idempotent')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+await test('syncChatOnBoot: the persisted active run wins and repairs a stale or missing chat selection', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'dsh-orch-boot-'))
   try {
     const store = new StateStore({ rootDir: root, packageRoot: PACKAGE_ROOT })
@@ -71,17 +99,39 @@ await test('syncChatOnBoot: creates one bound thread per run and follows the exp
     await store.setActiveRun('run-b')
     const activeRunId = await syncChatOnBoot({ chatStore, store, activeRunId: 'run-b' })
     assert.equal(activeRunId, 'run-b')
-    const sessions = chatStore.summaries()
-    assert.equal(sessions.filter(item => item.runId !== undefined).length, 2, 'one bound thread per run')
-    assert.deepEqual(sessions.filter(item => item.runId !== undefined).map(item => item.runId).sort(), ['run-a', 'run-b'])
-    assert.equal(chatStore.activeSession().runId, 'run-b', 'empty initial draft is replaced by the active run thread')
+    assert.deepEqual(chatStore.summaries().filter(item => item.runId !== undefined).map(item => item.runId).sort(), ['run-a', 'run-b'])
+    assert.equal(chatStore.activeSession().runId, 'run-b', 'active run thread is selected even when the old active thread was a draft')
     assert.equal(store.getActiveRunId(), 'run-b')
-    const threadA = sessions.find(item => item.runId === 'run-a')
+
+    const threadA = chatStore.summaries().find(item => item.runId === 'run-a')
     assert.ok(threadA)
     await chatStore.selectSession(threadA.id)
-    const second = await syncChatOnBoot({ chatStore, store, activeRunId: 'run-b' })
-    assert.equal(second, 'run-a', 'an explicitly selected run thread wins on boot')
-    assert.equal(store.getActiveRunId(), 'run-a')
+    await store.setActiveRun('run-a')
+    const selected = await syncChatOnBoot({ chatStore, store, activeRunId: 'run-a' })
+    assert.equal(selected, 'run-a', 'a matching active run and chat thread stay selected')
+    assert.equal(chatStore.activeSessionId(), threadA.id)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+await test('syncChatOnBoot: a stale chat thread is repaired to the persisted active run', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'dsh-orch-boot-repair-'))
+  try {
+    const store = new StateStore({ rootDir: root, packageRoot: PACKAGE_ROOT })
+    await store.init()
+    const chatStore = new ChatStore(root)
+    await chatStore.init()
+    await store.saveRun(runFixture('run-a', 'First task'))
+    await store.saveRun(runFixture('run-b', 'Second task'))
+    const threadA = await chatStore.ensureRunSession(runFixture('run-a', 'First task'))
+    const threadB = await chatStore.ensureRunSession(runFixture('run-b', 'Second task'))
+    await chatStore.selectSession(threadA.id)
+    await store.setActiveRun('run-b')
+    const repaired = await syncChatOnBoot({ chatStore, store, activeRunId: 'run-b' })
+    assert.equal(repaired, 'run-b', 'a stale chat thread is repaired to the persisted active run')
+    assert.equal(chatStore.activeSessionId(), threadB.id)
+    assert.equal(store.getActiveRunId(), 'run-b')
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -94,8 +144,9 @@ await test('syncChatOnBoot: an empty draft is replaced by the active run thread 
     await store.init()
     const chatStore = new ChatStore(root)
     await chatStore.init()
-    await store.saveRun(runFixture('run-a', 'First task'))
-    const thread = await chatStore.ensureRunSession(runFixture('run-a', 'First task'))
+    const run = runFixture('run-a', 'First task')
+    await store.saveRun(run)
+    const thread = await chatStore.ensureRunSession(run)
     const draft = await chatStore.createSession('Новый чат')
     await chatStore.selectSession(draft.id)
     await store.setActiveRun('run-a')

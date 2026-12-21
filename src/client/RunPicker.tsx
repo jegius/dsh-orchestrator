@@ -2,7 +2,7 @@
 import type { ReactElement } from 'react'
 import type { OrchestratorState, Run } from '../core/types.ts'
 import { Icon } from './icons.tsx'
-import { clip } from './model.ts'
+import { runPickerLabel } from './model/board.ts'
 import { RunLifecycleBar } from './RunLifecycleBar.tsx'
 import type { Lang, Translate } from './strings.ts'
 
@@ -35,7 +35,7 @@ export function RunPicker({ state, selectedRun, t, lang, onSelectRun, cancelRun,
             <>
               {selectedRun === undefined ? <option value="">{t('run.selectorDraft')}</option> : null}
               {state.runs.map(run => (
-                <option key={run.id} value={run.id}>{clip(run.request, 48)}</option>
+                <option key={run.id} value={run.id} title={run.request}>{runPickerLabel(run)}</option>
               ))}
             </>
           )}

@@ -145,4 +145,11 @@ export const BOARD_CSS = `
     font-size: 12px;
   }
 }
+
+.orch-board-archive { margin-top: 10px; padding: 10px 10px 9px; border: 1px dashed var(--orch-line-strong); border-radius: 14px; display: flex; flex-direction: column; gap: 8px; background: color-mix(in srgb, var(--orch-surface) 30%, transparent); }
+.orch-board-archive-note { font-size: 11.5px; line-height: 1.5; color: var(--orch-ink-2); padding: 1px 2px 0; }
+.orch-board-archive-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.orch-board-archive-title { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--orch-ink-2); }
+.orch-board-archive-title .orch-icon { color: var(--orch-ink-3); }
+.orch-board-archive-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; align-items: start; }
 `

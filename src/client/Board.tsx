@@ -5,6 +5,7 @@
  */
 import type { ReactElement, ReactNode } from 'react'
 import type { OrchestratorState, Run, TaskId } from '../core/types.ts'
+import { BoardArchive } from './BoardArchive.tsx'
 import { BoardColumn } from './BoardColumn.tsx'
 import { BoardFinalGate } from './BoardFinalGate.tsx'
 import { RunBanner } from './BoardRunBanner.tsx'
@@ -47,7 +48,8 @@ export function BoardView({
   onCloseDetail,
   inspector,
 }: BoardViewProps): ReactElement {
-  const { columns } = useBoardView({ state, run, t, detailOpen, selectedTaskId })
+  const { columns, archived } = useBoardView({ state, run, t, detailOpen, selectedTaskId })
+  const hasActiveTasks = run.tasks.some(task => task.status !== 'cancelled')
   return (
     <div className="orch-board-view">
       <RunBanner state={state} run={run} t={t} lang={lang} nowMs={nowMs} onCancelRun={onCancelRun} onOpenArtifacts={onOpenArtifacts} />
@@ -61,17 +63,20 @@ export function BoardView({
       ) : (
         <div className="orch-board-region" data-detail={detailOpen ? 'true' : undefined}>
           <div className="orch-board-scroll">
-            <div className="orch-board" role="group" aria-label={t('board.aria')}>
-              {columns.map(column => (
-                <BoardColumn
-                  key={column.id}
-                  column={column}
-                  t={t}
-                  selectedTaskId={selectedTaskId}
-                  onSelectTask={onSelectTask}
-                />
-              ))}
-            </div>
+            {hasActiveTasks ? (
+              <div className="orch-board" role="group" aria-label={t('board.aria')}>
+                {columns.map(column => (
+                  <BoardColumn
+                    key={column.id}
+                    column={column}
+                    t={t}
+                    selectedTaskId={selectedTaskId}
+                    onSelectTask={onSelectTask}
+                  />
+                ))}
+              </div>
+            ) : null}
+            <BoardArchive cards={archived} allCancelled={!hasActiveTasks} selectedTaskId={selectedTaskId} onSelectTask={onSelectTask} t={t} />
           </div>
           {detailOpen ? (
             <button
