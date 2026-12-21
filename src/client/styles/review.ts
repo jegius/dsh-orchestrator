@@ -269,4 +269,9 @@ export const REVIEW_CSS = `
   border-radius: 8px;
   padding: 6px 8px;
 }
+
+/* Reviewer-requested follow-up dependency tasks */
+.orch-review-followups { display: flex; flex-direction: column; gap: 5px; }
+.orch-review-followup-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; line-height: 1.5; color: var(--orch-ink-2); }
+.orch-review-followup-list li { padding: 6px 8px; border-left: 2px solid var(--orch-warn); border-radius: 6px; background: color-mix(in srgb, var(--orch-warn-bg) 45%, var(--orch-surface)); }
 `

@@ -57,6 +57,7 @@ function eligibleCwd(run: Run, task: Task, cwd: string | undefined): string | un
 
 export async function deliverTaskChanges(deps: TaskGitDeliveryDeps): Promise<string | undefined> {
   const { run, task } = deps
+  if (task.status !== 'done') return undefined
   const cwd = eligibleCwd(run, task, deps.cwd)
   if (cwd === undefined) return undefined
   const repo = await gitRepoInfo(cwd)

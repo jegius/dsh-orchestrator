@@ -122,7 +122,7 @@ export function buildFollowUpTaskItem(input: FollowUpTaskInput): FollowUpTaskIte
   const request = proposal.request
   const writeScopes = allowedScopesFor(owner, request, run, sourceTask)
   const acceptance = request.acceptanceCriteria ?? defaultCriteria(request.kind, request.title, writeScopes)
-  const provenance = 'Requested by ' + sourceTask.key + ' (' + sourceTask.roleId + ', ' + sourceTask.stage + ') via followUpRequests; routed by ' + routedBy + ' to ' + owner.roleId + ':' + owner.stage + '.'
+  const provenance = input.provenance ?? ('Requested by ' + sourceTask.key + ' (' + sourceTask.roleId + ', ' + sourceTask.stage + ') via followUpRequests; routed by ' + routedBy + ' to ' + owner.roleId + ':' + owner.stage + '.')
   const reason = request.reason === undefined ? '' : '\n\nWhy: ' + request.reason
   return {
     key: uniqueKey(request.kind, owner, request.title, usedKeys), title: request.title,

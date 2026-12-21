@@ -131,12 +131,15 @@ await test('PR statuses: coder pass -> reviewed, QA pass -> tested, lead review 
     const { run, rec } = await twoPrRun(repo)
     const prs = run.delivery?.prs ?? []
     const base = { run, now: NOW, emit: rec.emit, persist: rec.persist }
+    taskOf(run, 'impl-backend').status = 'done'
     onTaskPassed({ ...base, task: taskOf(run, 'impl-backend') })
     assert.equal(prs[0]?.status, 'reviewed')
     assert.equal(rec.events.filter(event => event.type === 'pr.reviewed').length, 1)
+    taskOf(run, 'tests').status = 'done'
     onTaskPassed({ ...base, task: taskOf(run, 'tests') })
     assert.ok(prs.every(pr => pr.status === 'tested' && pr.reviewedAt !== undefined), 'QA PR is reviewed before tested')
     assert.equal(rec.events.filter(event => event.type === 'pr.tested').length, 2)
+    taskOf(run, 'lead-review').status = 'done'
     onTaskPassed({ ...base, task: taskOf(run, 'lead-review') })
     assert.ok(prs.every(pr => pr.status === 'ready_for_merge' && pr.readyAt !== undefined))
     assert.equal(rec.events.filter(event => event.type === 'pr.ready').length, 2)

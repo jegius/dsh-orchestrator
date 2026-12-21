@@ -10,6 +10,8 @@
 import type { ArtifactRevision, ChatSessionSummary, ChatTurn, EditorSettings, TaskLease } from './runtime-types.ts'
 export type { TaskLease } from './runtime-types.ts'
 import type { ModelUsage } from './model-usage.ts'
+import type { GateDecision, Review } from './review-types.ts'
+export type { GateDecision, Review, ReviewerFollowUp, ReviewerFollowUpKind } from './review-types.ts'
 export type { ModelUsage } from './model-usage.ts'
 export type { ArtifactComment, ArtifactRevision, ArtifactRevisionStatus, ChatSession, ChatSessionSummary, ChatTurn, EditorChoice, EditorSettings } from './runtime-types.ts'
 export type RunId = string
@@ -269,41 +271,6 @@ export interface ReviewCriterion {
   criterion: string
   status: CriterionStatus
   evidence?: string
-}
-
-export interface Review {
-  id: ReviewId
-  taskId: TaskId
-  /** 1-based review round for this task (or for the final run gate when taskId === run.id). */
-  round: number
-  reviewerRoleId: RoleId
-  reviewerModel?: string
-  verdict: ReviewVerdict
-  summary: string
-  findings: Finding[]
-  checks: ReviewCheck[]
-  criteria: ReviewCriterion[]
-  confidence?: number
-  /** Tokens/model activity spent on this review call (live DSH only). */
-  usage?: ModelUsage | undefined
-  /** Who produced the review: deterministic demo, live DSH subagent, or a human override. */
-  source: 'demo' | 'dsh' | 'manual'
-  createdAt: IsoDate
-  /** Optional raw payload for audit; bounded by the host. */
-  raw?: unknown
-}
-
-export interface GateDecision {
-  outcome: GateOutcome
-  /** Human-readable reasons for the decision, always non-empty. */
-  reasons: string[]
-  blockingFindingIds: string[]
-  /** Status the engine assigned to the task; absent for final-run gates. */
-  nextStatus?: TaskStatus
-  /** True when the decision exceeded the revision budget. */
-  budgetExhausted?: boolean
-  /** True when a human explicitly accepted despite findings. */
-  manual?: boolean
 }
 
 export interface Task {

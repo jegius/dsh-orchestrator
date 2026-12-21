@@ -17,6 +17,7 @@ import type {
 import { validateTaskDag } from './playbooks.ts'
 import { depsSatisfied } from './deps.ts'
 import { buildRevisionFeedback, evaluateFinalGate, evaluateGate, type GateOptions } from './review.ts'
+import { deferTaskForFollowUps } from './review-defer.ts'
 
 export interface CreateRunInput {
   id: RunId
@@ -30,25 +31,20 @@ export interface CreateRunInput {
   limits: ReviewLimits
   now?: string
 }
-
 export interface AppendEventExtra {
   taskId?: TaskId
   data?: Record<string, unknown>
   at?: string
 }
-
 function nowOr(now?: string): string {
   return now ?? new Date().toISOString()
 }
-
 function isActiveStatus(status: Run['status']): boolean {
   return status === 'planning' || status === 'running'
 }
-
 function isTerminalStatus(status: Run['status']): boolean {
   return status === 'completed' || status === 'failed' || status === 'cancelled' || status === 'needs_human'
 }
-
 function syncCounters(run: Run): void {
   run.counters.tasksTotal = run.tasks.length
   run.counters.tasksDone = run.tasks.filter(task => task.status === 'done').length
@@ -241,6 +237,9 @@ export function recordReview(run: Run, taskId: TaskId, review: Review, options?:
   task.updatedAt = at
   run.updatedAt = at
   run.revision = (run.revision ?? 0) + 1
+
+  const deferred = deferTaskForFollowUps({ run, task, review: normalized, followUpDependencies: options?.followUpDependencies, decision, revisionsUsed })
+  if (deferred !== undefined) return deferred
 
   if (decision.outcome === 'pass') {
     task.status = 'done'

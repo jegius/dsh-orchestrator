@@ -195,6 +195,7 @@ function transitionFor(task: Task): Transition | undefined {
 /** Update PR statuses when a task passes review: coder -> reviewed, QA -> tested, lead review -> ready_for_merge. */
 export function onTaskPassed(deps: DeliveryDeps & { task: Task; now: string }): void {
   const { run, task, emit, now } = deps
+  if (task.status !== 'done') return
   const delivery = run.delivery
   if (delivery === undefined || delivery.prs.length === 0) return
   const transition = transitionFor(task)

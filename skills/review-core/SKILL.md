@@ -53,3 +53,12 @@ Absence of obvious flaws is not verification. A clean summary with no diff or co
 ## Confidence
 
 Report `confidence` in the 0–1 range as a calibration of your verification, not your mood. High confidence means you directly checked the artifact, ran or observed required checks, and traced every criterion. Lower it when you could not run commands, a source was inaccessible, or evidence was partial, and state what is missing. Never inflate confidence to justify a pass; low confidence due to missing evidence is not a pass.
+
+
+## Follow-up dependency tasks
+
+When a real gap is outside the current task's scope or should be its own deliverable (for example a missing system-design/analysis decision, a prerequisite design or rework, or an independent fix/test task), do not overload the current task or force its author to do another role's work. Request new tasks through the review payload's optional `followUpTasks` array:
+
+- Each item: `kind` (`analysis|architecture|implementation|fix|rootcause|testing|regression|reproduce`), `title`, `description`, and `reason`; optionally `targetRoleId`, `scope`, `acceptanceCriteria`, `dependsOn` (existing task keys). Max 3 per review.
+- The host creates those tasks and makes the reviewed task **depend on them**; the reviewed task is requeued and re-run automatically after they complete (its next attempt receives their handoff). The final gate does the same for the run.
+- Set verdict `revise` (never `pass`) while follow-ups are pending. Keep task-local defects as findings for the author; use follow-ups only for real gaps not already covered by an open or done task. Never edit files or create tasks by hand.

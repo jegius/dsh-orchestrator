@@ -53,6 +53,8 @@ export interface FollowUpTaskInput {
   owner: FollowUpOwner
   routedBy: 'jev' | 'heuristic'
   usedKeys: ReadonlySet<string>
+  /** Optional provenance text overriding the default 'Requested by <task> via followUpRequests'. */
+  provenance?: string | undefined
 }
 
 export interface FollowUpTaskItem {
@@ -79,6 +81,11 @@ const KIND_ALIASES: Record<string, FollowUpKind> = {
   fix: 'fix', bug: 'fix', bugfix: 'fix', implementation: 'implementation', implement: 'implementation',
   rootcause: 'rootcause', root_cause: 'rootcause', 'root-cause': 'rootcause', testing: 'testing', test: 'testing', tests: 'testing',
   regression: 'regression', reproduce: 'reproduce', reproduction: 'reproduce', architecture: 'architecture', design: 'architecture', analysis: 'analysis',
+}
+
+export function normalizeFollowUpKind(value: unknown): FollowUpKind | undefined {
+  if (typeof value !== 'string') return undefined
+  return KIND_ALIASES[value.trim().toLowerCase()]
 }
 
 function textValue(value: unknown, max: number): string | undefined {
@@ -126,8 +133,7 @@ interface CheckedRequest {
 }
 
 function validateKindTitle(item: Record<string, unknown>, index: number, errors: string[]): { kind?: FollowUpKind; title?: string; description?: string } {
-  const rawKind = textValue(item['kind'], 40)
-  const kind = rawKind === undefined ? undefined : KIND_ALIASES[rawKind.toLowerCase()]
+  const kind = normalizeFollowUpKind(item['kind'])
   if (kind === undefined) errors.push('followUpRequests[' + String(index) + ']: kind must be one of fix, implementation, rootcause, testing, regression, reproduce, architecture, analysis')
   const title = textValue(item['title'], MAX_TITLE)
   if (title === undefined) errors.push('followUpRequests[' + String(index) + ']: title is required (1..' + String(MAX_TITLE) + ' chars)')

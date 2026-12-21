@@ -146,6 +146,7 @@ async function applyExpertFollowUps(deps: TaskFollowUpDeps): Promise<boolean> {
 
 /** Apply follow-ups after a task passes review: teamlead followUpTasks or expert followUpRequests (Jev/heuristic). */
 export async function applyTaskFollowUps(deps: TaskFollowUpDeps): Promise<boolean> {
+  if (deps.task.status !== 'done') return false
   if (deps.task.roleId === 'teamlead') {
     return deps.task.stage === 'planning' || deps.task.stage === 'lead_review' ? applyLeadFollowUps(deps) : false
   }

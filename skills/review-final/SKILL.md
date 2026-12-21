@@ -40,3 +40,8 @@ Valid evidence: run-level criterion references (file:line, command output, artif
 - **escalate / needs human** — the decision depends on unavailable access, unverifiable evidence, or authority the run does not have. State the exact question and the evidence already gathered; never auto-pass because you are blocked.
 
 Do not rubber-stamp because every task card is green or the summary is polished. Do not re-litigate closed nits, invent blockers to appear rigorous, or reject over minor polish. Do not let a known major ship as a "known issue" unless the user explicitly accepted it with a recorded decision.
+
+
+## Follow-up dependency tasks at the final gate
+
+If the delivered run still needs new work by another owner (missing design/analysis/implementation/tests) that should be done before delivery instead of blocking the whole run for a human, request it via `followUpTasks` in your JSON and set verdict `revise`. The host creates those tasks, reopens the run, and re-runs the final gate after they complete; the final gate thus depends on them. Keep task-local fixes as findings; use follow-ups only for real gaps, max 3 per gate, never pass while follow-ups are needed. Do not edit files or create tasks by hand.

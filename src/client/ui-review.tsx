@@ -170,6 +170,19 @@ export function ReviewBody({ review, state, t, lang, showCriteria = true, hideRe
       <ReviewHead review={review} t={t} />
       {hideReviewer ? null : <ReviewMeta review={review} t={t} lang={lang} reviewer={reviewer} />}
       {review.summary !== '' ? <div className="orch-review-summary">{review.summary}</div> : null}
+      {review.followUpTasks !== undefined && review.followUpTasks.length > 0 ? (
+        <div className="orch-review-followups">
+          <div className="orch-subhead"><Icon name="plus" size={11} />{t('detail.reviewFollowUps')}<span className="orch-count-pill">{review.followUpTasks.length}</span></div>
+          <ul className="orch-review-followup-list">
+            {review.followUpTasks.map((item, index) => (
+              <li key={item.kind + ':' + String(index)}>
+                <span className="orch-pill orch-pill-xs" data-tone="warn">{item.kind}</span> <strong>{item.title}</strong>
+                {item.reason !== undefined && item.reason !== '' ? <span> — {item.reason}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div className="orch-subhead">
         <Icon name="flag" size={11} />
         {t('detail.findings')}

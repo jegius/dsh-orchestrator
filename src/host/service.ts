@@ -100,6 +100,7 @@ import { systemLanguage } from './system-language.ts'
 import { humanGateCopy } from '../core/human-gate-text.ts'
 import { createRoleGuard } from './role-guard.ts'
 import { applyTaskFollowUps } from './task-followups.ts'
+import { applyReviewerFollowUpsForTask, deferFinalForReviewerFollowUps } from './reviewer-followups.ts'
 import { deliverTaskChanges } from './git-delivery.ts'
 import { leadFollowUpGateOptions } from '../core/followup-gate.ts'
 import { withDeadline } from './deadline.ts'
@@ -593,7 +594,7 @@ export class OrchestratorService extends Service {
     while (!signal.aborted && !this.shuttingDown) {
       const run = this.store.getRun(runId)
       if (!run || !isActive(run.status)) return
-      if (run.status === 'planning') run.status = 'running'
+      run.status = 'running'
       promoteReadyTasks(run, nowIso())
       const settings = this.store.getSettings()
       const concurrency = Math.max(1, Math.min(16, settings.execution.maxConcurrentTasks))
@@ -627,7 +628,7 @@ export class OrchestratorService extends Service {
         await delay(25)
         continue
       }
-      await this.finalizeRun(run, signal)
+      if (await this.finalizeRun(run, signal)) continue
       return
     }
   }
@@ -752,7 +753,8 @@ export class OrchestratorService extends Service {
         const verifiedNames = new Set(verification.checks.map(c => c.name))
         review.checks = [...verification.checks, ...review.checks.filter(c => !verifiedNames.has(c.name))]
       }
-      const decision = recordReview(run, taskId, review, leadFollowUpGateOptions(run, task, roles), nowIso())
+      const reviewerFollowUp = await applyReviewerFollowUpsForTask({ run, task, roles, reviewerRoleId: review.reviewerRoleId, review, now: nowIso(), emit: (type, message, addedTaskId, data) => { this.emit(run, type, message, addedTaskId, data) }, persist: () => this.persist(run) })
+      const decision = recordReview(run, taskId, review, { ...leadFollowUpGateOptions(run, task, roles), ...(reviewerFollowUp.deferred ? { followUpDependencies: reviewerFollowUp.ids } : {}) }, nowIso())
       this.emit(run, 'task.reviewed', 'Review ' + review.verdict + ': ' + clip(review.summary, 300), taskId, {
         reviewId: review.id,
         verdict: review.verdict,
@@ -762,7 +764,7 @@ export class OrchestratorService extends Service {
         reasons: decision.reasons,
       })
       if (decision.nextStatus === 'changes_requested' || decision.outcome === 'revise') {
-        this.emit(run, 'task.revised', 'Returned to ' + role.id + ' with ' + decision.reasons.join('; '), taskId, { round })
+        this.emit(run, 'task.revised', (decision.deferred === true ? 'Waiting for reviewer follow-up dependency task(s) ' + (decision.deferredKeys ?? []).join(', ') + '; ' + task.key + ' resumes after they complete — ' : 'Returned to ' + role.id + ' with ') + decision.reasons.join('; '), taskId, { round, ...(decision.deferred === true ? { deferred: true, dependsOn: decision.deferredKeys ?? [] } : {}) })
       } else if (decision.outcome === 'pass') {
         this.emit(run, 'task.done', 'Task passed review round ' + round, taskId, { round, reviews: task.reviews.length })
       } else {
@@ -817,9 +819,9 @@ export class OrchestratorService extends Service {
     }
     return { ok: false, errors: [raw.error ?? 'reviewer returned no verdict'] }
   }
-  private async finalizeRun(run: Run, signal: AbortSignal): Promise<void> {
+  private async finalizeRun(run: Run, signal: AbortSignal): Promise<boolean> {
     const copy = humanGateCopy()
-    if (!isActive(run.status)) return
+    if (!isActive(run.status)) return false
     const blocked = run.tasks.filter(task => task.status === 'blocked' || task.status === 'failed')
     const unfinished = run.tasks.filter(task => task.status !== 'done')
     if (blocked.length > 0 || unfinished.length > 0) {
@@ -831,7 +833,7 @@ export class OrchestratorService extends Service {
       this.emit(run, 'run.needs_human', run.statusReason, undefined, { blocked: blocked.map(task => task.key) })
       await this.persist(run)
       this.notifyWaiters(run.id)
-      return
+      return false
     }
     const finalPolicy = run.finalReview
     if (finalPolicy?.required) {
@@ -843,7 +845,7 @@ export class OrchestratorService extends Service {
         this.emit(run, 'run.needs_human', run.statusReason)
         await this.persist(run)
         this.notifyWaiters(run.id)
-        return
+        return false
       }
       const skills = this.skillsFor([...finalPolicy.skillIds, ...(role.reviewSkillIds ?? role.skillIds)])
       const runner = this.runnerFor(run)
@@ -854,7 +856,7 @@ export class OrchestratorService extends Service {
         await this.persist(run)
         try {
           const raw = await withDeadline(signal, this.store.getSettings().review.reviewerTimeoutMs, 'final review', async (reviewSignal) => {
-            return runner.reviewFinal({
+            return await runner.reviewFinal({
               run,
               role,
               skills,
@@ -871,11 +873,11 @@ export class OrchestratorService extends Service {
           if (resolved.ok) break
           this.emit(run, 'run.final_reviewed', copy.final.invalidVerdict(resolved.errors.join('; ')), undefined, { invalid: true, attempt })
         } catch (error) {
-          if (signal.aborted || isCancelledRun(run)) return
+          if (signal.aborted || isCancelledRun(run)) return false
           resolved = { ok: false, errors: ['final reviewer failed: ' + errorMessage(error)] }
         }
       }
-      if (signal.aborted || isCancelledRun(run)) return
+      if (signal.aborted || isCancelledRun(run)) return false
       if (!resolved?.ok) {
         run.status = 'needs_human'
         run.statusReason = copy.final.reviewerFailed(resolved?.errors.join('; ') ?? 'no result')
@@ -883,10 +885,11 @@ export class OrchestratorService extends Service {
         this.emit(run, 'run.needs_human', run.statusReason)
         await this.persist(run)
         this.notifyWaiters(run.id)
-        return
+        return false
       }
       const finalTokens = finalUsage.take()
       if (finalTokens !== undefined) resolved.review.usage = finalTokens
+      if (await deferFinalForReviewerFollowUps({ run, roles: this.store.getRoles(), reviewerRoleId: role.id, review: resolved.review, now: nowIso(), emit: (type, message, _taskId, data) => { this.emit(run, type, message, undefined, data) }, persist: () => this.persist(run) })) return true
       const decision = recordFinalReview(run, resolved.review, nowIso())
       this.emit(run, 'run.final_reviewed', copy.final.reviewed(resolved.review.verdict, clip(resolved.review.summary, 300)), undefined, {
         reviewId: resolved.review.id,
@@ -897,12 +900,12 @@ export class OrchestratorService extends Service {
       if (run.status === 'completed') {
         run.artifact = run.artifact ?? buildRunArtifact(run, resolved.review.summary)
         const delivery = await completeDeliveryAfterGate({ run, now: nowIso(), emit: (type, message, data) => { this.emit(run, type, message, undefined, data) }, persist: () => this.persist(run) })
-        if (delivery !== 'not_applicable') { if (delivery === 'completed') this.releaseRunner(run.id); this.notifyWaiters(run.id); return }
+        if (delivery !== 'not_applicable') { if (delivery === 'completed') this.releaseRunner(run.id); this.notifyWaiters(run.id); return false }
         this.emit(run, 'run.completed', copy.final.completed(clip(resolved.review.summary, 240)), undefined, { tasks: run.tasks.length })
         await this.persist(run)
         this.notifyWaiters(run.id)
         this.releaseRunner(run.id)
-        return
+        return false
       }
       run.status = 'needs_human'
       run.statusReason = copy.final.didNotPass(decision.reasons.join('; ') || resolved.review.verdict)
@@ -910,7 +913,7 @@ export class OrchestratorService extends Service {
       this.emit(run, 'run.needs_human', run.statusReason, undefined, { outcome: decision.outcome })
       await this.persist(run)
       this.notifyWaiters(run.id)
-      return
+      return false
     }
     if (!allTasksIndependentlyReviewed(run)) {
       run.status = 'needs_human'
@@ -919,7 +922,7 @@ export class OrchestratorService extends Service {
       this.emit(run, 'run.needs_human', run.statusReason, undefined, { manualOnly: run.tasks.filter(task => !task.reviews.some(review => review.verdict === 'pass' && review.source !== 'manual')).map(task => task.key) })
       await this.persist(run)
       this.notifyWaiters(run.id)
-      return
+      return false
     }
     run.artifact = buildRunArtifact(run, copy.final.noGateArtifact(run.playbookId))
     run.status = 'completed'
@@ -928,6 +931,7 @@ export class OrchestratorService extends Service {
     await this.persist(run)
     this.notifyWaiters(run.id)
     this.releaseRunner(run.id)
+    return false
   }
   private releaseRunner(runId: RunId): void {
     if (this.dshAdapter) void this.dshAdapter.releaseRun(runId).catch(() => undefined)
@@ -998,7 +1002,6 @@ export class OrchestratorService extends Service {
     const run = await executeRunAction(this.runActionDeps(), runId, input)
     return { run, state: this.getState() }
   }
-
   private runActionDeps(): RunActionDeps {
     return {
       store: this.store,
@@ -1032,7 +1035,6 @@ export class OrchestratorService extends Service {
     this.stateRevision += 1
     return { role, state: this.getState() }
   }
-
   async updateRole(roleId: string, patch: Omit<UpdateRoleRequest, 'roleId'>): Promise<RoleUpdateResponse> {
     this.assertReady()
     const role = await updateRoleOp(this.roleOpsDeps(), roleId, patch)

@@ -1,6 +1,7 @@
 /** Review verdict parsing, validation and the deterministic review gate. */
 import { unresolvedPriorBlockers } from './prior-blockers.ts'
 import { leadFollowUpGateReasons } from './followup-gate.ts'
+import { parseReviewerFollowUps } from './reviewer-followups.ts'
 import type {
   Finding,
   FindingCategory,
@@ -17,74 +18,13 @@ import type {
   
 } from './types.ts'
 
-const SEVERITIES: FindingSeverity[] = ['blocker', 'major', 'minor', 'nit']
-const CATEGORIES: FindingCategory[] = ['correctness', 'requirements', 'tests', 'security', 'architecture', 'facts', 'integration', 'style', 'other']
-const VERDICTS: ReviewVerdict[] = ['pass', 'revise', 'reject']
-const CHECK_STATUSES: ReviewCheck['status'][] = ['passed', 'failed', 'skipped', 'unverified']
-const CRITERION_STATUSES: ReviewCriterion['status'][] = ['met', 'not_met', 'unverified', 'n/a']
+const SEVERITIES: ReadonlySet<FindingSeverity> = new Set(['blocker', 'major', 'minor', 'nit'])
+const CATEGORIES: ReadonlySet<FindingCategory> = new Set(['correctness', 'requirements', 'tests', 'security', 'architecture', 'facts', 'integration', 'style', 'other'])
+const VERDICTS: ReadonlySet<ReviewVerdict> = new Set(['pass', 'revise', 'reject'])
+const CHECK_STATUSES: ReadonlySet<ReviewCheck['status']> = new Set(['passed', 'failed', 'skipped', 'unverified'])
+const CRITERION_STATUSES: ReadonlySet<ReviewCriterion['status']> = new Set(['met', 'not_met', 'unverified', 'n/a'])
 
-/**
- * JSON Schema for the reviewer's structured output. It stays inside the raw
- * JSON Schema subset accepted by DSH subagent outputSchema (object root,
- * properties, required arrays, additionalProperties: false, enum).
- */
-export const REVIEW_OUTPUT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['verdict', 'summary', 'findings', 'checks', 'criteria'],
-  properties: {
-    verdict: { type: 'string', enum: VERDICTS, description: 'pass only when the artifact satisfies every criterion and required check; revise for fixable issues; reject when the approach is wrong.' },
-    summary: { type: 'string', description: 'Concise explanation of the verdict and what was verified.' },
-    confidence: { type: 'number', description: 'Reviewer confidence in this verdict, 0..1.' },
-    findings: {
-      type: 'array',
-      description: 'Concrete defects or gaps. Empty array when none.',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['severity', 'category', 'title', 'evidence'],
-        properties: {
-          severity: { type: 'string', enum: SEVERITIES },
-          category: { type: 'string', enum: CATEGORIES },
-          title: { type: 'string' },
-          evidence: { type: 'string', description: 'file:line, command output, quote or URL that proves the finding.' },
-          requiredFix: { type: 'string', description: 'What the author must change; required for blocker and major findings.' },
-          location: { type: 'string' },
-        },
-      },
-    },
-    checks: {
-      type: 'array',
-      description: 'What the reviewer actually verified or ran. At least one passed check with evidence is required for a pass.',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['name', 'status', 'required'],
-        properties: {
-          name: { type: 'string' },
-          status: { type: 'string', enum: CHECK_STATUSES },
-          required: { type: 'boolean' },
-          command: { type: 'string' },
-          evidence: { type: 'string' },
-        },
-      },
-    },
-    criteria: {
-      type: 'array',
-      description: 'Traceability of every acceptance criterion to met/not_met/unverified/n/a with evidence.',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['criterion', 'status'],
-        properties: {
-          criterion: { type: 'string' },
-          status: { type: 'string', enum: CRITERION_STATUSES },
-          evidence: { type: 'string' },
-        },
-      },
-    },
-  },
-} as const
+export { REVIEW_OUTPUT_SCHEMA } from './review-schema.ts'
 
 export interface ReviewMeta {
   taskId: string
@@ -111,6 +51,8 @@ export interface GateOptions {
   manual?: boolean
   /** Validated follow-up contract errors from the host (lead followUpTasks semantic validation). */
   followUpErrors?: string[]
+  /** Reviewer-requested follow-up task IDs: the reviewed task waits for them as dependencies instead of consuming revision budget. */
+  followUpDependencies?: readonly string[]
 }
 
 export type BuildReviewResult =
@@ -155,7 +97,7 @@ export function buildReviewFromPayload(payload: unknown, meta: ReviewMeta): Buil
   const root = asRecord(payload)
   if (!root) return { ok: false, errors: ['review payload is not a JSON object'] }
   const verdict = root['verdict']
-  if (typeof verdict !== 'string' || !VERDICTS.includes(verdict as ReviewVerdict)) {
+  if (typeof verdict !== 'string' || !VERDICTS.has(verdict as ReviewVerdict)) {
     errors.push('verdict must be one of pass, revise, reject')
   }
   const summary = asNonEmptyString(root['summary'])
@@ -163,6 +105,8 @@ export function buildReviewFromPayload(payload: unknown, meta: ReviewMeta): Buil
   const rawFindings = root['findings']
   const rawChecks = root['checks']
   const rawCriteria = root['criteria']
+  const followUpParsed = parseReviewerFollowUps(root['followUpTasks'])
+  errors.push(...followUpParsed.errors)
   if (!Array.isArray(rawFindings)) errors.push('findings must be an array')
   if (!Array.isArray(rawChecks)) errors.push('checks must be an array')
   if (!Array.isArray(rawCriteria)) errors.push('criteria must be an array')
@@ -174,7 +118,7 @@ export function buildReviewFromPayload(payload: unknown, meta: ReviewMeta): Buil
       const severity = f['severity']
       const title = asNonEmptyString(f['title'])
       const evidence = asNonEmptyString(f['evidence'])
-      if (typeof severity !== 'string' || !SEVERITIES.includes(severity as FindingSeverity)) {
+      if (typeof severity !== 'string' || !SEVERITIES.has(severity as FindingSeverity)) {
         errors.push('findings[' + index + '].severity is invalid')
         return
       }
@@ -182,7 +126,7 @@ export function buildReviewFromPayload(payload: unknown, meta: ReviewMeta): Buil
       if (!evidence) errors.push('findings[' + index + '].evidence is required')
       if (!title || !evidence) return
       const categoryRaw = typeof f['category'] === 'string' ? f['category'] : 'other'
-      const category = (CATEGORIES as string[]).includes(categoryRaw) ? categoryRaw as FindingCategory : 'other'
+      const category = (CATEGORIES as ReadonlySet<string>).has(categoryRaw) ? categoryRaw as FindingCategory : 'other'
       const requiredFix = asNonEmptyString(f['requiredFix'])
       const location = asNonEmptyString(f['location'])
       findings.push({
@@ -204,7 +148,7 @@ export function buildReviewFromPayload(payload: unknown, meta: ReviewMeta): Buil
       const name = asNonEmptyString(c['name'])
       const status = c['status']
       if (!name) errors.push('checks[' + index + '].name is required')
-      if (typeof status !== 'string' || !CHECK_STATUSES.includes(status as ReviewCheck['status'])) {
+      if (typeof status !== 'string' || !CHECK_STATUSES.has(status as ReviewCheck['status'])) {
         errors.push('checks[' + index + '].status is invalid')
         return
       }
@@ -229,7 +173,7 @@ export function buildReviewFromPayload(payload: unknown, meta: ReviewMeta): Buil
       const criterion = asNonEmptyString(c['criterion'])
       const status = c['status']
       if (!criterion) errors.push('criteria[' + index + '].criterion is required')
-      if (typeof status !== 'string' || !CRITERION_STATUSES.includes(status as ReviewCriterion['status'])) {
+      if (typeof status !== 'string' || !CRITERION_STATUSES.has(status as ReviewCriterion['status'])) {
         errors.push('criteria[' + index + '].status is invalid')
         return
       }
@@ -244,13 +188,15 @@ export function buildReviewFromPayload(payload: unknown, meta: ReviewMeta): Buil
     confidence = Math.min(1, Math.max(0, root['confidence']))
   }
   const now = meta.now ?? new Date().toISOString()
+  const requestedVerdict = verdict as ReviewVerdict
+  const effectiveVerdict: ReviewVerdict = followUpParsed.requests.length > 0 && requestedVerdict === 'pass' ? 'revise' : requestedVerdict
   const review: Review = {
     id: meta.id ?? ('rev-' + meta.taskId + '-r' + meta.round),
     taskId: meta.taskId,
     round: meta.round,
     reviewerRoleId: meta.reviewerRoleId,
     ...(meta.reviewerModel !== undefined ? { reviewerModel: meta.reviewerModel } : {}),
-    verdict: verdict as ReviewVerdict,
+    verdict: effectiveVerdict,
     summary: summary!,
     findings,
     checks,
@@ -259,6 +205,7 @@ export function buildReviewFromPayload(payload: unknown, meta: ReviewMeta): Buil
     source: meta.source,
     createdAt: now,
     raw: payload,
+    ...(followUpParsed.requests.length > 0 ? { followUpTasks: followUpParsed.requests } : {}),
   }
   return { ok: true, review, errors: [] }
 }

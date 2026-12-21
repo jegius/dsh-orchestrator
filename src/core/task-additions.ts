@@ -20,11 +20,19 @@ export interface FollowUpOutcome {
   errors: string[]
 }
 
+export interface FollowUpTaskOptions {
+  /** Reviewer follow-ups may have no upstream dependencies (the reviewed task depends on them). */
+  allowEmptyDependencies?: boolean
+  /** Clock override when options are passed instead of the now string. */
+  now?: string
+}
+
 interface ValidationContext {
   run: Run
   roles: readonly RoleConfig[]
   hasQa: boolean
   keys: ReadonlySet<string>
+  allowEmptyDependencies: boolean
 }
 
 interface ScopeContext {
@@ -153,14 +161,18 @@ function validateAssignment(item: Record<string, unknown>, roles: readonly RoleC
   return { roleId, stage, errors }
 }
 
-function validateRequirements(item: Record<string, unknown>): { dependsOn?: string[]; criteria?: string[]; errors: string[] } {
-  const errors: string[] = []
-  const dependsOn = list(item['dependsOn'], 8, 60)
-  if (dependsOn === undefined || dependsOn.length === 0) errors.push('dependsOn is required (non-empty array of task keys)')
+function emptyDepsAllowed(item: Record<string, unknown>, allowEmpty: boolean): string[] | undefined {
+  const rawDeps = item['dependsOn']
+  return allowEmpty && Array.isArray(rawDeps) && rawDeps.length === 0 ? [] : list(rawDeps, 8, 60)
+}
+
+function validateRequirements(item: Record<string, unknown>, allowEmpty = false): { dependsOn?: string[]; criteria?: string[]; errors: string[] } {
+  const dependsOn = emptyDepsAllowed(item, allowEmpty)
   const criteria = list(item['acceptanceCriteria'], MAX_CRITERIA, MAX_CRITERION_CHARS)
+  const errors: string[] = []
+  if (dependsOn === undefined || (!allowEmpty && dependsOn.length === 0)) errors.push('dependsOn is required (non-empty array of task keys)')
   if (criteria === undefined) errors.push('acceptanceCriteria is required (1..' + String(MAX_CRITERIA) + ' non-empty strings)')
-  if (dependsOn === undefined || criteria === undefined) return { errors }
-  return { dependsOn, criteria, errors }
+  return dependsOn === undefined || criteria === undefined ? { errors } : { dependsOn, criteria, errors }
 }
 
 function buildSeed(input: { item: Record<string, unknown>; basics: Basics; roleId: string; stage: string; dependsOn: string[]; criteria: string[]; context: ValidationContext }): { seed?: TaskSeed; errors: string[] } {
@@ -185,7 +197,7 @@ function validateOne(raw: unknown, context: ValidationContext): { seed?: TaskSee
   const item = raw as Record<string, unknown>
   const basics = validateBasics(item, context.keys)
   const assignment = validateAssignment(item, context.roles)
-  const requirements = validateRequirements(item)
+  const requirements = validateRequirements(item, context.allowEmptyDependencies)
   const errors = [...basics.errors, ...assignment.errors, ...requirements.errors]
   const values = basics.basics
   const { roleId, stage } = assignment
@@ -210,12 +222,12 @@ function batchHasQa(run: Run, tasks: readonly unknown[]): boolean {
   return tasks.some(raw => raw !== null && typeof raw === 'object' && !Array.isArray(raw) && (raw as Record<string, unknown>)['roleId'] === 'tester')
 }
 
-function planSeeds(run: Run, roles: readonly RoleConfig[], parsed: FollowUpParse): { seeds: TaskSeed[]; errors: string[] } {
+function planSeeds(run: Run, roles: readonly RoleConfig[], parsed: FollowUpParse, options: FollowUpTaskOptions = {}): { seeds: TaskSeed[]; errors: string[] } {
   const errors = [...parsed.errors]
   if (parsed.tasks.length === 0) return { seeds: [], errors }
   if (parsed.tasks.length > MAX_ADDITIONS) errors.push('too many follow-up tasks: ' + String(parsed.tasks.length) + ' (max ' + String(MAX_ADDITIONS) + ' per teamlead task)')
   if (run.tasks.length + parsed.tasks.length > run.limits.maxTasksPerRun) errors.push('follow-up tasks exceed maxTasksPerRun=' + String(run.limits.maxTasksPerRun))
-  const context: ValidationContext = { run, roles, hasQa: batchHasQa(run, parsed.tasks), keys: new Set(run.tasks.map(task => task.key)) }
+  const context: ValidationContext = { run, roles, hasQa: batchHasQa(run, parsed.tasks), keys: new Set(run.tasks.map(task => task.key)), allowEmptyDependencies: options.allowEmptyDependencies === true }
   const keys = new Set(context.keys)
   const seeds: TaskSeed[] = []
   for (const raw of parsed.tasks) {
@@ -231,8 +243,8 @@ function planSeeds(run: Run, roles: readonly RoleConfig[], parsed: FollowUpParse
 }
 
 /** Validate follow-up tasks from a teamlead artifact; returns new seeds or validation errors (all-or-nothing). */
-export function planFollowUpTasks(run: Run, roles: readonly RoleConfig[], content: string | undefined): { seeds: TaskSeed[]; errors: string[] } {
-  return planSeeds(run, roles, parseFollowUpTasks(content))
+export function planFollowUpTasks(run: Run, roles: readonly RoleConfig[], content: string | undefined, options: FollowUpTaskOptions = {}): { seeds: TaskSeed[]; errors: string[] } {
+  return planSeeds(run, roles, parseFollowUpTasks(content), options)
 }
 
 function buildAddedTasks(run: Run, seeds: readonly TaskSeed[], now: string): Task[] {
@@ -260,8 +272,10 @@ function buildAddedTasks(run: Run, seeds: readonly TaskSeed[], now: string): Tas
 }
 
 /** Append validated follow-up tasks from a teamlead artifact to the run; returns the added tasks or errors. */
-export function appendFollowUpTasks(run: Run, roles: readonly RoleConfig[], content: string | undefined, now: string = new Date().toISOString()): FollowUpOutcome {
-  const planned = planFollowUpTasks(run, roles, content)
+export function appendFollowUpTasks(run: Run, roles: readonly RoleConfig[], content: string | undefined, nowOrOptions: string | FollowUpTaskOptions = new Date().toISOString()): FollowUpOutcome {
+  const options = typeof nowOrOptions === 'string' ? {} : nowOrOptions
+  const now = typeof nowOrOptions === 'string' ? nowOrOptions : (nowOrOptions.now ?? new Date().toISOString())
+  const planned = planFollowUpTasks(run, roles, content, options)
   if (planned.errors.length > 0 || planned.seeds.length === 0) return { added: [], errors: planned.errors }
   const added = buildAddedTasks(run, planned.seeds, now)
   run.tasks.push(...added)
