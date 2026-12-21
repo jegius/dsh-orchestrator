@@ -159,7 +159,7 @@ await test('expert prompt: strict boundary, stage contract, allowed writes and u
   assert.match(prompt, /# Competence boundary \(strict — enforced\)/)
   assert.match(prompt, /You own: architecture design/)
   assert.match(prompt, /MUST NOT do other roles' work: implementing code/)
-  assert.match(prompt, /Stage contract \(architecture\): Produce architecture decisions only/)
+  assert.match(prompt, /Stage contract \(architecture\): Produce the architecture\/design for the developer only/)
   assert.match(prompt, /Allowed file writes \(hard guard\): docs\/architecture\/, docs\/design\/, docs\/adr\//)
   assert.match(prompt, /Do not edit files outside the task write scope/)
   assert.match(prompt, /# Handoff from previous stages/)

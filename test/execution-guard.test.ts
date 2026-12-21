@@ -1,0 +1,175 @@
+/** Design-only execution guard: read-only bash, no run_code/prototypes/oracles during planning/analysis/architecture/lead-review. */
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { bashViolation, executionViolation } from '../src/core/execution-guard.ts'
+import { buildExpertPrompt } from '../src/core/prompts.ts'
+import { BUILTIN_ROLES } from '../src/core/roles.ts'
+import { BUILTIN_PLAYBOOKS } from '../src/core/playbooks-catalog.ts'
+import { createRun, expandPlaybook, getPlaybook, heuristicRoute } from '../src/core/index.ts'
+import { createRoleGuard, type RoleGuard } from '../src/host/role-guard.ts'
+import type { AgentTraceEvent } from '../src/core/agent-trace.ts'
+import type { RoleConfig } from '../src/core/types.ts'
+
+function bashEvent(command: string): AgentTraceEvent {
+  return { kind: 'tool_call', toolName: 'bash', arguments: JSON.stringify({ command }) }
+}
+
+function runCodeEvent(): AgentTraceEvent {
+  return { kind: 'tool_call', toolName: 'run_code', arguments: '{"code":"console.log(1)"}' }
+}
+
+function role(id: string): RoleConfig {
+  const found = BUILTIN_ROLES.find(item => item.id === id)
+  if (found === undefined) throw new Error('missing role ' + id)
+  return found
+}
+
+await test('bashViolation allows read-only inspection commands', () => {
+  const allowed = [
+    'ls -la docs/analysis',
+    'cat docs/analysis/leetcode-2060-analysis.md',
+    'grep -n "node" docs/analysis/leetcode-2060-analysis.md',
+    'grep -n "AC\\|O[0-9]\\|R[0-9]" docs/analysis/leetcode-2060-analysis.md',
+    'grep -n ">" docs/design/DESIGN.md',
+    'echo "a | b > c"',
+    'sed -n "1,20p" docs/plans/plan.md',
+    'head -20 docs/design/DESIGN.md',
+    'wc -l docs/design/DESIGN.md',
+    'find docs -name "*.md"',
+    'cd docs && ls analysis',
+    'git status --porcelain 2>/dev/null | head -20',
+    'git diff --stat',
+    'git log --oneline -3',
+    'pwd',
+  ]
+  for (const command of allowed) assert.equal(bashViolation(command), undefined, command)
+})
+
+await test('bashViolation blocks code execution, prototypes, oracles, tests and shell writes', () => {
+  const blocked: [string, RegExp][] = [
+    ['node -e "console.log(1)"', /node/],
+    ['node /tmp/probe.js', /node/],
+    ['python3 - <<PY\nprint(1)\nPY', /python3/],
+    ['npx tsx scratch.ts', /npx/],
+    ['pnpm test', /pnpm/],
+    ['npm run build', /npm/],
+    ['bash -c "node -e 1"', /bash/],
+    ['cat probe.js | node', /node/],
+    ['echo "x" > /tmp/probe.js', /redirection/],
+    ['echo "x" >> docs/design/DESIGN.md', /redirection/],
+    ['echo "x" | tee /tmp/probe.js', /redirection/],
+    ['sed -i "" "s/a/b/" docs/design/DESIGN.md', /sed -i/],
+    ['git commit -m "x"', /git write/],
+    ['rm -rf /tmp/probe.js', /rm/],
+    ['curl https://example.com', /curl/],
+    ['find . -exec node {} ;', /find with -exec/],
+    ['awk "BEGIN{system(\"node -e 1\")}"', /awk/],
+    ['echo $(node -e 1)', /command substitution/],
+  ]
+  for (const [command, expected] of blocked) {
+    const problem = bashViolation(command)
+    assert.ok(problem !== undefined, 'must block: ' + command)
+    assert.match(problem, expected, command + ' → ' + problem)
+  }
+})
+
+await test('executionViolation applies only to design-only stages and blocks run_code/bash there', () => {
+  for (const stage of ['planning', 'analysis', 'architecture', 'lead_review']) {
+    assert.match(executionViolation(runCodeEvent(), stage) ?? '', /run_code/, stage)
+    assert.match(executionViolation(bashEvent('node -e "console.log(1)"'), stage) ?? '', /not read-only/, stage)
+    assert.equal(executionViolation(bashEvent('grep -n "node" docs/x.md'), stage), undefined, stage + ' read-only grep')
+  }
+  for (const stage of ['implementation', 'fix', 'testing', 'regression', 'rootcause', 'answer']) {
+    assert.equal(executionViolation(runCodeEvent(), stage), undefined, stage + ' may run code')
+    assert.equal(executionViolation(bashEvent('node -e "console.log(1)"'), stage), undefined, stage + ' may run node')
+  }
+  assert.equal(executionViolation({ kind: 'tool_result', toolName: 'bash', arguments: '{"command":"node -e 1"}' }, 'architecture'), undefined, 'results are not calls')
+})
+
+async function workspace(): Promise<string> {
+  const root = await mkdtemp(path.join(tmpdir(), 'dsh-exec-guard-'))
+  await mkdir(path.join(root, 'docs', 'architecture'), { recursive: true })
+  await mkdir(path.join(root, 'src'), { recursive: true })
+  await writeFile(path.join(root, 'src', 'app.js'), '// code\n')
+  return root
+}
+
+function guardFor(roleId: string, stage: string, taskScopes: string[], cwd: string): RoleGuard {
+  return createRoleGuard({ roleId, stage, taskScopes, hasQa: true, cwd, enabled: true })
+}
+
+await test('role guard: architect/analyst bash execution or run_code aborts immediately; read-only grep passes', async () => {
+  const root = await workspace()
+  try {
+    const architect = guardFor('solution-architect', 'architecture', ['docs/architecture/'], root)
+    architect.onTrace(bashEvent('node -e "solve()"'))
+    assert.equal(architect.signal.aborted, true, 'architect node -e is aborted')
+    const reason: unknown = architect.signal.reason
+    assert.ok(reason instanceof Error)
+    assert.match(reason.message, /role boundary violation: solution-architect at stage architecture — bash was not read-only \(command "node" is not in the read-only allowlist\): node -e/)
+    const analyst = guardFor('system-analyst', 'analysis', ['docs/analysis/'], root)
+    analyst.onTrace(runCodeEvent())
+    assert.equal(analyst.signal.aborted, true, 'analyst run_code is aborted')
+    assert.match(analyst.signal.reason instanceof Error ? analyst.signal.reason.message : '', /role boundary violation: system-analyst at stage analysis — code execution via run_code is blocked/)
+    const reader = guardFor('solution-architect', 'architecture', ['docs/architecture/'], root)
+    reader.onTrace(bashEvent('grep -n "algorithm" docs/architecture/design.md'))
+    assert.equal(reader.signal.aborted, false, 'read-only grep is fine')
+    reader.onTrace({ kind: 'tool_call', toolName: 'read', arguments: '{"file_path":"docs/analysis/x.md"}' })
+    assert.equal(reader.signal.aborted, false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+await test('role guard: design-only stages cannot write /tmp scratch; developers still may; docs writes are allowed', async () => {
+  const root = await workspace()
+  try {
+    const architect = guardFor('solution-architect', 'architecture', ['docs/architecture/'], root)
+    const before = architect.snapshot()
+    await writeFile(path.join(root, 'docs', 'architecture', 'DESIGN.md'), '# Design\n')
+    architect.assertClean(before)
+    const scratch = guardFor('solution-architect', 'architecture', ['docs/architecture/'], root)
+    scratch.onTrace({ kind: 'tool_call', toolName: 'write', arguments: JSON.stringify({ file_path: path.join(tmpdir(), 'architect-probe.js') }) })
+    assert.equal(scratch.signal.aborted, true, 'architect /tmp probe is blocked')
+    assert.match(scratch.signal.reason instanceof Error ? scratch.signal.reason.message : '', /outside its allowed scope|outside working directory/)
+    const dev = guardFor('backend-dev', 'implementation', ['src/'], root)
+    dev.onTrace({ kind: 'tool_call', toolName: 'write', arguments: JSON.stringify({ file_path: path.join(tmpdir(), 'dev-scratch.js') }) })
+    assert.equal(dev.signal.aborted, false, 'developer tmp scratch is allowed')
+    dev.onTrace(bashEvent('node -e "console.log(1)"'))
+    assert.equal(dev.signal.aborted, false, 'developer may run code')
+    const teamlead = guardFor('teamlead', 'lead_review', ['docs/reviews/'], root)
+    teamlead.onTrace(bashEvent('git status --porcelain 2>/dev/null'))
+    assert.equal(teamlead.signal.aborted, false, 'teamlead read-only git status is allowed')
+    const committing = guardFor('teamlead', 'lead_review', ['docs/reviews/'], root)
+    committing.onTrace(bashEvent('git commit -m "review"'))
+    assert.equal(committing.signal.aborted, true, 'teamlead git commit is blocked at lead-review')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+await test('prompts: architecture/analysis require paper design and forbid execution; implementation is not restricted', () => {
+  const playbook = getPlaybook('coding')
+  if (playbook === undefined) throw new Error('missing coding playbook')
+  const request = 'Implement a rate limiter for the public API'
+  const route = heuristicRoute(request, { playbooks: BUILTIN_PLAYBOOKS, roles: BUILTIN_ROLES, skills: [] as never[] }, { playbookId: 'coding' })
+  const run = createRun({ id: 'run-exec', request, mode: 'demo', demo: true, playbook, routing: route, tasks: expandPlaybook(playbook, route, request), limits: { maxRevisionsPerTask: 2, maxRevisionsPerRun: 12, maxTasksPerRun: 40, reviewerTimeoutMs: 360_000, taskTimeoutMs: 900_000 } })
+  const arch = run.tasks.find(task => task.key === 'architecture')
+  const analysis = run.tasks.find(task => task.key === 'analysis')
+  const impl = run.tasks.find(task => task.key === 'impl-backend')
+  if (arch === undefined || analysis === undefined || impl === undefined) throw new Error('missing chain tasks')
+  const archPrompt = buildExpertPrompt({ run, task: arch, role: role('solution-architect'), skills: [] })
+  assert.match(archPrompt, /Execution guard: bash is READ-ONLY at this stage/)
+  assert.match(archPrompt, /no runnable prototypes, brute-force oracles, experiments or verification loops/)
+  assert.match(archPrompt, /Produce the architecture\/design for the developer only/)
+  assert.match(archPrompt, /developer implements and proves it; QA validates it/i)
+  const analysisPrompt = buildExpertPrompt({ run, task: analysis, role: role('system-analyst'), skills: [] })
+  assert.match(analysisPrompt, /bash is read-only and run_code is blocked/)
+  assert.match(analysisPrompt, /Record open questions and risks instead of experimenting/)
+  const implPrompt = buildExpertPrompt({ run, task: impl, role: role('backend-dev'), skills: [] })
+  assert.doesNotMatch(implPrompt, /Execution guard: bash is READ-ONLY/)
+  assert.match(implPrompt, /Allowed file writes \(hard guard\): server\//)
+})

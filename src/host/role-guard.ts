@@ -6,7 +6,8 @@
 import { readdirSync, statSync, type Dirent } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { toolWritePath } from '../core/competencies.ts'
+import { DESIGN_ONLY_STAGES, toolWritePath } from '../core/competencies.ts'
+import { executionViolation } from '../core/execution-guard.ts'
 import { boundaryViolationMessage, effectiveAllowedScopes, isWriteAllowed } from '../core/write-guard.ts'
 import type { AgentTraceEvent } from '../core/agent-trace.ts'
 
@@ -103,11 +104,11 @@ interface ClassifiedWrite {
   outside?: boolean
 }
 
-function classifyWrite(raw: string, cwd: string): ClassifiedWrite {
+function classifyWrite(raw: string, cwd: string, allowTmp: boolean): ClassifiedWrite {
   const abs = path.resolve(cwd, raw)
   const root = path.resolve(cwd)
   if (isInside(root, abs)) return { rel: path.relative(root, abs).split(path.sep).join('/') }
-  if (isInside(path.resolve(tmpdir()), abs)) return {}
+  if (allowTmp && isInside(path.resolve(tmpdir()), abs)) return {}
   return { outside: true }
 }
 
@@ -136,12 +137,13 @@ export function createRoleGuard(input: RoleGuardInput): RoleGuard {
   const allowed = effectiveAllowedScopes({ roleId: input.roleId, stage: input.stage, taskScopes: input.taskScopes, hasQa: input.hasQa })
   const enabled = input.enabled !== false && input.cwd !== undefined && allowed !== undefined
   const cwd = input.cwd
+  const designOnly = DESIGN_ONLY_STAGES.has(input.stage)
   const controller = new AbortController()
   const seen: string[] = []
 
   const observePath = (raw: string): void => {
     if (!enabled || cwd === undefined || allowed === undefined || controller.signal.aborted) return
-    const classified = classifyWrite(raw, cwd)
+    const classified = classifyWrite(raw, cwd, !designOnly)
     if (classified.outside === true) {
       const message = boundaryViolationMessage({ roleId: input.roleId, stage: input.stage, file: raw, allowedScopes: allowed }) + ' (outside working directory)'
       seen.push(message)
@@ -160,6 +162,15 @@ export function createRoleGuard(input: RoleGuardInput): RoleGuard {
     signal: controller.signal,
     snapshot: () => (enabled ? snapshotWorkspace(cwd) : undefined),
     onTrace: (event: AgentTraceEvent): void => {
+      if (enabled && !controller.signal.aborted) {
+        const execution = executionViolation(event, input.stage)
+        if (execution !== undefined) {
+          const message = 'role boundary violation: ' + input.roleId + ' at stage ' + input.stage + ' — ' + execution
+          seen.push(message)
+          controller.abort(new Error(message))
+          return
+        }
+      }
       const raw = toolWritePath(event)
       if (raw !== undefined) observePath(raw)
     },

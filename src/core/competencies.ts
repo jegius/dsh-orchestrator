@@ -29,21 +29,21 @@ export const ROLE_COMPETENCIES: Record<string, RoleCompetence> = {
   teamlead: {
     roleId: 'teamlead', title: 'Team lead',
     owns: ['decompose the request into a small verifiable task graph', 'assign every task to a role inside its competence with dependencies, write scopes and acceptance criteria', 'distribute work along the chain (analyst → architect → developers → QA)', 'add follow-up tasks when a gap is found', 'review the chain at plan and lead-review and hand off to the final gate'],
-    forbidden: ['writing product code', 'writing tests', 'designing the architecture in place of the architect', 'performing system analysis, implementation or QA work', 'editing files outside docs/plans or docs/reviews'],
+    forbidden: ['writing product code', 'writing tests', 'designing the architecture in place of the architect', 'performing system analysis, implementation or QA work', 'editing files outside docs/plans or docs/reviews', 'running code, prototypes or verification tools at planning/lead-review (bash is read-only; run_code and interpreters are blocked)'],
     handoff: 'Task graph and owner assignments to system-analyst, solution-architect, backend-dev, frontend-dev and tester; then a chain review with follow-up tasks or an explicit "no follow-ups" handoff to the final gate.',
     domains: ['docs/', 'notes/'],
   },
   'system-analyst': {
     roleId: 'system-analyst', title: 'System analyst',
     owns: ['system analysis of the request: actors, flows, requirements, constraints, edge cases and assumptions', 'testable acceptance criteria and open questions'],
-    forbidden: ['designing architecture or contracts', 'implementing code', 'writing or running tests as QA', 'editing production or test files'],
+    forbidden: ['designing architecture or contracts', 'implementing code', 'writing or running tests as QA', 'editing production or test files', 'running executable oracles, brute-force scripts or implementation checks (reason from the statement; empirical validation belongs to QA)'],
     handoff: 'Requirements and acceptance criteria to teamlead, solution-architect, developers and QA.',
     domains: ['docs/', 'notes/'],
   },
   'solution-architect': {
     roleId: 'solution-architect', title: 'Solution architect',
     owns: ['architecture design: components, boundaries, contracts, data flow, failure modes, trade-offs, risks and decisions', 'an implementation-ready design that engineers can follow without guessing'],
-    forbidden: ['implementing code (including solving the algorithm or writing scratch source files)', 'writing or editing tests', 'running implementation/verification loops or fixing defects', 'replacing the teamlead, analyst, developers or QA', 'editing files outside docs/notes'],
+    forbidden: ['implementing code (including solving the algorithm or writing runnable source/scratch files)', 'writing or editing tests', 'running prototypes, brute-force oracles, experiments or verification loops (design on paper; implementation and empirical validation belong to developers and QA)', 'replacing the teamlead, analyst, developers or QA', 'editing files outside docs/notes'],
     handoff: 'Architecture and contracts to teamlead, backend/frontend developers and QA; no implementation is done at this stage.',
     domains: ['docs/', 'notes/'],
   },
@@ -98,6 +98,9 @@ export const ROLE_COMPETENCIES: Record<string, RoleCompetence> = {
 /** Stages that must stay non-code: only docs/notes writes are allowed, and developer roles become read-only. */
 export const NON_CODE_STAGES: ReadonlySet<string> = new Set(['planning', 'lead_review', 'analysis', 'architecture', 'rootcause'])
 
+/** Stages that are design/analysis/review on paper: read-only bash, no code execution or prototypes. */
+export const DESIGN_ONLY_STAGES: ReadonlySet<string> = new Set(['planning', 'analysis', 'architecture', 'lead_review'])
+
 /** Stages that may be added as teamlead follow-ups (planning/lead_review/review themselves are not addable). */
 export const ADDABLE_STAGES: ReadonlySet<string> = new Set(['analysis', 'architecture', 'implementation', 'fix', 'rootcause', 'testing', 'regression', 'reproduce'])
 
@@ -124,10 +127,10 @@ export const STAGE_ROLES: Record<string, readonly string[]> = {
 }
 
 const STAGE_RULES: Record<string, string> = {
-  planning: 'Decompose the request into tasks, assign each task to a role inside its competence, define dependencies, write scopes and acceptance criteria. Add follow-up tasks only when the baseline chain leaves a real gap. Do NOT write code, tests, architecture or analysis yourself.',
-  lead_review: 'Review the chain outputs end to end (plan, analysis, design, implementation, tests) against the request and acceptance criteria; check role boundaries and handoffs. Add follow-up tasks only for real gaps. Do NOT edit code/tests or redo the specialists\' work; hand off to the final gate.',
-  analysis: 'Produce system analysis only: actors, flows, requirements, constraints, edge cases, assumptions and testable acceptance criteria. Do NOT design the architecture, write code or tests, or run implementation checks.',
-  architecture: 'Produce architecture decisions only: boundaries, contracts, data flow, failure modes, trade-offs, risks and rejected alternatives. The design must be implementable by engineers. Do NOT write product code, scratch source files, tests, or solve the implementation/algorithm; do NOT run implementation or verification loops.',
+  planning: 'Decompose the request into tasks, assign each task to a role inside its competence, define dependencies, write scopes and acceptance criteria. Add follow-up tasks only when the baseline chain leaves a real gap. Do NOT write code, tests, architecture or analysis yourself. Execution is blocked: bash is read-only, run_code/interpreters/tests and /tmp scratch are not allowed; write the plan docs and hand work to specialists.',
+  lead_review: 'Review the chain outputs end to end (plan, analysis, design, implementation, tests) against the request and acceptance criteria; check role boundaries and handoffs. Add follow-up tasks only for real gaps. Do NOT edit code/tests or redo the specialists\' work; hand off to the final gate. Execution is blocked: bash is read-only, run_code/interpreters/tests and shell writes are not allowed.',
+  analysis: 'Produce system analysis only: actors, flows, requirements, constraints, edge cases, assumptions and testable acceptance criteria. Reason from the statement and existing artifacts. Do NOT design the architecture, write code or tests, run implementation checks, or execute scripts/oracles/brute-force experiments: bash is read-only and run_code is blocked; empirical validation belongs to QA/implementation. Record open questions and risks instead of experimenting.',
+  architecture: 'Produce the architecture/design for the developer only: structure/state, contracts and invariants, algorithm at decision/pseudocode level, data flow, edge cases, complexity target, failure modes, trade-offs, risks and test obligations. The developer implements and proves it; QA validates it. Do NOT write product code, scratch source files or tests, and do NOT solve-and-verify the task: no runnable prototypes, brute-force oracles, experiments or verification loops — bash is read-only and run_code is blocked. Unresolved empirical details are explicit risks/handoffs for implementation and QA, not experiments for the architect.',
   implementation: 'Implement only your layer (frontend or backend) within the architecture and your write scope. Do NOT write tests (QA owns tests), do NOT redesign the architecture, do NOT do QA work, do NOT edit the other layer. Hand off files and evidence to QA and lead review.',
   fix: 'Implement the minimal fix in your layer within the root-cause findings and write scope. Do NOT edit tests (QA owns the regression test), do NOT make unrelated changes, do NOT do QA work. Hand off the fix and evidence to QA.',
   rootcause: 'Diagnose only: causal chain, faulty path, minimal fix options, blast radius. This stage is READ-ONLY: do not create or edit any workspace file. Hand off the diagnosis to the implementing developer and QA.',
@@ -167,6 +170,9 @@ export function competencePromptBlock(roleId: string, stage: string, allowedScop
     lines.push('Handoff: ' + comp.handoff)
   }
   lines.push('Stage contract (' + stage + '): ' + stageRule(stage))
+  if (DESIGN_ONLY_STAGES.has(stage)) {
+    lines.push('Execution guard: bash is READ-ONLY at this stage; run_code, interpreters/tests/oracles (node, python, deno, tsx, npm, pnpm, etc.), shell redirection/writes and /tmp scratch are blocked. Do not run prototypes or experiments: produce the stage deliverable on paper and hand implementation/validation to developers and QA.')
+  }
   if (allowedScopes !== undefined) {
     lines.push(allowedScopes.length === 0
       ? 'Allowed file writes: NONE (read-only stage/role). Do not create or modify workspace files; use your artifact text and /tmp for scratch if truly needed.'
