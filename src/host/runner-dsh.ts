@@ -24,6 +24,7 @@ import type { ExecutionAdapter, FinalReviewInput, ReviewRunInput, ReviewRunOutpu
 import { REVIEW_OUTPUT_SCHEMA, buildExpertPrompt, buildFinalReviewPrompt, buildReviewerPrompt } from '../core/index.ts'
 import { bindingLabel, bindingToAgentOptions, clip } from './runner-utils.ts'
 import { runSubagentChild, type ChildRunResult, type ChildRunSpec } from './subagent-child.ts'
+import { ensureGhTokenEnv } from './gh-auth-env.ts'
 
 export { modelCandidates } from './runner-utils.ts'
 
@@ -124,6 +125,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
   }
 
   private async runChild(spec: ChildRunSpec): Promise<ChildRunResult> {
+    ensureGhTokenEnv()
     const parent = await this.getParent(spec.run, spec.signal)
     const cwd = this.resolveCwd(spec.run)
     return runSubagentChild({

@@ -59,10 +59,11 @@ function chatState(run: Run, turns: ChatTurn[]): OrchestratorState {
   }
 }
 
-function renderThread(state: OrchestratorState, run: Run, comments: ChatTurn[] = []): string {
+function renderThread(state: OrchestratorState, run: Run, comments: ChatTurn[] = [], onAnswer?: (answer: string) => void): string {
   return renderToStaticMarkup(createElement(ChatThread, {
     state, run, request: requestTurn(run), comments, requests: visibleInputRequests(run), draft: false, leadTitle: 'Тимлид', existingRun: undefined,
     t, lang: 'ru', onSuggestion: () => undefined, onOpenRun: () => undefined, onOpenArtifact: () => undefined,
+    ...(onAnswer !== undefined ? { onAnswer } : {}),
   }))
 }
 
@@ -141,4 +142,52 @@ await test('board chat link highlights waiting input and offers "Answer in chat"
   const link = renderToStaticMarkup(createElement(BoardChatLink, { state: calmState, run: calm, t, lang: 'ru', onFollowChatRun: () => undefined, onOpenChat: () => undefined }))
   assert.doesNotMatch(link, /data-waiting="true"/)
   assert.doesNotMatch(link, /data-answer-lead="true"/)
+})
+
+await test('decision ask_lead renders a selector: radio options with descriptions, send button and custom-answer hint', () => {
+  const run = pendingRun()
+  run.inputRequests = [pendingRequest({
+    kind: 'decision', question: 'Какой объём выбрать?',
+    options: [
+      { label: 'A', description: 'Расширить компетенции ролей и писать root-файлы' },
+      { label: 'B', description: 'Готовить release-pack в docs/plans/release-pack/' },
+    ],
+  })]
+  const html = renderThread(chatState(run, []), run, [], () => undefined)
+  assert.match(html, /role="radiogroup"/)
+  assert.match(html, /aria-label="Варианты ответа"/)
+  assert.match(html, /class="orch-chat-choice" role="radio" aria-checked="false"/)
+  assert.match(html, /orch-chat-choice-label">A<\/span>/)
+  assert.match(html, /Расширить компетенции ролей и писать root-файлы/)
+  assert.match(html, /orch-chat-choice-label">B<\/span>/)
+  assert.match(html, /orch-chat-choice-actions/)
+  assert.match(html, /disabled=""[^>]*>.*?Отправить ответ/s)
+  assert.match(html, /или напишите свой ответ в чате/)
+  assert.match(html, /Выберите вариант ниже и отправьте его или напишите свой ответ в чате/)
+})
+
+await test('multi-select ask_lead uses checkboxes; legacy A/B question gets a selector; answered card shows the answer', () => {
+  const multiRun = pendingRun()
+  multiRun.inputRequests = [pendingRequest({ kind: 'decision', question: 'Что включить?', multiSelect: true, options: [{ label: 'README' }, { label: 'LICENSE' }] })]
+  const multiHtml = renderThread(chatState(multiRun, []), multiRun, [], () => undefined)
+  assert.match(multiHtml, /role="group"/)
+  assert.match(multiHtml, /role="checkbox" aria-checked="false"/)
+  assert.match(multiHtml, /Можно выбрать один или несколько вариантов/)
+  const legacyRun = pendingRun()
+  legacyRun.inputRequests = [pendingRequest({ kind: 'decision', question: 'Выбери: Вариант A: расширить права. Вариант B: сократить объём. Ответьте «A» или «B».', })]
+  const legacyHtml = renderThread(chatState(legacyRun, []), legacyRun, [], () => undefined)
+  assert.match(legacyHtml, /role="radiogroup"/)
+  assert.match(legacyHtml, /orch-chat-choice-label">A<\/span>/)
+  assert.match(legacyHtml, /orch-chat-choice-label">B<\/span>/)
+  assert.match(legacyHtml, /расширить права/)
+  const answered = pendingRun()
+  answered.status = 'running'
+  answered.statusReason = undefined
+  firstTask(answered).status = 'ready'
+  firstTask(answered).inputRequestId = undefined
+  answered.inputRequests = [pendingRequest({ status: 'answered', answer: 'A', answeredAt: ANSWER_AT, options: [{ label: 'A' }, { label: 'B' }] })]
+  const answeredHtml = renderThread(chatState(answered, []), answered, [], () => undefined)
+  assert.match(answeredHtml, /orch-chat-request-answer/)
+  assert.match(answeredHtml, /orch-chat-request-answer-text">A<\/span>/)
+  assert.doesNotMatch(answeredHtml, /orch-chat-choices/)
 })

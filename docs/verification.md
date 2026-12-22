@@ -1061,6 +1061,36 @@ Live-прогоны (реальные DSH-субагенты, `ctx.subagents.sta
 - **Проверка:** pnpm verify PASS — 504 теста, lint 0 новых, arch PASS (execution-guard перенесён в execution-shell.ts, 262 строки), 10 artifact checks. Проверены точные формы команд из ошибок: cp ... 2>/dev/null и read-only node -e инспекция теперь ALLOWED; run-6bb3f7a1 остаётся needs_human (plan blocked, attempt 8), после HMR нужен ручной Retry у plan (cookie владельца истёк, авто-ретрай не делался).
 - **Ограничения:** read-only node — эвристика по коду (без полноценного AST): блокируются известные write/process/network/import API; сложные обходы не гарантируются, но это не хуже awk-эвристики; design-стадии по-прежнему не запускают проект, тесты и скрипты; /tmp scratch-cp ограничен копированием документов из allowed scopes.
 
+## 3.81. ask_lead: селектор вариантов в карточке вопроса (2026-12-23)
+
+- **Запрос:** для вопросов агента/тимлида сделать селектор выбора как в обычном чате DSH (вопрос про A/B и токен пришёл простым текстом).
+- **Модель:** InputRequest получил options: [{label, description?}] (до 8, label <=120, description <=240) и multiSelect; ask_lead принимает options/multiSelect; lead-input нормализует/валидирует и передаёт в raiseInputRequest + событие run.input_requested; prompt инструмента и ask_lead-инструкция требуют передавать options для decision-вопросов. Ответ = выбранная подпись (для multiSelect — подписи через ", ").
+- **Старые вопросы:** legacyChoiceOptions(question) извлекает «Ответьте «A» или «B»» и описания «Вариант A: ...» / «Вариант B: ...» — текущий pending-вопрос run-6bb3f7a1 (A/B + root-файлы) автоматически получил селектор A/B с описаниями без правки run.json.
+- **UI:** ChatInputRequest: radiogroup/group с кнопками-опциями (radio/checkbox, aria-checked, описания), кнопка «Отправить ответ» (disabled без выбора/во время отправки), подсказка «или напишите свой ответ в чате»; композер по-прежнему позволяет свой ответ. Ответ из селектора уходит через новый useChatController.answer(text) (не затирая черновик), создаёт comment-бабл и резолвит pending-запрос. Отвеченная карточка показывает «Ответ» + текст. Строки RU/EN и стили в chat-input.ts (пилюли/радио/чекбоксы, focus-visible, disabled).
+- **Проверка:** test/input-request-ui.test.ts (+2: радиогруппа/описания/disabled submit/hint; multi-select checkbox, legacy A/B, answered-row), test/input-requests.test.ts (+2: normalize/clip/legacy, askLeadOp options/пустые options). Визуально: SSR + headless Chrome 860px dark на реальном вопросе run-6bb3f7a1 — A/B-селектор с описаниями, кнопка и подсказка отображаются корректно.
+- **Ограничения:** селектор — только для pending-вопросов с options (или legacy «Ответьте A или B»); свободный ответ остаётся в композере; ответ multiSelect — строкой через запятую.
+
+## 3.82. gh-доступ дочерних агентов: проброс хост-токена через GH_TOKEN (2026-12-23)
+
+- **Диагноз:** host gh auth status — валидный keyring-токен (jegius), gh repo view — PUBLIC; но дочерний агент (teamlead в run-6bb3f7a1) видел «The token in default is invalid» / HTTP 401: keyring недоступен в среде дочернего shell. Пользователю не нужно вручную скармливать токен.
+- **Фикс:** src/host/gh-auth-env.ts: readHostGhToken() читает gh auth token (без печати/логирования), ensureGhTokenEnv() выставляет GH_TOKEN в process.env перед запуском дочернего агента (вызов в DshSubagentAdapter.runChild). Внешний GH_TOKEN/GITHUB_TOKEN имеет приоритет; ранее инжектированный токен обновляется после повторного gh auth login. Токен живёт только в памяти процесса/окружении, в файлы/артефакты не пишется.
+- **Проверка:** test/gh-auth-env.test.ts (2: инъекция/обновление/внешний env; нет логина — env не меняется). Точные формы команд из ошибок проверены; run-6bb3f7a1 после HMR получит токен при следующем retry (host gh валиден).
+- **Ограничения:** npm publish по-прежнему требует npm-авторизации (NPM_TOKEN/npm login) — это отдельный внешний ресурс; при желании пользователь может задать env; передача секрета в чат технически возможна через ask_lead-ответ, но сохраняется в локальном run/chat state и не рекомендуется.
+
+## 3.83. Root-файлы репозитория: host-allowlist по явным task writeScopes (2026-12-23)
+
+- **Проблема:** ни одна роль не могла писать README.md, LICENSE, package.json, .github/, .gitignore, spikes/, scripts/ — write-guard пересекал task scopes с доменами ролей (src/docs/notes/test*); follow-up задачи на root-файлы отвергались, и план просил пользователя выбрать A/B (применить root-файлы вручную).
+- **Решение (вариант A):** в write-guard.ts добавлен host-level root allowlist: ROOT_DOC_SCOPES (README.md, LICENSE, ROADMAP.md, CONTRIBUTING.md, CHANGELOG.md, SECURITY.md, .github/) и ROOT_CODE_SCOPES (package.json, package-lock.json, pnpm-lock.yaml, .gitignore, scripts/, spikes/). Root scope разрешается ТОЛЬКО если он явно указан в task writeScopes; root docs доступны на любых стадиях (включая analysis/architecture/planning), root config/code — только на code-стадиях (implementation/fix/answer). ReadOnly-ревьюеры и custom-роли — без изменений; задачи с явным root scope проходят task-additions/валидацию, guard и git-delivery как обычно.
+- **Prompt:** planning stage rule и competencePromptBlock сообщают, что root docs/config могут быть явно заскоплены на implementation-роли (или analysis/architecture для root docs), и что root-файлы разрешены только при явном writeScopes.
+- **Проверка:** test/root-repo-scopes.test.ts (2: backend implementation root docs+config; analyst analysis только root docs, package.json/scripts/spikes запрещены; teamlead planning root config запрещён; reviewer read-only; custom role без hard guard). 510 тестов; verify PASS; lint 0 новых; arch PASS.
+- **Ограничения:** root-файлы всё ещё требуют явного task write scope и проходят ревью/PR-лимиты; это не DSH-native approval-диалог по каждому действию, а явное разрешение на уровне task scope + host allowlist. Для per-action approval (как в обычном чате DSH) потребуется отдельная интеграция approval-событий DSH с orchestrator UI.
+
+## 3.84. Guard polish после §3.80: dsh --version и ps (2026-12-23)
+
+- run-6bb3f7a1 attempts 10/11: (1) dsh --version не входил в VERSION_PROBE_BASES → добавлен dsh (read-only version probe; dsh run ... по-прежнему блокируется); (2) ps aux | grep ... не входил в READ_ONLY_COMMANDS → ps добавлен как read-only инспекция.
+- Тесты: test/execution-guard.test.ts — allowed: dsh --version, ps aux | grep node; blocked: dsh run --help; файл остался 300 строк.
+- Проверка: 510 тестов, verify PASS, lint 0 новых, arch PASS. HMR после коммита; run-6bb3f7a1 — needs_human (attempt 11 blocked на ps), нужен ручной Retry.
+
 ## 4. Canvas в реальном Web GUI (Playwright)
 
 Сценарий: Chromium headless (`chromium_headless_shell-1187`), viewport 1600×1000, locale `ru-RU`, URL с token; закрыть onboarding-модалку «Войдите…» (кнопка «Закрыть»), кликнуть **Orchestrator** в сайдбаре.

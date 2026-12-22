@@ -66,5 +66,57 @@ export const CHAT_INPUT_CSS = `
   font-size: 11.5px;
   line-height: 1.4;
 }
+.orch-chat-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 9px;
+}
+.orch-chat-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--orch-line);
+  background: var(--orch-card-bg);
+  color: var(--orch-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.orch-chat-choice:hover:not(:disabled) {
+  border-color: var(--orch-accent-border);
+  background: var(--orch-accent-soft);
+}
+.orch-chat-choice[aria-checked="true"] {
+  border-color: var(--orch-accent);
+  background: var(--orch-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--orch-accent);
+}
+.orch-chat-choice:disabled { opacity: 0.6; cursor: default; }
+.orch-chat-choice:focus-visible { outline: 2px solid var(--orch-focus); outline-offset: 1px; }
+.orch-chat-choice-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 1.5px solid var(--orch-ink-3);
+  color: var(--orch-on-accent);
+  background: transparent;
+}
+.orch-chat-choice[aria-checked="true"] .orch-chat-choice-mark { border-color: var(--orch-accent); background: var(--orch-accent); }
+.orch-chat-choice[role="checkbox"] .orch-chat-choice-mark { border-radius: 4px; }
+.orch-chat-choice-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.orch-chat-choice-label { font-size: 12px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.orch-chat-choice-desc { font-size: 11px; line-height: 1.45; color: var(--orch-ink-2); overflow-wrap: anywhere; }
+.orch-chat-choice-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.orch-chat-request-answer { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; font-size: 11.5px; line-height: 1.45; color: var(--orch-ink); }
+.orch-chat-request-answer-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .orch-board-chat-link[data-waiting="true"] { border-color: var(--orch-warn-border); background: color-mix(in srgb, var(--orch-warn-bg) 55%, transparent); }
 `

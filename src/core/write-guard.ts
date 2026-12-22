@@ -2,7 +2,8 @@
  * Pure role write-scope policy: which repository paths an archetype may modify at a given stage.
  *
  * Effective scope = task write scopes narrowed by the role's competence domains (or the role domains when the
- * task declares none). Non-code stages (planning/analysis/architecture/root-cause/lead-review) only allow docs/notes;
+ * task declares none). Non-code stages (planning/analysis/architecture/root-cause/lead-review) only allow docs/notes/root docs;
+ * explicit root release/doc/config scopes (README/LICENSE/package.json/.github/.gitignore/scripts/spikes) are allowed when scoped;
  * developers never get test scopes when the run has a QA task (QA owns tests).
  */
 import { competenceFor, NON_CODE_STAGES } from './competencies.ts'
@@ -72,8 +73,28 @@ function resolveScopes(taskScopes: readonly string[], domains: readonly string[]
   return out
 }
 
+/** Repository root files the run may write ONLY when the task explicitly scopes them (host-level permission). */
+export const ROOT_DOC_SCOPES: readonly string[] = ['README.md', 'LICENSE', 'ROADMAP.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'SECURITY.md', '.github/']
+export const ROOT_CODE_SCOPES: readonly string[] = ['package.json', 'package-lock.json', 'pnpm-lock.yaml', '.gitignore', 'scripts/', 'spikes/']
+
+function rootScopeMatch(scope: string, roots: readonly string[]): string | undefined {
+  const clean = scope.trim().replace(/^\.\//, '')
+  for (const root of roots) {
+    if (root.endsWith('/')) {
+      if (clean === root || clean.startsWith(root) || root.startsWith(clean)) return clean
+    } else if (clean === root) return clean
+  }
+  return undefined
+}
+
+/** Explicitly requested root allowlist scopes; code/config root files require a code stage, root docs are allowed at any stage. */
+function requestedRootScopes(taskScopes: readonly string[], codeStage: boolean): string[] {
+  const roots = codeStage ? [...ROOT_DOC_SCOPES, ...ROOT_CODE_SCOPES] : ROOT_DOC_SCOPES
+  return splitScopeInput(taskScopes).filter(scope => rootScopeMatch(scope, roots) !== undefined)
+}
+
 function isDocScope(scope: string): boolean {
-  return scope.startsWith('docs/') || scope.startsWith('notes/')
+  return scope.startsWith('docs/') || scope.startsWith('notes/') || rootScopeMatch(scope, ROOT_DOC_SCOPES) !== undefined
 }
 
 function uniqueScopes(scopes: readonly string[]): string[] {
@@ -88,8 +109,9 @@ export function effectiveAllowedScopes(input: WriteGuardInput): string[] | undef
   const comp = competenceFor(input.roleId)
   if (comp === undefined) return undefined
   if (comp.readOnly === true) return []
-  let allowed = resolveScopes(input.taskScopes, comp.domains)
-  if (NON_CODE_STAGES.has(input.stage)) allowed = allowed.filter(isDocScope)
+  const nonCodeStage = NON_CODE_STAGES.has(input.stage)
+  let allowed = uniqueScopes([...resolveScopes(input.taskScopes, comp.domains), ...requestedRootScopes(input.taskScopes, !nonCodeStage)])
+  if (nonCodeStage) allowed = allowed.filter(isDocScope)
   const codeStage = input.stage === 'implementation' || input.stage === 'fix' || input.stage === 'answer'
   if (codeStage && !input.hasQa && comp.testDomains !== undefined) {
     allowed = [...allowed, ...resolveScopes(input.taskScopes, comp.testDomains)]

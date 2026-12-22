@@ -18,10 +18,10 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'cd', '<', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'find', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'stat',
   'file', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false', 'date', 'tree', 'du', 'df', 'basename', 'dirname',
   'realpath', 'readlink', 'which', 'type', 'uname', 'whoami', 'hostname', 'sed', 'git', 'awk', 'nl', 'column', 'tac',
-  'rev', 'comm', 'cmp', 'md5', 'shasum', 'sha256sum', 'printenv', 'id', 'env', 'gh',
+  'rev', 'comm', 'cmp', 'md5', 'shasum', 'sha256sum', 'printenv', 'id', 'env', 'gh', 'ps',
 ])
 const SCOPED_WRITE_COMMANDS: ReadonlySet<string> = new Set(['mkdir', 'touch'])
-const VERSION_PROBE_BASES: ReadonlySet<string> = new Set(['node', 'npm', 'pnpm', 'yarn', 'npx', 'python', 'python3', 'tsx', 'deno', 'bun', 'bash', 'sh', 'zsh'])
+const VERSION_PROBE_BASES: ReadonlySet<string> = new Set(['node', 'npm', 'pnpm', 'yarn', 'npx', 'python', 'python3', 'tsx', 'deno', 'bun', 'bash', 'sh', 'zsh', 'dsh'])
 const RUN_CODE_TOOLS: ReadonlySet<string> = new Set(['run_code', 'run_js', 'execute_code'])
 
 

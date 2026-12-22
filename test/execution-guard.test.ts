@@ -49,6 +49,7 @@ await test('bashViolation allows read-only inspection commands', () => {
     'node --eval="console.log(1)"',
     'node --version && node -e 1',
     'echo $(node -e 1)',
+    'dsh --version', 'ps aux | grep node',
   ]
   for (const command of allowed) assert.equal(bashViolation(command), undefined, command)
 })
@@ -172,6 +173,7 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     ['node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"', /command "node" is not in the read-only allowlist/],
     ['node server/server.js', /command "node" is not in the read-only allowlist/],
     ['npm test', /command "npm" is not in the read-only allowlist/],
+    ['dsh run --help', /command "dsh" is not in the read-only allowlist/],
     ['for f in docs; do node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"; done', /command "node" is not in the read-only allowlist/],
     ['d=$(node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"); echo "$d"', /command substitution executes code/],
     ['echo \`node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"\`', /command substitution executes code/],

@@ -241,6 +241,19 @@ export function registerOrchestratorTools(ctx: Context, service: OrchestratorSer
       question: { type: 'string', required: true, description: 'One concise, specific question or action needed from the user (what exactly is missing and why it blocks the task).' },
       kind: { type: 'string', enum: ['credential', 'access', 'information', 'decision'], description: 'credential = token/login/API key; access = permissions/remote resource; information = facts/requirements/context; decision = choose an option.' },
       details: { type: 'string', description: 'Optional context: what was tried, the exact command/error, and what the user should do (e.g., gh auth login, export VAR=..., reply done).' },
+      options: {
+        type: 'array',
+        description: 'Optional selectable answer choices for decision/information questions; rendered as a selector in chat. The chosen label (or labels for multiSelect) is returned as the answer.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            label: { type: 'string', required: true },
+            description: { type: 'string' },
+          },
+        },
+      },
+      multiSelect: { type: 'boolean', description: 'Allow selecting several options (answer joins labels with ", "). Only used with options.' },
     },
     output: {
       schema: {
@@ -257,7 +270,7 @@ export function registerOrchestratorTools(ctx: Context, service: OrchestratorSer
     async execute(args, exec) {
       const agentId = exec.agent?.id
       if (agentId === undefined) throw new Error('ask_lead is only available to agents working inside an orchestrator task.')
-      return service.askLead(agentId, { question: args.question, ...(args.kind !== undefined ? { kind: args.kind } : {}), ...(args.details !== undefined ? { details: args.details } : {}) })
+      return service.askLead(agentId, { question: args.question, ...(args.kind !== undefined ? { kind: args.kind } : {}), ...(args.details !== undefined ? { details: args.details } : {}), ...(args.options !== undefined ? { options: args.options } : {}), ...(args.multiSelect !== undefined ? { multiSelect: args.multiSelect } : {}) })
     },
     presentCall: args => ({ card: 'generic', title: 'Ask the teamlead: ' + clip(args.question, 80), kind: 'other', rawInput: args }),
   }))

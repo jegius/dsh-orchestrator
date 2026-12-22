@@ -38,6 +38,7 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
         <ChatThread
           state={state} run={overview.run} request={overview.request} comments={overview.comments} requests={overview.requests} draft={overview.draft}
           leadTitle={overview.leadTitle} existingRun={overview.existingRun} t={t} lang={lang}
+          sending={controller.sending} onAnswer={answer => { void controller.answer(answer) }}
           onSuggestion={key => { controller.setInput(t(key)); controller.focusInput() }} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact}
         />
       </div>

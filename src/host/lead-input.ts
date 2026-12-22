@@ -1,6 +1,6 @@
 /** ask_lead host operation: an agent asks the teamlead for missing user data; the task pauses and the user is asked in the run chat. */
 import { randomUUID } from 'node:crypto'
-import { INPUT_DETAILS_MAX, INPUT_REQUEST_KINDS, INPUT_REQUESTS_MAX, INPUT_QUESTION_MAX, pendingInputRequests, raiseInputRequest, type AskLeadInput, type InputRequest, type InputRequestKind } from '../core/input-requests.ts'
+import { INPUT_DETAILS_MAX, INPUT_REQUEST_KINDS, INPUT_REQUESTS_MAX, INPUT_QUESTION_MAX, normalizeInputOptions, pendingInputRequests, raiseInputRequest, type AskLeadInput, type InputRequest, type InputRequestKind, type InputRequestOption } from '../core/input-requests.ts'
 import type { Run, Task } from '../core/types.ts'
 import { orchestratorChildFor } from './active-children.ts'
 import type { RunActionDeps } from './run-actions.ts'
@@ -21,6 +21,14 @@ interface NormalizedAsk {
   question: string
   kind: InputRequestKind
   details: string | undefined
+  options: InputRequestOption[]
+  multiSelect: boolean
+}
+
+function normalizeOptions(input: AskLeadInput): { options: InputRequestOption[]; multiSelect: boolean } {
+  const options = normalizeInputOptions(input.options)
+  if (Array.isArray(input.options) && input.options.length > 0 && options.length === 0) throw new Error('ask_lead options need at least one option with a non-empty label.')
+  return { options, multiSelect: input.multiSelect === true && options.length > 0 }
 }
 
 function normalizeAsk(input: AskLeadInput): NormalizedAsk {
@@ -29,7 +37,24 @@ function normalizeAsk(input: AskLeadInput): NormalizedAsk {
   if (question.length > INPUT_QUESTION_MAX) throw new Error('ask_lead question is too long (max ' + String(INPUT_QUESTION_MAX) + ' characters).')
   const kind: InputRequestKind = input.kind === undefined || !INPUT_REQUEST_KINDS.includes(input.kind) ? 'information' : input.kind
   const details = typeof input.details === 'string' ? clipText(input.details.trim(), INPUT_DETAILS_MAX) : ''
-  return { question, kind, details: details === '' ? undefined : details }
+  return { question, kind, details: details === '' ? undefined : details, ...normalizeOptions(input) }
+}
+
+function askInput(ask: NormalizedAsk, id: string): Parameters<typeof raiseInputRequest>[2] {
+  return {
+    id, question: ask.question, kind: ask.kind,
+    ...(ask.details !== undefined ? { details: ask.details } : {}),
+    ...(ask.options.length > 0 ? { options: ask.options, ...(ask.multiSelect ? { multiSelect: true } : {}) } : {}),
+  }
+}
+
+function requestedEventData(request: InputRequest): Record<string, unknown> {
+  return {
+    requestId: request.id, taskId: request.taskId, taskKey: request.taskKey, roleId: request.roleId,
+    kind: request.kind, question: request.question,
+    ...(request.details !== undefined ? { details: request.details } : {}),
+    ...(request.options !== undefined ? { options: request.options, ...(request.multiSelect === true ? { multiSelect: true } : {}) } : {}),
+  }
 }
 
 function waitingAck(request: InputRequest): LeadInputResult {
@@ -59,8 +84,8 @@ export async function askLeadOp(deps: LeadInputDeps, agentId: string, input: Ask
   const existing = pendingInputRequests(run).find(request => request.taskId === task.id)
   if (existing !== undefined) { binding?.stop(); return waitingAck(existing) }
   const ask = normalizeAsk(input)
-  const request = raiseInputRequest(run, task, { id: 'input-' + randomUUID().slice(0, 8), question: ask.question, kind: ask.kind, ...(ask.details !== undefined ? { details: ask.details } : {}) }, nowIso())
-  deps.emit(run, 'run.input_requested', 'Teamlead asks the user (' + task.key + ' · ' + task.roleId + '): ' + clipText(ask.question, 280), undefined, { requestId: request.id, taskId: task.id, taskKey: task.key, roleId: task.roleId, kind: request.kind, question: request.question, ...(request.details !== undefined ? { details: request.details } : {}) })
+  const request = raiseInputRequest(run, task, askInput(ask, 'input-' + randomUUID().slice(0, 8)), nowIso())
+  deps.emit(run, 'run.input_requested', 'Teamlead asks the user (' + task.key + ' · ' + task.roleId + '): ' + clipText(ask.question, 280), undefined, requestedEventData(request))
   await deps.persist(run)
   const session = await deps.chatStore.ensureRunSession(run)
   await deps.chatStore.selectSession(session.id)

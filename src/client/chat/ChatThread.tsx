@@ -24,6 +24,8 @@ export interface ChatThreadProps {
   onSuggestion: (key: StringKey) => void
   onOpenRun: (runId: string) => void
   onOpenArtifact: (runId: string) => void
+  onAnswer?: (answer: string) => void
+  sending?: boolean
 }
 
 function ModeLabel({ mode, t }: { mode: ChatTurn['mode']; t: Translate }): ReactElement {
@@ -77,7 +79,7 @@ function chatTimeline(comments: readonly ChatTurn[], requests: readonly InputReq
   ].sort((a, b) => a.at.localeCompare(b.at))
 }
 
-export function ChatThread({ state, run, request, comments, requests, draft, leadTitle, existingRun, t, lang, onSuggestion, onOpenRun, onOpenArtifact }: ChatThreadProps): ReactElement {
+export function ChatThread({ state, run, request, comments, requests, draft, leadTitle, existingRun, t, lang, onSuggestion, onOpenRun, onOpenArtifact, onAnswer, sending = false }: ChatThreadProps): ReactElement {
   if (run === undefined) {
     return <ChatEmptyState t={t} suggestions={CHAT_SUGGESTIONS} existingRun={existingRun} onSuggestion={onSuggestion} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact} />
   }
@@ -92,7 +94,7 @@ export function ChatThread({ state, run, request, comments, requests, draft, lea
         <ChatLeadMessage state={state} run={run} comments={comments} createdAt={requestTurn.createdAt} t={t} lang={lang} leadTitle={leadTitle} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact} />
       </div>
       {chatTimeline(comments, requests).map(item => item.request !== undefined ? (
-        <ChatInputRequest key={item.key} request={item.request} state={state} run={run} leadTitle={leadTitle} t={t} lang={lang} />
+        <ChatInputRequest key={item.key} request={item.request} state={state} run={run} leadTitle={leadTitle} t={t} lang={lang} {...(onAnswer !== undefined ? { onAnswer } : {})} sending={sending} />
       ) : item.comment !== undefined ? (
         <CommentBubble key={item.key} comment={item.comment} running={running} t={t} lang={lang} />
       ) : null)}
