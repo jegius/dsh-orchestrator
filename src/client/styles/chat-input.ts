@@ -1,5 +1,6 @@
 /** Teamlead chat: ask_lead question bubbles, waiting state and composer answer hint. */
 export const CHAT_INPUT_CSS = `
+.orch-chat-user-meta > span { white-space: nowrap; }
 .orch-chat-request .orch-chat-bubble-request {
   border-color: var(--orch-warn-border);
   background: color-mix(in srgb, var(--orch-warn-bg) 72%, var(--orch-card-bg));
