@@ -18,6 +18,36 @@ export function stripHeredocBodies(command: string): string {
   return kept.join('\n')
 }
 
+function commentStart(command: string, index: number): boolean {
+  if (index === 0) return true
+  return /[\s;|&()]/.test(command[index - 1] ?? '')
+}
+
+function quotedSkip(command: string, index: number): number | undefined {
+  const ch = command[index] ?? ''
+  if (ch === '\\') return index + 2
+  if (ch === "'") return skipSingleQuoted(command, index)
+  if (ch === '"') return skipDoubleQuoted(command, index)
+  return undefined
+}
+
+/** Remove shell comments (# ... to end of line) outside quotes; keeps line breaks so segment boundaries stay intact. */
+export function stripShellComments(command: string): string {
+  let out = ''
+  let index = 0
+  while (index < command.length) {
+    const skip = quotedSkip(command, index)
+    if (skip !== undefined) { out += command.slice(index, skip); index = skip; continue }
+    if (command[index] === '#' && commentStart(command, index)) {
+      while (index < command.length && command[index] !== '\n') index += 1
+      continue
+    }
+    out += command[index] ?? ''
+    index += 1
+  }
+  return out
+}
+
 /** Drop fd duplications like 2>&1 / 1>&2: they only route streams and write no files. */
 export function stripFdDuplications(command: string): string {
   return command.replace(/\d*>&\d+/g, '')

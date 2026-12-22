@@ -1,0 +1,234 @@
+/** Shell command write-intent classification for trace-window attribution in the role guard (pure). */
+import { awkViolation } from './execution-find.ts'
+
+export interface IntentPart {
+  broad?: boolean
+  targets?: string[]
+}
+
+export const READ_ONLY_BASES: ReadonlySet<string> = new Set([
+  'ls', 'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'cmp',
+  'stat', 'file', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false', 'date', 'tree', 'du', 'df', 'basename', 'dirname',
+  'realpath', 'readlink', 'which', 'type', 'uname', 'whoami', 'hostname', 'nl', 'column', 'tac', 'rev', 'comm', 'md5',
+  'shasum', 'sha256sum', 'sha1sum', 'sleep', 'seq', 'expr', 'env', 'printenv', 'id',
+])
+export const SHELL_STATE_BASES: ReadonlySet<string> = new Set([
+  'cd', 'export', 'unset', 'local', 'declare', 'readonly', 'set', 'shopt', 'alias', 'for', 'while', 'until', 'if', 'case',
+  'select', 'do', 'then', 'else', 'elif', 'fi', 'done', 'esac', 'function', 'return', 'break', 'continue', ':', 'shift',
+])
+
+const PATH_BASES: ReadonlySet<string> = new Set(['tee', 'cp', 'mv', 'rm', 'rmdir', 'mkdir', 'touch', 'truncate', 'install', 'ln', 'patch', 'dd'])
+const GIT_READ_ONLY: ReadonlySet<string> = new Set([
+  'status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'ls-remote', 'grep', 'blame', 'describe', 'cat-file', 'show-ref',
+  'rev-list', 'branch', 'remote', 'config', 'reflog', 'tag', 'add', 'commit', 'push', 'fetch', 'init', 'shortlog', 'whatchanged',
+])
+const GIT_BROAD: ReadonlySet<string> = new Set(['apply', 'am', 'merge', 'rebase', 'cherry-pick', 'revert', 'pull', 'stash', 'clean', 'worktree', 'clone', 'submodule'])
+const SAFE_SCRIPTS: ReadonlySet<string> = new Set(['test', 'verify', 'lint', 'arch', 'typecheck', 'build', 'preview', 'preview:build'])
+const DEFAULT_READ_ONLY: ReadonlySet<string> = new Set(['make', 'cmake', 'ninja', 'cargo', 'go', 'gradle', 'mvn', 'tsc', 'eslint', 'vitest', 'jest', 'playwright', 'pytest'])
+const CODE_WRITE_PATTERN = /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|mkdir|mkdirSync|rmSync|rmdir|unlink|unlinkSync|rename|renameSync|copyFile|copyFileSync|cpSync|openSync|truncate|chmod|chown|symlink|execSync|execFile|execFileSync|spawn|spawnSync|child_process|Deno\.write|Bun\.write|exec)\b/
+const PATH_VALUE_FLAGS: Record<string, readonly string[]> = {
+  tee: ['-a'],
+  cp: ['-t', '--target-directory'],
+  mv: [],
+  rm: [],
+  rmdir: [],
+  mkdir: ['-m', '--mode'],
+  touch: ['-d', '--date', '-r', '--reference', '-t'],
+  truncate: ['-s', '--size', '-r', '--reference'],
+  install: ['-m', '-o', '-g', '-S', '-t'],
+  ln: ['-t', '-S'],
+  patch: ['-i', '-p', '-d', '-o', '-r', '-B', '-F', '-V', '-Y', '-z'],
+  dd: [],
+}
+const SED_VALUE_FLAGS: ReadonlySet<string> = new Set(['-e', '--expression', '-f', '--file'])
+
+/** Conservative write check for code run via node -e / python -c / run_code (filesystem/process APIs). */
+export function codeMayWrite(code: string): boolean {
+  return CODE_WRITE_PATTERN.test(code)
+}
+
+function positional(args: readonly string[], valueFlags: ReadonlySet<string>): string[] {
+  const out: string[] = []
+  let skip = false
+  for (const arg of args) {
+    if (skip) { skip = false; continue }
+    if (arg === '--') continue
+    if (arg.startsWith('-')) { if (valueFlags.has(arg)) skip = true; continue }
+    out.push(arg)
+  }
+  return out
+}
+
+function optionValue(args: readonly string[], names: readonly string[]): string | undefined {
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? ''
+    if (names.includes(arg)) return args[index + 1]
+    const eq = arg.indexOf('=')
+    if (eq > 0 && names.includes(arg.slice(0, eq))) return arg.slice(eq + 1)
+  }
+  return undefined
+}
+
+function destinationTargets(base: string, args: readonly string[]): string[] {
+  const dir = optionValue(args, ['-t', '--target-directory'])
+  if (dir !== undefined) return [dir]
+  const pos = positional(args, new Set(PATH_VALUE_FLAGS[base] ?? []))
+  const last = pos[pos.length - 1]
+  return last === undefined ? [] : [last]
+}
+
+function pathTargets(base: string, args: readonly string[]): string[] {
+  if (base === 'dd') return args.filter(arg => arg.startsWith('of=')).map(arg => arg.slice(3))
+  if (base === 'cp' || base === 'install' || base === 'ln') return destinationTargets(base, args)
+  if (base === 'patch') return positional(args, new Set(PATH_VALUE_FLAGS['patch'] ?? []))
+  return positional(args, new Set(PATH_VALUE_FLAGS[base] ?? []))
+}
+
+function inPlaceFiles(args: readonly string[]): string[] {
+  const inPlace = args.some(arg => arg === '--in-place' || arg.startsWith('--in-place') || /^-[A-Za-z]*i/.test(arg))
+  if (!inPlace) return []
+  let skipNext = false
+  let scriptSeen = false
+  const files: string[] = []
+  for (const arg of args) {
+    if (skipNext) { skipNext = false; continue }
+    if (arg === '--') continue
+    if (arg.startsWith('-')) {
+      if (SED_VALUE_FLAGS.has(arg)) { skipNext = true; if (arg === '-f' || arg === '--file') scriptSeen = true }
+      continue
+    }
+    if (!scriptSeen) { scriptSeen = true; continue }
+    files.push(arg)
+  }
+  return files
+}
+
+function gitSubcommand(args: readonly string[]): { sub: string; rest: string[] } {
+  let index = 0
+  while (index < args.length) {
+    const arg = args[index] ?? ''
+    if (arg === '-C' || arg === '-c') { index += 2; continue }
+    if (arg.startsWith('-')) { index += 1; continue }
+    break
+  }
+  return { sub: args[index] ?? '', rest: args.slice(index + 1) }
+}
+
+function gitCheckoutIntent(rest: readonly string[]): IntentPart {
+  const dashIndex = rest.indexOf('--')
+  if (dashIndex !== -1) return { targets: rest.slice(dashIndex + 1) }
+  const paths = rest.filter(arg => !arg.startsWith('-') && (arg === '.' || arg.includes('/') || /\.[A-Za-z0-9]+$/.test(arg)))
+  return paths.length === 0 ? { broad: true } : { targets: paths }
+}
+
+function gitRestoreIntent(rest: readonly string[]): IntentPart {
+  const paths = positional(rest, new Set(['-s', '--source']))
+  return paths.length === 0 ? { broad: true } : { targets: paths }
+}
+
+function gitResetIntent(rest: readonly string[]): IntentPart {
+  const dashIndex = rest.indexOf('--')
+  return dashIndex === -1 ? { broad: true } : { targets: rest.slice(dashIndex + 1) }
+}
+
+function gitPathIntent(sub: string, rest: readonly string[]): IntentPart {
+  if (sub === 'rm' || sub === 'mv') {
+    const paths = positional(rest, new Set())
+    return paths.length === 0 ? { broad: true } : { targets: paths }
+  }
+  if (sub === 'checkout' || sub === 'switch') return gitCheckoutIntent(rest)
+  if (sub === 'restore') return gitRestoreIntent(rest)
+  return sub === 'reset' ? gitResetIntent(rest) : { broad: true }
+}
+
+function gitIntent(args: readonly string[]): IntentPart {
+  const { sub, rest } = gitSubcommand(args)
+  if (sub === '' || GIT_READ_ONLY.has(sub)) return {}
+  if (GIT_BROAD.has(sub)) return { broad: true }
+  return gitPathIntent(sub, rest)
+}
+
+function evalIntent(args: readonly string[], flags: readonly string[]): IntentPart | undefined {
+  const index = args.findIndex(arg => flags.includes(arg))
+  if (index === -1) return undefined
+  return codeMayWrite(args[index + 1] ?? '') ? { broad: true } : {}
+}
+
+function javascriptIntent(args: readonly string[]): IntentPart {
+  if (args.includes('--version') || args.includes('-v') || args.includes('-V')) return {}
+  if (args.includes('--test') || args.includes('--test-only')) return {}
+  const evaluated = evalIntent(args, ['-e', '--eval', '-p', '--print'])
+  if (evaluated !== undefined) return evaluated
+  const script = args.find(arg => !arg.startsWith('-'))
+  if (script === undefined) return {}
+  // Test/probe scripts under test-owned or temp dirs are specific to their script path; other scripts may write broadly.
+  return /^(?:\.\/)?(?:test|test-results|tmp)\//.test(script) || script.startsWith('/tmp/') ? { targets: [script] } : { broad: true }
+}
+
+function pythonIntent(args: readonly string[]): IntentPart {
+  if (args.includes('--version') || args.includes('-V')) return {}
+  const evaluated = evalIntent(args, ['-c'])
+  if (evaluated !== undefined) return evaluated
+  const moduleIndex = args.indexOf('-m')
+  if (moduleIndex !== -1) return ['pytest', 'unittest', 'compileall'].includes(args[moduleIndex + 1] ?? '') ? {} : { broad: true }
+  return args.some(arg => !arg.startsWith('-')) ? { broad: true } : {}
+}
+
+function shellIntent(args: readonly string[]): IntentPart {
+  if (args.includes('--version')) return {}
+  return args.some(arg => !arg.startsWith('-')) ? { broad: true } : {}
+}
+
+function packageRunIntent(args: readonly string[]): IntentPart {
+  const sub = args.find(arg => !arg.startsWith('-'))
+  if (sub === undefined || SAFE_SCRIPTS.has(sub)) return {}
+  if (sub !== 'run' && sub !== 'run-script') return { broad: true }
+  const script = args[args.indexOf(sub) + 1]
+  return script !== undefined && SAFE_SCRIPTS.has(script) ? {} : { broad: true }
+}
+
+function packageManagerIntent(base: string, args: readonly string[]): IntentPart {
+  if (args.includes('--version') || args.includes('-v')) return {}
+  if (base === 'npx') return args.some(arg => !arg.startsWith('-')) ? { broad: true } : {}
+  return packageRunIntent(args)
+}
+
+function sedPerlIntent(base: string, args: readonly string[], segment: string): IntentPart {
+  const files = inPlaceFiles(args)
+  if (files.length > 0) return { targets: files }
+  return base === 'perl' && (args.includes('-e') || args.includes('-E')) && codeMayWrite(segment) ? { broad: true } : {}
+}
+
+function findIntent(args: readonly string[]): IntentPart {
+  return args.some(arg => ['-delete', '-exec', '-execdir', '-ok', '-okdir'].includes(arg)) ? { broad: true } : {}
+}
+
+function scriptIntent(base: string, args: readonly string[]): IntentPart {
+  if (base === 'node' || base === 'tsx' || base === 'deno' || base === 'bun') return javascriptIntent(args)
+  if (base === 'python' || base === 'python3') return pythonIntent(args)
+  if (base === 'bash' || base === 'sh' || base === 'zsh') return shellIntent(args)
+  return packageManagerIntent(base, args)
+}
+
+const BROAD_BASES: ReadonlySet<string> = new Set(['xargs'])
+const SCRIPT_BASES: ReadonlySet<string> = new Set(['node', 'tsx', 'deno', 'bun', 'python', 'python3', 'bash', 'sh', 'zsh', 'npm', 'pnpm', 'yarn', 'npx'])
+
+type IntentHandler = (args: readonly string[], segment: string) => IntentPart
+
+const HANDLERS: Record<string, IntentHandler> = {
+  git: args => gitIntent(args),
+  sed: (args, segment) => sedPerlIntent('sed', args, segment),
+  perl: (args, segment) => sedPerlIntent('perl', args, segment),
+  find: args => findIntent(args),
+  awk: (_args, segment) => awkViolation(segment) === undefined ? {} : { broad: true },
+}
+
+/** Classify one non-read-only command segment: direct path writes, broad script writes, or none. */
+export function commandIntent(base: string, args: readonly string[], segment: string): IntentPart {
+  if (PATH_BASES.has(base)) return { targets: pathTargets(base, args) }
+  if (BROAD_BASES.has(base)) return { broad: true }
+  if (SCRIPT_BASES.has(base)) return scriptIntent(base, args)
+  const handler = HANDLERS[base]
+  if (handler !== undefined) return handler(args, segment)
+  return DEFAULT_READ_ONLY.has(base) ? {} : { broad: true }
+}

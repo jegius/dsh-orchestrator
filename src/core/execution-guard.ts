@@ -9,7 +9,7 @@
 import { DESIGN_ONLY_STAGES } from './competencies.ts'
 import type { AgentTraceEvent } from './agent-trace.ts'
 import { awkViolation, findViolation } from './execution-find.ts'
-import { commandSegments, extractSubstitutions, stripFdDuplications, stripHeredocBodies, stripSingleQuoted } from './execution-shell.ts'
+import { commandSegments, extractSubstitutions, stripFdDuplications, stripHeredocBodies, stripShellComments, stripSingleQuoted } from './execution-shell.ts'
 const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'cd', '<', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'find', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'stat',
   'file', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false', 'date', 'tree', 'du', 'df', 'basename', 'dirname',
@@ -27,7 +27,7 @@ const GIT_BLOCKED: ReadonlySet<string> = new Set([
 ])
 const RUN_CODE_TOOLS: ReadonlySet<string> = new Set(['run_code', 'run_js', 'execute_code'])
 
-function shellTokens(segment: string): string[] {
+export function shellTokens(segment: string): string[] {
   const raw = segment.match(/(?:[^\s'"]+|'[^']*'|"(?:\\.|[^"\\])*")+/g) ?? []
   return raw.map(token => token.replace(/^['"]|['"]$/g, ''))
 }
@@ -85,7 +85,7 @@ function teeViolation(args: readonly string[], scopes: readonly string[]): strin
   return bad === undefined ? undefined : 'shell redirection/tee writes outside the allowed write scopes: ' + bad + ' ' + scopeHint(scopes)
 }
 
-interface Redirect {
+export interface Redirect {
   target: string
 }
 
@@ -111,7 +111,7 @@ function readRedirectTarget(command: string, start: number): { target: string; e
 }
 
 /** Quote-aware shell redirection targets (heredoc bodies must already be stripped). */
-function redirectionTargets(command: string): Redirect[] {
+export function redirectionTargets(command: string): Redirect[] {
   const out: Redirect[] = []
   const matcher = /'(?:[^']*)'|"(?:\\.|[^"\\])*"|&>|>>|>|[\s\S]/g
   let match: RegExpExecArray | null
@@ -221,7 +221,7 @@ function readOnlyToolViolation(segment: string, allowedScopes: readonly string[]
 /** Return a violation reason when a bash command is not allowed; undefined for read-only inspection and scoped doc writes. */
 export function bashViolation(command: string, allowedScopes?: readonly string[]): string | undefined {
   const scopes = [...(allowedScopes ?? [])]
-  const inspectable = stripFdDuplications(stripHeredocBodies(command)).trim()
+  const inspectable = stripFdDuplications(stripShellComments(stripHeredocBodies(command))).trim()
   if (inspectable === '') return 'empty bash command'
   if (/[<>]\(/.test(stripSingleQuoted(inspectable))) return 'process substitution executes code'
   for (const inner of extractSubstitutions(inspectable)) {

@@ -5,13 +5,19 @@ const FIND_SAFE_COMMANDS: ReadonlySet<string> = new Set([
   'printf', 'date', 'which', 'type', 'pwd', 'nl', 'column', 'tac', 'rev', 'comm',
 ])
 const AWK_DANGEROUS: readonly RegExp[] = [
-  /\bsystem\s*\(/, /\bgetline\b/, /\bENVIRON\b/, /(?:^|\s)-f(?:\s|$)/, /(?:^|\s)--file\b/, /\b(?:print|printf)\b[^;\n]*(?:>>?|\|)/,
+  /\bsystem\s*\(/, /\bgetline\b/, /\bENVIRON\b/, /(?:^|\s)-f(?:\s|$)/, /(?:^|\s)--file\b/, /\b(?:print|printf)\b[^;\n]*(?:(?<!-)>>?(?![=>])|\|)/,
 ]
 
 /** Dangerous awk programs (system/getline/output redirection/file scripts) are blocked; plain inspection is allowed. */
+function withoutAwkStrings(segment: string): string {
+  // Strip awk string literals inside shell single-quoted programs so '->'/'a > b' in printf formats are not mistaken for redirection.
+  return segment.replace(/'(?:[^']*)'/g, program => program.replace(/"(?:\\.|[^"\\])*"/g, '""'))
+}
+
 export function awkViolation(segment: string): string | undefined {
+  const code = withoutAwkStrings(segment)
   for (const pattern of AWK_DANGEROUS) {
-    if (pattern.test(segment)) return 'awk program is not read-only (system/getline/output redirection/file script are blocked)'
+    if (pattern.test(code)) return 'awk program is not read-only (system/getline/output redirection/file script are blocked)'
   }
   return undefined
 }
