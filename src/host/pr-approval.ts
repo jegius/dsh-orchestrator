@@ -88,7 +88,7 @@ function ensureCandidates(run: Run): PullRequest[] {
 }
 
 async function ensureWithConfig(deps: RemoteOpsDeps, candidates: readonly PullRequest[], config: RemotePrConfig, copy: RemotePrCopy): Promise<void> {
-  const pending = candidates.filter(pr => pr.remoteNumber === undefined && pr.reviewUrl === undefined)
+  const pending = candidates.filter(pr => pr.remoteNumber === undefined)
   await Promise.all(pending.map(pr => ensureOne(deps, pr, config, copy)))
 }
 
@@ -163,7 +163,7 @@ function deliveryReadyForSync(run: Run): boolean {
 
 function needsRemoteOpen(run: Run): boolean {
   const delivery = run.delivery
-  return delivery?.prs.some(pr => pr.status !== 'merged' && pr.pushedAt !== undefined && pr.remoteNumber === undefined && pr.remoteError === undefined) === true
+  return delivery?.prs.some(pr => pr.status !== 'merged' && pr.pushedAt !== undefined && pr.remoteNumber === undefined) === true
 }
 
 function allRemotelyApproved(run: Run, remoteCount: number): boolean {
