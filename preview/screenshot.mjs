@@ -186,7 +186,7 @@ async function shot(page, name) {
     return {
       briefLen: Array.from(brief).length,
       hasFull: document.body.textContent.includes('Этот длинный текст нужен, чтобы проверить'),
-      button: document.querySelector('[data-open-final-gate]')?.textContent ?? '',
+      button: document.querySelector('.orch-final-open')?.textContent ?? '',
       pageScrolls: scroll ? scroll.scrollHeight > scroll.clientHeight : false,
     }
   })
@@ -195,7 +195,7 @@ async function shot(page, name) {
   check(compact.button.includes('Подробнее'), 'compact plaque has a details button')
   check(compact.pageScrolls, 'board page scrolls as a whole')
   await shot(page, 'final-gate-compact-ru.png')
-  await page.locator('[data-open-final-gate]').click()
+  await page.locator('.orch-final-open').first().click()
   await page.waitForSelector('.orch-final-modal', { timeout: 8000 })
   await page.waitForTimeout(300)
   const modal = await page.evaluate(() => {

@@ -19,7 +19,7 @@ Evidence labels: **[live]** = probed/verified from this machine on 2026-12-19 (A
 ## 0. TL;DR
 
 1. **What Jev is.** Jev is TypeSafe's System One decision model: a fast, non-generative classifier called via `POST /v1/systemone`. You send a `state` and a map of typed `questions` (`noul` = yes/no probability, `choice` = option + probabilities, `score` = ordered level + probabilities) and get one typed answer per question. It is built for **choosing among a bounded catalog**; it is not an LLM, does not write plans/code, and has no memory. [official]
-2. **Nothing Jev-related is running on this Mac right now.** `127.0.0.1` ports 9527, 8765, 8000, 8080, 8008, 8009 are closed; only Ollama (11434) and Qwen/mlx-serve (8080, 8000) listen. No AutoJev / Kev / JevStyle app, binary, config dir or LaunchAgent was found; DSH credentials hold only `ALFAGEN_API_KEY` and `QWEN_STATION_KEY`. [live]
+2. **Nothing Jev-related is running on this Mac right now.** `127.0.0.1` ports 9527, 8765, 8000, 8080, 8008, 8009 are closed; only Ollama (11434) and Qwen/mlx-serve (8080, 8000) listen. No AutoJev / Kev / JevStyle app, binary, config dir or LaunchAgent was found; DSH credentials hold only `GATEWAY_API_KEY` and `QWEN_STATION_KEY`. [live]
 3. **qwen-station is reachable over Tailscale, but not as Jev.** `100.69.142.107:8080` serves Qwen 3.8 Flash-Next (OpenAI-compatible); `:8000` is `mlx-serve` with auth; 9527/8765/8009/8008 are closed there too. `my-local-ai.local` still does not resolve; DSH's `qwen-tailscale` URL works. [live]
 4. **AutoJev at 9527 is not a System One endpoint.** AutoJev is an OpenAI/Anthropic-compatible model-routing gateway (`/v1/chat/completions`, `/v1/responses`, `/v1/messages`; model IDs `autojev/<route>`). Its "Decision model" calls OpenRouter Jev internally, but AutoJev exposes no `/v1/systemone` and no public decision API. **Correction to DESIGN §8: do not probe 9527 as Jev.** It can only be an optional LLM transport (audit source `llm-router`, never `jev`). [snapshot + live]
 5. **Two real local Jev-compatible servers exist and both fit Apple Silicon:**
@@ -291,10 +291,10 @@ These are fallback options only if the user has a key and network access; none i
 |---|---|---|
 | Hardware | Apple M4 Pro, arm64, **24 GB RAM** | [live] `sysctl` |
 | Toolchain | system `python3` 3.9.6; `uv` 0.11.17 at `~/.local/bin/uv`; no Docker daemon; Ollama at `/usr/local/bin/ollama` | [live] |
-| Local listeners | `127.0.0.1:11434` Ollama; `:8080` Qwen (mlx-serve); `:8000` mlx-serve (auth); `:5000/:7000` ControlCenter; `:8788` alfagen-proxy; DSH Web `:60957`; unrelated dev servers | [live] |
+| Local listeners | `127.0.0.1:11434` Ollama; `:8080` Qwen (mlx-serve); `:8000` mlx-serve (auth); `:5000/:7000` ControlCenter; `:8788` gateway-proxy; DSH Web `:60957`; unrelated dev servers | [live] |
 | Jev-like ports on this Mac | 9527, 8765, 8000, 8080, 8008, 8009 → all closed except mlx-serve 8000/8080 (not Jev; `/v1/systemone` on 8000 is 401 auth middleware, `WWW-Authenticate: Basic realm="mlx-serve"`) | [live] |
 | Apps / configs | No `AutoJev.app`, no `~/.autojev`, no Kev/JevStyle binaries or config; only `Ollama.app` and `Qwen Chat.app`; no relevant LaunchAgent (only `ru.local.ollama-origins.plist`) | [live] |
-| Jev credentials | DSH `~/.dsh/.credentials.yaml` refs: `ALFAGEN_API_KEY`, `QWEN_STATION_KEY` only; no `TYPESAFE_API_KEY` / `JEV_API_KEY` / `OPENROUTER_API_KEY` in env or shell rc | [live] |
+| Jev credentials | DSH `~/.dsh/.credentials.yaml` refs: `GATEWAY_API_KEY`, `QWEN_STATION_KEY` only; no `TYPESAFE_API_KEY` / `JEV_API_KEY` / `OPENROUTER_API_KEY` in env or shell rc | [live] |
 | qwen-station | Tailscale peer `100.69.142.107` (idle, ping ~362 ms); `:8080/v1/models` → 200 (Qwen3.8 Flash-Next, 107 GB resident); `:8000/health` → 200, `:8000/v1/models` → 401 (mlx-serve); 9527/8765/8009/8008/8766 closed | [live] |
 | LAN DNS | `my-local-ai.local`, `qwen-station`, `qwen-station.local` do not resolve; Tailscale IP works (DSH `qwen-tailscale` provider is usable) | [live] |
 | Tailscale peers | `macbook-alfa` 100.115.38.35; `qwen-station` 100.69.142.107; `ai-one` offline 85 d; `cv2-mac` offline 68 d | [live] |
@@ -927,7 +927,7 @@ Notes:
 
 ### 5.8 Security and secret handling
 
-- **Secrets:** `apiKeyEnv` stores only a **name**; resolve from env (or a DSH credentials ref via a host-injected provider), never from `settings.json`, the URL, or source. Never log/attach the value. Do not read `~/.dsh/.credentials.yaml` directly from the plugin unless DSH exposes a secrets service; pass a resolver. Current DSH refs contain no Jev key; only `ALFAGEN_API_KEY` and `QWEN_STATION_KEY`. [live]
+- **Secrets:** `apiKeyEnv` stores only a **name**; resolve from env (or a DSH credentials ref via a host-injected provider), never from `settings.json`, the URL, or source. Never log/attach the value. Do not read `~/.dsh/.credentials.yaml` directly from the plugin unless DSH exposes a secrets service; pass a resolver. Current DSH refs contain no Jev key; only `GATEWAY_API_KEY` and `QWEN_STATION_KEY`. [live]
 - **Key binding:** send `Authorization` only when `apiKeyEnv` is set and the target is the explicitly configured endpoint (`baseUrl` / `JEV_URL`). Current host `probe` and `decide` call `authHeaders()` for every candidate, including auto-probed ones; **harden:** probe auto-discovered localhost candidates without a key, or only send the key to a candidate that matches the explicit configured origin. A 401 from a local candidate is reported as auth, not brute-forced. Never forward a hosted TypeSafe key to AutoJev (9527), Ollama, qwen-station or another host. [recommendation]
 - **Transport:** loopback `http://` allowed; non-loopback requires `https://` unless `allowInsecureRemote: true` (only for Tailscale/private network). Reject URLs with embedded credentials; do not follow redirects; cap response size (~256 KB); require/validate JSON parse; send finite JSON only; TLS via Node defaults/DSH CA (`NODE_EXTRA_CA_CERTS` is set by the DSH environment). JevStyle's host/origin protection is for browser callers; a host-side server call is not blocked, and its checks must not be disabled. [recommendation]
 - **Data minimization:** send only the state in §5.2 (request excerpt ≤ 4000 chars + workspace booleans + trusted catalog). No file contents, env, credentials, git remotes, or personal data beyond the request. Truncate; redact obvious credential patterns. Hosted Jev sees this state; local Kev/JevStyle keeps it on the machine. [snapshot: TypeSafe "not trained on customer requests", ZDR for enterprise — verify current policy]
@@ -1186,7 +1186,7 @@ curl -sS http://100.69.142.107:8080/v1/chat/completions \
 | 1 | **What is "Jev deployed locally"?** AutoJev desktop gateway, Kev/JevStyle server, a Jev on another host, or hosted TypeSafe with a key? What are the exact URL/port and does it need an API key? | No Jev-like process on this Mac or qwen-station; no AutoJev/Kev/JevStyle install; AutoJev is not a System One endpoint; no Jev key in DSH. | If local: Kev-0.8B on 8009 (closest) or JevStyle 0.8B on 8765. If AutoJev: cannot serve `/v1/systemone`; use `openai` mode or install Kev/JevStyle. If hosted: set `baseUrl` + `apiKeyEnv` + pinned model. | Blocks "Jev connected" status, not M0 (heuristic works) |
 | 2 | **May we install and run a local model server** (~1.5 GB JevStyle / Kev-0.8B base + adapter; Python via uv) on this Mac? Who starts it, and should it auto-start (LaunchAgent) or be manual? | We started nothing; python3 is 3.9 but uv 0.11.17 is available; 24 GB RAM, M4 Pro. | Recommended: yes, manual/LaunchAgent Kev-0.8B on 127.0.0.1:8009; plugin only probes, never installs/spawns. | Needed for Jev mode |
 | 3 | **Could qwen-station host Kev-4B/9B** for better accuracy and shared access? | qwen-station (100.69.142.107) reachable; 107 GB resident Qwen; 9527/8765/8009/8008 closed; only mlx-serve 8000/8080. | Recommended yes if SSH/uv available: Kev-4B/9B on 8009 via Tailscale, `KEV_API_KEY`, Tailscale ACL; MacBook uses `baseUrl: http://100.69.142.107:8009` (+ `allowInsecureRemote: true` for private HTTP). | Optional enhancement |
-| 4 | **Do you have an API key / approved egress** for hosted TypeSafe (`TYPESAFE_API_KEY`) or OpenRouter (`OPENROUTER_API_KEY`)? | DSH refs only `ALFAGEN_API_KEY` and `QWEN_STATION_KEY`; `api.typesafe.ai` → 451; `openrouter.ai` → 403; docs unreachable. | If hosted is required: approved proxy/egress + add `JEV_API_KEY`/`TYPESAFE_API_KEY` as a DSH credential ref; pin `jev-1.16.0`. Otherwise local only. | Blocks hosted mode |
+| 4 | **Do you have an API key / approved egress** for hosted TypeSafe (`TYPESAFE_API_KEY`) or OpenRouter (`OPENROUTER_API_KEY`)? | DSH refs only `GATEWAY_API_KEY` and `QWEN_STATION_KEY`; `api.typesafe.ai` → 451; `openrouter.ai` → 403; docs unreachable. | If hosted is required: approved proxy/egress + add `JEV_API_KEY`/`TYPESAFE_API_KEY` as a DSH credential ref; pin `jev-1.16.0`. Otherwise local only. | Blocks hosted mode |
 | 5 | **Is an independent Jev-compatible model acceptable** (Kev / JevStyle — Apache-2.0, not TypeSafe-branded)? | Both implement `/v1/systemone`; JevStyle is independent and partly distilled from Jev 1.14; Kev is independent. | Recommended yes for local/offline; audit `provider` + `responseModel` so it is not misrepresented as hosted Jev. | Product/compliance decision |
 | 6 | **Which default model/threshold**, and can we collect 30–50 labeled routing requests to tune? | No labeled set yet; defaults 0.65 / 0.70 / 0.30 and choice top < 0.60 are starting points from official guidance. | Start Kev-0.8B + 0.65; tune on ~30–50 requests; compare JevStyle 0.8B and (if available) Kev-4B on qwen-station. | Tuning, not blocking |
 | 7 | **Are the strict team minimums acceptable** (e.g., fullstack = 7 roles: lead, analyst, architect, FE, BE, tester, reviewer; coding = 5)? | DESIGN §4.5/Appendix A vs §8.4 differ slightly; we took the stricter union. | Recommended keep hard minimums (C1: rules beat Jev), but this costs agents/time. Confirm or allow thinning optional roles only. | Affects cost/UX |
@@ -1251,7 +1251,7 @@ OpenRouter / other gateways:
 
 Environment and repo:
 
-- DSH profile: `~/.dsh/profiles/desktop/cordis.patch.yml` (providers alfagen, qwen-station, qwen-tailscale).
+- DSH profile: `~/.dsh/profiles/desktop/cordis.patch.yml` (providers gateway, qwen-station, qwen-tailscale).
 - DSH credentials refs: `~/.dsh/.credentials.yaml` (names only inspected).
 - Existing adapter: `src/host/jev-client.ts`; core types/settings: `src/core/types.ts`, `src/core/settings.ts`; DESIGN §8/§18/§4.4/§4.5/Appendix A.
 - Live probe output: Appendix A.
@@ -1264,11 +1264,11 @@ Commands were read-only; no service was started/stopped/installed. Sensitive val
 
 | Probe | Result |
 |---|---|
-| `lsof -nP -iTCP -sTCP:LISTEN` | Mac: ControlCenter 5000/7000; Ollama 11434; DeepSeek 60957; Python 8788 (alfagen-proxy); node 6006 (storybook); idea 30001/63342; kilo 4096; cef_serve 30000; etc. No 9527/8765/8008/8009. |
+| `lsof -nP -iTCP -sTCP:LISTEN` | Mac: ControlCenter 5000/7000; Ollama 11434; DeepSeek 60957; Python 8788 (gateway-proxy); node 6006 (storybook); idea 30001/63342; kilo 4096; cef_serve 30000; etc. No 9527/8765/8008/8009. |
 | `curl http://127.0.0.1:{9527,8765,8000,8080,8009,8008}/` | 9527/8765/8000/8080 → connection refused; 8009/8008 closed; 11434 → 200. |
 | `ps aux \| grep -iE 'jev\|kev\|qwen\|ollama\|llama\|mlx'` | Only `/Applications/Ollama.app/.../ollama serve` and Ollama UI. |
 | Apps / configs | `/Applications`: Ollama.app, Qwen Chat.app (no AutoJev/Kev/JevStyle); `~/.autojev` absent; no matching LaunchAgent; no Jev env vars in shell/DSH env. |
-| `~/.dsh/.credentials.yaml` | refs: `ALFAGEN_API_KEY`, `QWEN_STATION_KEY` only (values not printed). `~/.dsh/.env` contains no Jev/TypeSafe/OpenRouter keys. |
+| `~/.dsh/.credentials.yaml` | refs: `GATEWAY_API_KEY`, `QWEN_STATION_KEY` only (values not printed). `~/.dsh/.env` contains no Jev/TypeSafe/OpenRouter keys. |
 | `curl 100.69.142.107:{9527,8765,8009,8008,8000,8080,8766}` | 8000 → 401 (`mlx-serve`, `WWW-Authenticate: Basic realm="mlx-serve"`; `/health` 200); 8080 → 200 (Qwen3.8, OpenAI-compatible; `/v1/models` 200); 9527/8765/8009/8008/8766 → no response/refused. |
 | `dscacheutil -q host -a name my-local-ai.local` / curl | No result; `http://my-local-ai.local:8080` fails; Tailscale IP 8080 works. |
 | `tailscale status` / `tailscale ip -4` | macbook-alfa 100.115.38.35; qwen-station 100.69.142.107 (idle, reachable); ai-one and cv2-mac offline; ping 362 ms. |

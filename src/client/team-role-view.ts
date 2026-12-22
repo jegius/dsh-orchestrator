@@ -76,6 +76,7 @@ export interface TeamRoleView {
   showModelSelectors: boolean
   modelCount: number
   fallbackLabel: string | undefined
+  modelAuto: boolean
   catalogLoading: boolean
 }
 
@@ -134,6 +135,7 @@ function buildRoleView(role: RoleConfig, draft: RoleDraft, input: TeamRoleViewIn
     showModelSelectors,
     modelCount,
     fallbackLabel: fallbackModelLabel(role),
+    modelAuto: role.modelAuto === true,
     catalogLoading: input.catalogLoading,
   }
 }

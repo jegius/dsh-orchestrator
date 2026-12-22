@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   BUILTIN_PLAYBOOKS,
   BUILTIN_ROLES,
+  applyAutoRoleModels,
   expandPlaybook,
   getPlaybook,
   heuristicRoute,
@@ -60,6 +61,17 @@ function seedByKey(key: string): TaskSeed {
   return seed
 }
 
+
+function autoReviewerModels(reviewer: RoleConfig): { primary: string | undefined; fallback: string | undefined } {
+  const resolved = [{ ...reviewer, model: { ...reviewer.model } }]
+  const catalog = { providers: [
+    { id: 'provider-a', name: 'Provider A', models: [{ provider: 'provider-a', id: 'model-a', name: 'Model A' }] },
+    { id: 'provider-b', name: 'Provider B', models: [{ provider: 'provider-b', id: 'model-b', name: 'Model B' }] },
+  ], fetchedAt: '2026-12-23T00:00:00.000Z' }
+  applyAutoRoleModels(resolved, catalog)
+  return { primary: resolved[0]?.model.kind === 'dsh' ? resolved[0].model.provider : undefined, fallback: resolved[0]?.fallbackModel?.kind === 'dsh' ? resolved[0].fallbackModel.provider : undefined }
+}
+
 await test('researcher-reviewer is an independent reviewer archetype for explanatory research', () => {
   const reviewer = builtinRole('researcher-reviewer')
   const author = builtinRole('researcher')
@@ -69,11 +81,12 @@ await test('researcher-reviewer is an independent reviewer archetype for explana
   assert.notEqual(reviewer.id, author.id)
   assert.equal(reviewer.id, 'researcher-reviewer')
   assert.equal(author.canReview, false)
-  const reviewerProvider = reviewer.model.kind === 'dsh' ? reviewer.model.provider : undefined
   assert.equal(reviewer.model.kind, 'dsh')
-  assert.equal(reviewerProvider, 'deepseek-account')
+  assert.equal(reviewer.modelAuto, true, 'built-in reviewer model comes from the DSH registry')
   assert.notEqual(reviewer.id, author.id, 'reviewer must be a distinct archetype from the researcher')
-  assert.equal(reviewer.fallbackModel?.kind === 'dsh' ? reviewer.fallbackModel.provider : undefined, 'qwen-tailscale')
+  const models = autoReviewerModels(reviewer)
+  assert.equal(models.primary, 'provider-a')
+  assert.equal(models.fallback, 'provider-b')
   const reviewSkills = ['review-core', 'review-research', 'source-verification', 'review-final']
   for (const skillId of reviewSkills) {
     assert.ok(reviewer.skillIds.includes(skillId), 'skillIds must include ' + skillId)

@@ -614,20 +614,16 @@ export class MockOrchestratorClient implements OrchestratorClient {
     return {
       fetchedAt: new Date().toISOString(),
       providers: [
-        { id: 'alfagen', name: 'ALFAGEN EVC', models: [
-          { provider: 'alfagen', id: 'VIP-EVC-DeepSeek-V4.1-Flash', name: 'DeepSeek V4.1 Flash (ALFAGEN)' },
-          { provider: 'alfagen', id: 'VIP-EVC-DeepSeek-V4.1-Pro', name: 'DeepSeek V4.1 Pro (ALFAGEN)' },
+        { id: 'local-a', name: 'Local provider A', models: [
+          { provider: 'local-a', id: 'model-fast', name: 'Model Fast' },
+          { provider: 'local-a', id: 'model-reasoning', name: 'Model Reasoning' },
         ] },
-        { id: 'deepseek-account', name: 'DeepSeek account', models: [
-          { provider: 'deepseek-account', id: 'deepseek-flash', name: 'DeepSeek Flash (account)' },
+        { id: 'local-b', name: 'Local provider B', models: [
+          { provider: 'local-b', id: 'model-balanced', name: 'Model Balanced' },
+          { provider: 'local-b', id: 'model-coder', name: 'Model Coder' },
         ] },
-        { id: 'qwen-station', name: 'Qwen Station (LAN)', models: [
-          { provider: 'qwen-station', id: 'Qwen3.8-Flash-Next', name: 'Qwen 3.8 Flash-Next' },
-          { provider: 'qwen-station', id: 'Qwen3.5-35B-A3B', name: 'Qwen 3.5 35B A3B' },
-          { provider: 'qwen-station', id: 'qwen3-coder:30b', name: 'Qwen3 Coder 30B' },
-        ] },
-        { id: 'qwen-tailscale', name: 'Qwen Station (Tailscale)', models: [
-          { provider: 'qwen-tailscale', id: 'Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw', name: 'Qwen 3.8 Flash-Next (Tailscale)' },
+        { id: 'cloud-a', name: 'Cloud provider A', models: [
+          { provider: 'cloud-a', id: 'model-cloud', name: 'Model Cloud' },
         ] },
       ],
     }

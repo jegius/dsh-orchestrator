@@ -66,7 +66,7 @@ await test('author child with askLead registers a binding; stopping it aborts on
   task.status = 'in_progress'
   const baseRole = BUILTIN_ROLES.find(role => role.id === 'backend-dev')
   assert.ok(baseRole !== undefined)
-  const role = { ...baseRole, fallbackModel: { kind: 'dsh' as const, provider: 'fallback', model: 'fallback-model' } }
+  const role = { ...baseRole, model: { kind: 'dsh' as const, provider: 'test-provider', model: 'test-model' }, fallbackModel: { kind: 'dsh' as const, provider: 'fallback-provider', model: 'fallback-model' }, modelAuto: false }
   const runtime = fakeRuntime()
   const controller = new AbortController()
   const request = {
@@ -89,8 +89,9 @@ await test('author child with askLead registers a binding; stopping it aborts on
 await test('review/final children (askLead not set) are not bound and see no stop signal', async () => {
   const run = codingRun('/tmp/ask-lead-child2')
   const task = taskOf(run, 'impl-backend')
-  const role = BUILTIN_ROLES.find(candidate => candidate.id === 'reviewer')
-  assert.ok(role !== undefined)
+  const baseRole = BUILTIN_ROLES.find(candidate => candidate.id === 'reviewer')
+  assert.ok(baseRole !== undefined)
+  const role = { ...baseRole, model: { kind: 'dsh' as const, provider: 'test-provider', model: 'test-model' }, modelAuto: false }
   const runtime = fakeRuntime()
   const controller = new AbortController()
   const pending = runSubagentChild({

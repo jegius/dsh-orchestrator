@@ -103,8 +103,8 @@ function mockDraft(state: OrchestratorState, description: string): RoleDraft {
     competencies: [...picked.map(id => 'Уверенное применение практик: ' + id), 'Проверяемые результаты и работа с рисками'].slice(0, 5),
     skillIds,
     reviewSkillIds: [],
-    model: { provider: 'qwen-tailscale', model: 'Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw' },
-    fallbackModel: { provider: 'deepseek-account', model: 'deepseek-flash' },
+    model: { provider: 'local-a', model: 'model-fast' },
+    fallbackModel: { provider: 'local-b', model: 'model-balanced' },
     accent: 'cyan',
   }
 }

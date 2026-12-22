@@ -33,7 +33,7 @@ function optionLabel(name: string, id: string): string {
 function TeamModelsHint({ view, t }: { view: TeamRoleView; t: Translate }): ReactElement {
   return (
     <span className="orch-hint orch-span-2">
-      {t('team.modelsHint', { models: view.modelCount, providers: view.providerChoices.length })}
+      {view.modelAuto ? t('team.modelsAutoHint') + ' ' : ''}{t('team.modelsHint', { models: view.modelCount, providers: view.providerChoices.length })}
       {view.fallbackLabel !== undefined ? ` ${t('team.fallbackHint', { model: view.fallbackLabel })}` : ''}
     </span>
   )
@@ -47,6 +47,10 @@ interface DshCatalogSelectorsProps {
   onChangeProvider: (providerId: string) => void
 }
 
+function AutoOption({ value, t }: { value: string; t: Translate }): ReactElement | null {
+  return value === '' ? <option value="">{t('team.modelsAuto')}</option> : null
+}
+
 function DshCatalogSelectors({ draft, view, t, onEdit, onChangeProvider }: DshCatalogSelectorsProps): ReactElement {
   return (
     <div className="orch-form-grid-2">
@@ -58,6 +62,7 @@ function DshCatalogSelectors({ draft, view, t, onEdit, onChangeProvider }: DshCa
           onChange={event => { onChangeProvider(event.target.value) }}
           aria-invalid={view.modelInvalid ? 'true' : undefined}
         >
+          <AutoOption value={draft.provider} t={t} />
           {!view.providerInCatalog && draft.provider !== '' ? <option value={draft.provider}>{draft.provider} — {t('team.modelsCurrent')}</option> : null}
           {view.providerChoices.map(provider => (
             <option key={provider.id} value={provider.id}>{optionLabel(provider.name, provider.id)}</option>
@@ -72,6 +77,7 @@ function DshCatalogSelectors({ draft, view, t, onEdit, onChangeProvider }: DshCa
           onChange={event => { onEdit({ model: event.target.value }) }}
           aria-invalid={view.modelInvalid ? 'true' : undefined}
         >
+          <AutoOption value={draft.model} t={t} />
           {!view.modelInCatalog && draft.model !== '' ? <option value={draft.model}>{draft.model} — {t('team.modelsCurrent')}</option> : null}
           {view.providerModels.map(model => (
             <option key={model.id} value={model.id}>{optionLabel(model.name, model.id)}</option>

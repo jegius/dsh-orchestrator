@@ -11,7 +11,7 @@ export interface TokenSample {
   cacheReadTokens?: number
   cacheWriteTokens?: number
   reasoningTokens?: number
-  /** Provider/model route label for this sample (e.g. qwen-tailscale/Qwen3.8). */
+  /** Provider/model route label for this sample (e.g. a registered DSH provider/model). */
   model?: string
 }
 

@@ -26,8 +26,8 @@ const skills: SkillRecord[] = [
 
 const catalog: ModelCatalogResponse = {
   providers: [
-    { id: 'alfagen', name: 'ALFAGEN', models: [{ provider: 'alfagen', id: 'VIP-EVC-DeepSeek-V4.1-Flash', name: 'DeepSeek 4.1 Flash' }] },
-    { id: 'qwen-tailscale', name: 'Qwen', models: [{ provider: 'qwen-tailscale', id: 'Qwen3.8-Flash-Next', name: 'Qwen 3.8' }] },
+    { id: 'provider-b', name: 'Provider B', models: [{ provider: 'provider-b', id: 'model-b', name: 'Model B' }] },
+    { id: 'provider-a', name: 'Provider A', models: [{ provider: 'provider-a', id: 'model-a', name: 'Model A' }] },
   ],
   fetchedAt: '2026-12-19T21:00:00.000Z',
 }
@@ -41,8 +41,8 @@ const draft = {
   competencies: ['Dimensional modelling', 'Idempotent ETL', 'Data quality checks'],
   skillIds: ['backend', 'testing'],
   reviewSkillIds: [],
-  model: { provider: 'qwen-tailscale', model: 'Qwen3.8-Flash-Next' },
-  fallbackModel: { provider: 'alfagen', model: 'VIP-EVC-DeepSeek-V4.1-Flash' },
+  model: { provider: 'provider-a', model: 'model-a' },
+  fallbackModel: { provider: 'provider-b', model: 'model-b' },
   accent: 'cyan',
 }
 
@@ -63,7 +63,7 @@ await test('roleDesignRequest: marker, owner description, available skills/model
   assert.match(request, /"id":"backend"/)
   assert.match(request, /"id":"testing"/)
   assert.doesNotMatch(request, /dangerous/, 'quarantined skills are never offered to the teamlead')
-  assert.match(request, /"provider":"qwen-tailscale"/)
+  assert.match(request, /"provider":"provider-a"/)
   assert.match(request, /"kind":"expert\|lead\|reviewer"/)
   assert.match(request, /"competencies":\["\.\.\."\]/)
   assert.match(request, /"skillIds"/)

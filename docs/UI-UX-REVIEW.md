@@ -58,7 +58,7 @@
 - Настройки: селект «Редактор по умолчанию» показывает «Visual Studio Code» целиком; сетка 3 колонки; ≤1100 — 2, ≤640 — 1 (CSS media).
 - «Новый запуск»: «Рабочая папка» + один бейдж «опционально»; «Лицензия» + один бейдж.
 - Реальный DSH (temp): чат E2E — дефолтная вкладка, отправка, прогресс, completed, артефакт, доска, reload; скриншоты: `docs/assets/dsh-chat-empty.png`, `dsh-chat-done.png`, `dsh-chat-process.png`.
-- Preview-скриншоты после правок: `docs/assets/dsh-ui-chat.png`, `dsh-ui-board.png`, `dsh-ui-team.png`, `dsh-ui-skills.png`, `dsh-ui-settings.png`, `dsh-ui-new-run.png` (будут добавлены при финальной сборке, если ещё не скопированы).
+- Preview-скриншоты после правок: `docs/assets/dsh-ui-chat.png`, `dsh-ui-board.png`, `dsh-ui-skills.png`, `dsh-ui-settings.png`, `dsh-ui-new-run.png` (будут добавлены при финальной сборке, если ещё не скопированы).
 
 ## 7. Что осталось / ограничения
 

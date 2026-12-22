@@ -32,6 +32,7 @@ import type {
 import {
   BUILTIN_PLAYBOOKS,
   allTasksIndependentlyReviewed,
+  applyAutoRoleModels,
   applyRoutingOverrides,
   beginTask,
   buildReviewFromPayload,
@@ -191,6 +192,7 @@ export class OrchestratorService extends Service {
     mountRoutes(this.ctx, this)
     this.ctx.effect(() => async () => { await this.shutdown() }, 'orchestrator: runtime')
     this.initialized = true
+    void this.listModels().catch(() => undefined)
     void this.refreshJevStatus()
   }
   // ---------------------------------------------------------------------
@@ -273,9 +275,10 @@ export class OrchestratorService extends Service {
   async listModels(force = false): Promise<ModelCatalogResponse> {
     this.assertReady()
     const now = Date.now()
-    if (!force && this.modelCatalogCache && now - this.modelCatalogCache.at < 10_000) return this.modelCatalogCache.value
+    if (!force && this.modelCatalogCache && now - this.modelCatalogCache.at < 10_000) { if (applyAutoRoleModels(this.store.getRoles(), this.modelCatalogCache.value)) this.stateRevision += 1; return this.modelCatalogCache.value }
     const value = await fetchModelCatalog(llmDirectoryOf(this.ctx))
     this.modelCatalogCache = { at: now, value }
+    if (applyAutoRoleModels(this.store.getRoles(), value)) this.stateRevision += 1
     return value
   }
   health(): HealthResponse {
@@ -596,6 +599,7 @@ export class OrchestratorService extends Service {
     this.driverPromises.set(runId, promise)
   }
   private async driveLoop(runId: RunId, signal: AbortSignal): Promise<void> {
+    await this.listModels().catch(() => undefined)
     const inFlight = new Map<TaskId, Promise<void>>()
     let idleIterations = 0
     while (!signal.aborted && !this.shuttingDown) {
@@ -1124,7 +1128,6 @@ export class OrchestratorService extends Service {
       bumpRevision: () => { this.stateRevision += 1 },
     }, input)
   }
-
   // ---------------------------------------------------------------------
   // Final artifact viewer, editor launch and revision workflow
   // ---------------------------------------------------------------------
@@ -1173,7 +1176,6 @@ export class OrchestratorService extends Service {
     this.stateRevision += 1
     return { ...result, state: this.getState() }
   }
-
   async updateSettings(patch: SettingsPatch): Promise<SettingsUpdateResponse> {
     this.assertReady()
     await applySettingsPatch(this.store, patch)
@@ -1181,7 +1183,6 @@ export class OrchestratorService extends Service {
     void this.refreshJevStatus()
     return { state: this.getState() }
   }
-
   async testJev(input: JevTestRequest = {}): Promise<JevTestResponse> {
     this.assertReady()
     const status = await runJevTest(this.store, input)
@@ -1189,5 +1190,4 @@ export class OrchestratorService extends Service {
     return { status, state: this.getState() }
   }
 }
-
 export type { Config as OrchestratorConfig } from './settings-ops.ts'

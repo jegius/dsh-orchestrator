@@ -71,7 +71,7 @@ export type SkillTrust = 'curated' | 'community' | 'unverified' | 'quarantined'
 /** A route that goes through the running DSH model registry and tool loop. */
 export interface DshModelBinding {
   kind: 'dsh'
-  /** DSH provider id, e.g. `alfagen`, `qwen-station`, `qwen-tailscale`. */
+  /** DSH provider id registered in the running DSH model catalog. */
   provider: string
   /** Provider-owned model id. */
   model: string
@@ -102,8 +102,12 @@ export interface RoleConfig {
   /** Built-in role instruction used when the role works a task or reviews it. */
   systemPrompt: string; archetypeVersion?: number | undefined
   model: ModelBinding
-  /** Optional degraded-mode model used when the primary provider fails (e.g. corporate VPN is off). */
+  /** True when the model is auto-selected from the DSH model registry; resolved at runtime and editable in Team. */
+  modelAuto?: boolean | undefined
+  /** Optional degraded-mode model used when the primary provider fails (registry-resolved when fallbackAuto). */
   fallbackModel?: ModelBinding
+  /** True when the fallback is auto-selected from the DSH registry; explicit user fallbacks set this to false. */
+  fallbackAuto?: boolean | undefined
   /** Default skills for this role; a task may add more. */
   skillIds: SkillId[]
   /** Extra review skills applied when this role acts as a reviewer. */

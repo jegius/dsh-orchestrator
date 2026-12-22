@@ -4,7 +4,7 @@ import type { RoleConfig, RoutingOverrides, Run, Task } from '../core/types.ts'
 function withLeadModel(run: Run, role: RoleConfig): RoleConfig {
   const leadModel = run.routing.overrides?.leadModel
   if (leadModel === undefined || role.id !== 'teamlead') return role
-  return { ...role, model: { kind: 'dsh', provider: leadModel.provider, model: leadModel.model } }
+  return { ...role, model: { kind: 'dsh', provider: leadModel.provider, model: leadModel.model }, modelAuto: false }
 }
 
 /** Resolve a role for a run, applying the per-run teamlead model override. */

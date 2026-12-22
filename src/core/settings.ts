@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS: OrchestratorSettings = {
   },
   jev: {
     enabled: true,
-    // JEV-9B Core ML on the Qwen Station host (Tailscale); auto detects /decide
+    // JEV-9B Core ML on the Jev host; auto detects /decide
     // from /health. If it is down, heuristics take over after the probe fails.
     mode: 'auto',
     baseUrl: 'http://100.69.142.107:8011',

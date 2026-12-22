@@ -4,7 +4,7 @@
  * Supported modes:
  *  - systemone: POST {origin}/v1/systemone with { model, state, questions } and
  *    read typed answers (choice/noul/score). This is the TypeSafe/Kev/JevStyle protocol.
- *  - decide: POST {origin}/decide (JEV-9B Core ML on Qwen Station): { state, questions }
+ *  - decide: POST {origin}/decide (JEV-9B Core ML on the Jev host): { state, questions }
  *    where questions is an array of { kind, text, options? } and decisions come back
  *    in order. Auto mode detects this protocol from GET /health (model JEV-9B/CoreML).
  *  - openai: POST {base}/chat/completions asking a gateway (e.g. AutoJev) for a

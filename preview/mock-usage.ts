@@ -2,9 +2,9 @@
 import { activitySample, addTokenSample, mergeModelUsage } from '../src/core/index.ts'
 import type { ModelUsage, Review, Run, Task } from '../src/core/types.ts'
 
-const EXPERT_MODEL = 'qwen-tailscale/Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw'
-const REVIEW_MODEL = 'deepseek-account/deepseek-flash'
-const FINAL_MODEL = 'deepseek-account/deepseek-flash'
+const EXPERT_MODEL = 'local-a/model-fast'
+const REVIEW_MODEL = 'local-b/model-balanced'
+const FINAL_MODEL = 'local-b/model-balanced'
 
 function hash(text: string): number {
   let value = 2166136261

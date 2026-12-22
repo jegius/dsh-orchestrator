@@ -70,20 +70,18 @@ async function completeWithFallback(route: CompletionRoute, index: number, lastE
 
 function pickCandidates(providers: ModelCatalogResponse['providers']): { provider: string; model: string }[] {
   const candidates: { provider: string; model: string }[] = []
-  const add = (providerId: string): void => {
-    const match = providers.find(item => item.id === providerId && item.models.length > 0)
-    const first = match?.models[0]
-    if (match && first && !candidates.some(candidate => candidate.provider === match.id)) candidates.push({ provider: match.id, model: first.id })
+  for (const provider of providers) {
+    const first = provider.models[0]
+    if (first === undefined || candidates.some(candidate => candidate.provider === provider.id)) continue
+    candidates.push({ provider: provider.id, model: first.id })
   }
-  for (const providerId of ['deepseek-account', 'qwen-tailscale', 'alfagen']) add(providerId)
-  for (const provider of providers) add(provider.id)
   return candidates
 }
 
 /**
- * Pick the cheapest advertised providers first (deepseek-account, qwen, alfagen)
- * and fall back to any other registered provider. The mutable provider/model
- * fields record the route that actually answered.
+ * Use the registered DSH providers in catalog order (one model per provider),
+ * falling back to the next registered route. The mutable provider/model fields
+ * record the route that actually answered.
  */
 export function createScoutAnalyst(llm: ScoutLlmRuntime | undefined, catalog: ModelCatalogResponse | undefined): ScoutLlm | undefined {
   if (!llm || typeof llm.stream !== 'function') return undefined
