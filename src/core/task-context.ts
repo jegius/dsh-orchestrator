@@ -17,11 +17,14 @@ function failureLines(task: Task): string[] {
   return ['# Previous attempt failure (avoid repeating it; use supported tools)', context]
 }
 
-/** Task graph for teamlead plans/lead reviews + the last failure for retried tasks. */
+function answerLines(task: Task): string[] {
+  const input = task.inputAnswer
+  if (input === undefined) return []
+  return ['# Answer from the user (relayed by the teamlead)', 'Earlier request: ' + input.question, 'User answer: ' + input.answer]
+}
+
+/** Task graph for teamlead plans/lead reviews, the user's ask_lead answer and the last failure for retried tasks. */
 export function taskContextBlock(run: Run, task: Task): string[] {
-  const lines = task.roleId === 'teamlead' ? taskGraphLines(run, task) : []
-  const failure = failureLines(task)
-  if (failure.length === 0) return lines
-  if (lines.length > 0) lines.push('')
-  return [...lines, ...failure]
+  const sections = [task.roleId === 'teamlead' ? taskGraphLines(run, task) : [], answerLines(task), failureLines(task)].filter(section => section.length > 0)
+  return sections.flatMap((section, index) => index === 0 ? section : ['', ...section])
 }

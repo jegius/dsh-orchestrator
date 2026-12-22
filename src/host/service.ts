@@ -96,6 +96,7 @@ import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
 import { createFinalGateRuntime } from './final-gate-runtime.ts'
 import { createTaskProgress } from './task-progress.ts'
+import { askLeadOp, hasPendingInputRequest, type AskLeadInput, type LeadInputResult } from './lead-input.ts'
 import { effectiveRoleForTask, recoverStalledTask } from './stall-recovery.ts'
 import { recoverRunsOnBoot } from './boot-recovery.ts'
 import { systemLanguage } from './system-language.ts'
@@ -649,9 +650,11 @@ export class OrchestratorService extends Service {
     if (!reviewerRole) { await this.blockTask(run, taskId, 'No reviewer role is available; mandatory review cannot run.'); return }
     const runner = this.runnerFor(run)
     const usage = createRunUsageHandle(run).forTask(task)
+    let attemptNo = 0
     try {
       const feedback = task.revisionFeedback
       beginTask(run, taskId, nowIso())
+      attemptNo = task.attempts
       this.emit(run, 'task.started', 'Started ' + task.key + ' by ' + role.id + ' (attempt ' + task.attempts + ')', taskId, {
         roleId: role.id,
         attempt: task.attempts,
@@ -783,6 +786,7 @@ export class OrchestratorService extends Service {
       await this.persist(run)
     } catch (error) {
       if (signal.aborted || isCancelledRun(run) || this.shuttingDown) return
+      if (task.pausedAttempt === attemptNo) return
       if (await recoverStalledTask({ task, role, error, now: nowIso(), emit: (type, message) => { this.emit(run, type, message, taskId) }, persist: () => this.persist(run) })) return
       const message = errorMessage(error)
       await this.blockTask(run, taskId, 'Execution failed: ' + message)
@@ -828,6 +832,7 @@ export class OrchestratorService extends Service {
   private async finalizeRun(run: Run, signal: AbortSignal): Promise<boolean> {
     const copy = humanGateCopy()
     if (!isActive(run.status)) return false
+    if (hasPendingInputRequest(run)) { await delay(100); return true }
     const blocked = run.tasks.filter(task => task.status === 'blocked' || task.status === 'failed')
     const unfinished = run.tasks.filter(task => task.status !== 'done')
     if (blocked.length > 0 || unfinished.length > 0) {
@@ -955,7 +960,6 @@ export class OrchestratorService extends Service {
     this.emit(run, 'task.blocked', reason, taskId)
     await this.persist(run)
   }
-
   // ---------------------------------------------------------------------
   // Waiting and actions
   // ---------------------------------------------------------------------
@@ -1004,6 +1008,7 @@ export class OrchestratorService extends Service {
     if (!set) return
     for (const listener of set) listener()
   }
+  async askLead(agentId: string, input: AskLeadInput): Promise<LeadInputResult> { return askLeadOp(this.runActionDeps(), agentId, input) }
   async runAction(runId: RunId, input: RunActionRequest): Promise<RunActionResponse> {
     this.assertReady()
     const run = await executeRunAction(this.runActionDeps(), runId, input)
@@ -1025,7 +1030,6 @@ export class OrchestratorService extends Service {
       bumpRevision: (): void => { this.stateRevision += 1 },
     }
   }
-
   // ---------------------------------------------------------------------
   // Configuration, roles, skills, Jev
   // ---------------------------------------------------------------------
@@ -1048,18 +1052,15 @@ export class OrchestratorService extends Service {
     this.stateRevision += 1
     return { role, state: this.getState() }
   }
-
   private roleOpsDeps(): RoleOpsDeps {
     return { store: this.store, emit: this.emit.bind(this), persist: this.persist.bind(this) }
   }
-
   async upsertSkill(input: UpsertSkillRequest): Promise<SkillUpsertResponse> {
     this.assertReady()
     const skill = await upsertSkillOp(this.store, input)
     this.stateRevision += 1
     return { skill, state: this.getState() }
   }
-
   async importSkill(input: ImportSkillRequest): Promise<ImportSkillResponse> {
     this.assertReady()
     const imported = await importSkillOp(this.store, input)
@@ -1080,7 +1081,6 @@ export class OrchestratorService extends Service {
     this.stateRevision += 1
     return { state: this.getState() }
   }
-
   // ---------------------------------------------------------------------
   // Teamlead chat: a normal chat message starts an orchestrated run
   // ---------------------------------------------------------------------
@@ -1094,7 +1094,7 @@ export class OrchestratorService extends Service {
       getRun: runId => this.store.getRun(runId),
       selectRun: async runId => { this.activeRunId = runId; await this.store.setActiveRun(runId) },
       getState: () => this.getState(),
-      bumpRevision: () => { this.stateRevision += 1 },
+      bumpRevision: () => { this.stateRevision += 1 }, drive: (runId: RunId): void => { this.drive(runId) },
     })
   }
   /** Send a chat message to the teamlead; creates a normal orchestrated run and appends it to the session. */

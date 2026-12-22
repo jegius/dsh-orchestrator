@@ -1,4 +1,5 @@
 /** Pure view-model derivation for the teamlead chat: the active thread belongs to one run (or is a draft). */
+import { hasPendingInputRequest, latestPendingInputRequest, visibleInputRequests, type InputRequest } from '../../core/input-requests.ts'
 import type { ArtifactRevision, ChatTurn, OrchestratorState, Run, Task } from '../../core/types.ts'
 import { isActiveRunStatus, playbookFor, runStats } from '../model.ts'
 import type { Lang, StringKey } from '../strings.ts'
@@ -12,6 +13,10 @@ export interface ChatOverview {
   turns: ChatTurn[]
   request: ChatTurn | undefined
   comments: ChatTurn[]
+  /** ask_lead questions shown in the thread (answered + actively pending). */
+  requests: InputRequest[]
+  waitingInput: boolean
+  pendingQuestion: string | undefined
   leadTitle: string
   existingRun: Run | undefined
   busy: boolean
@@ -29,6 +34,7 @@ export interface ChatLeadView {
   stats: { done: number; total: number }
   currentTask: Task | undefined
   running: boolean
+  waitingInput: boolean
   comments: string[]
 }
 
@@ -68,6 +74,10 @@ function currentTaskOf(run: Run): Task | undefined {
   return run.tasks.find(task => task.status === 'in_progress' || task.status === 'in_review')
 }
 
+function isChatRunning(run: Run): boolean {
+  return isActiveRunStatus(run.status) || hasPendingInputRequest(run)
+}
+
 function progressKey(run: Run | undefined): string {
   if (run === undefined) return ''
   return run.tasks.map(task => task.status).join(',') + ':' + run.status
@@ -79,15 +89,20 @@ export function deriveChatOverview(state: OrchestratorState, lang: Lang): ChatOv
   const comments = turns.filter(turn => turn.kind === 'comment')
   const request = turns.find(turn => turn.kind !== 'comment')
   const existingRun = run === undefined ? (findRun(state, state.activeRunId) ?? state.runs[0]) : undefined
+  const pending = run === undefined ? undefined : latestPendingInputRequest(run)
+  const waitingInput = run !== undefined && hasPendingInputRequest(run)
   return {
     run,
     draft: run === undefined,
     turns,
     request,
     comments,
+    requests: run === undefined ? [] : visibleInputRequests(run),
+    waitingInput,
+    pendingQuestion: pending?.question,
     leadTitle: leadTitleFor(state, lang),
     existingRun,
-    busy: run !== undefined && isActiveRunStatus(run.status),
+    busy: run !== undefined && isChatRunning(run),
     lastProgress: progressKey(run),
   }
 }
@@ -110,7 +125,8 @@ export function deriveChatLeadView(state: OrchestratorState, run: Run, leadTitle
     artifactRun: run.artifact !== undefined ? run : undefined,
     stats: runStats(run),
     currentTask: currentTaskOf(run),
-    running: isActiveRunStatus(run.status),
+    running: isChatRunning(run),
+    waitingInput: hasPendingInputRequest(run),
     comments: [...comments],
   }
 }

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChatRequest, ChatResponse, ChatSessionResponse, CreateChatSessionRequest, SelectChatSessionRequest } from '../core/chat-protocol.ts'
 import type { CreateRunRequest, CreateRunResponse } from '../core/protocol.ts'
 import type { ChatTurn } from '../core/runtime-types.ts'
+import { hasPendingInputRequest } from '../core/input-requests.ts'
 import type { OrchestratorState, PlaybookId, Run, RunMode } from '../core/types.ts'
 import { badRequest } from './errors.ts'
 import type { ChatStore } from './chat-store.ts'
@@ -32,8 +33,8 @@ interface FollowUpRun {
   fresh: boolean
 }
 
-function isActiveStatus(status: Run['status']): boolean {
-  return status === 'planning' || status === 'running'
+function isActiveRun(run: Run): boolean {
+  return run.status === 'planning' || run.status === 'running' || hasPendingInputRequest(run)
 }
 
 function requireSessionId(value: unknown): string {
@@ -86,7 +87,7 @@ export async function sendChatMessage(deps: ChatDeps, input: ChatRequest): Promi
   if (session.runId !== undefined) {
     const run = deps.getRun(session.runId)
     if (run === undefined) throw badRequest('The run bound to this chat is no longer available.')
-    if (!isActiveStatus(run.status) && deps.onFollowUp !== undefined) {
+    if (!isActiveRun(run) && deps.onFollowUp !== undefined) {
       const next = await deps.onFollowUp(run, message, { mode, ...(playbookId !== undefined ? { playbookId } : {}) })
       if (next !== undefined) return await startFollowUp(deps, next, message)
     }

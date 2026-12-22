@@ -1,5 +1,6 @@
 /** Board context bar: which chat the board follows and how to jump back to the chat board. */
 import type { ReactElement } from 'react'
+import { hasPendingInputRequest } from '../core/input-requests.ts'
 import type { OrchestratorState, Run } from '../core/types.ts'
 import { chatBoardLink, runIsInChat, type ChatBoardLink } from './chat/chat-board.ts'
 import { Icon } from './icons.tsx'
@@ -52,12 +53,14 @@ export function BoardChatLink({ state, run, t, lang, onFollowChatRun, onOpenChat
   if (link.latestRunId === undefined && link.sessionTitle.trim() === '') return null
   const title = link.sessionTitle.trim() !== '' ? clip(link.sessionTitle.trim(), 52) : chatSessionCopy(lang).untitled
   const linked = runIsInChat(link, run?.id)
+  const waiting = run !== undefined && hasPendingInputRequest(run)
   return (
-    <div className="orch-board-chat-link" data-linked={linked ? 'true' : 'false'}>
+    <div className="orch-board-chat-link" data-linked={linked ? 'true' : 'false'} data-waiting={waiting ? 'true' : undefined}>
       <Icon name="message" size={13} />
       <span className="orch-board-chat-link-title">{t('board.chatLink')}: <strong>{title}</strong></span>
       <LinkStatus link={link} run={run} t={t} />
       <span className="orch-action-row-spacer" />
+      {waiting ? <button type="button" className="orch-btn orch-btn-primary orch-btn-sm" data-answer-lead="true" onClick={onOpenChat}><Icon name="message" size={12} />{t('chat.answerLead')}</button> : null}
       <FollowButton link={link} run={run} t={t} onFollow={onFollowChatRun} />
       <button type="button" className="orch-btn orch-btn-ghost orch-btn-sm" onClick={onOpenChat}>
         <Icon name="message" size={12} />{t('board.chatOpen')}

@@ -38,6 +38,7 @@ import { MOTION_CSS } from './styles/motion.ts'
 import { SCOUT_CSS } from './styles/scout.ts'
 import { ARTIFACT_CSS } from './styles/artifact.ts'
 import { CHAT_CSS } from './styles/chat.ts'
+import { CHAT_INPUT_CSS } from './styles/chat-input.ts'
 import { TOUCH_CSS } from './styles/touch.ts'
 import { TRACE_RICH_CSS } from './trace-rich-styles.ts'
 import { ARTIFACT_PREVIEW_CSS } from './styles/artifact-preview.ts'
@@ -69,6 +70,7 @@ export const ORCHESTRATOR_CSS = [
   SCOUT_CSS,
   ARTIFACT_CSS,
   CHAT_CSS,
+  CHAT_INPUT_CSS,
   TOUCH_CSS,
   TRACE_RICH_CSS,
   ARTIFACT_PREVIEW_CSS,

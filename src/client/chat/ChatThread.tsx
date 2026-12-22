@@ -1,11 +1,13 @@
 /** Chat transcript for the active thread: request + lead bubble + runtime comment bubbles. */
 import type { ReactElement } from 'react'
+import type { InputRequest } from '../../core/input-requests.ts'
 import type { ChatTurn, OrchestratorState, Run } from '../../core/types.ts'
 import { Icon } from '../icons.tsx'
 import { formatClock } from '../model.ts'
 import type { Lang, StringKey, Translate } from '../strings.ts'
 import { CHAT_SUGGESTIONS } from './chat-selectors.ts'
 import { ChatEmptyState } from './ChatEmptyState.tsx'
+import { ChatInputRequest } from './ChatInputRequest.tsx'
 import { ChatLeadMessage } from './ChatLeadMessage.tsx'
 
 export interface ChatThreadProps {
@@ -13,6 +15,7 @@ export interface ChatThreadProps {
   run: Run | undefined
   request: ChatTurn | undefined
   comments: ChatTurn[]
+  requests: InputRequest[]
   draft: boolean
   leadTitle: string
   existingRun: Run | undefined
@@ -51,21 +54,34 @@ function CommentBubble({ comment, running, t, lang }: { comment: ChatTurn; runni
   )
 }
 
-export function ChatThread({ state, run, request, comments, draft, leadTitle, existingRun, t, lang, onSuggestion, onOpenRun, onOpenArtifact }: ChatThreadProps): ReactElement {
+interface TimelineItem { key: string; at: string; comment?: ChatTurn; request?: InputRequest }
+
+function chatTimeline(comments: readonly ChatTurn[], requests: readonly InputRequest[]): TimelineItem[] {
+  return [
+    ...comments.map(comment => ({ key: comment.id, at: comment.createdAt, comment })),
+    ...requests.map(item => ({ key: item.id, at: item.askedAt, request: item })),
+  ].sort((a, b) => a.at.localeCompare(b.at))
+}
+
+export function ChatThread({ state, run, request, comments, requests, draft, leadTitle, existingRun, t, lang, onSuggestion, onOpenRun, onOpenArtifact }: ChatThreadProps): ReactElement {
   if (run === undefined) {
     return <ChatEmptyState t={t} suggestions={CHAT_SUGGESTIONS} existingRun={existingRun} onSuggestion={onSuggestion} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact} />
   }
   const requestTurn: ChatTurn = request ?? {
     id: 'request-' + run.id, roleId: 'teamlead', text: run.request, runId: run.id, mode: run.mode, createdAt: run.startedAt ?? run.createdAt, kind: 'request',
   }
-  const running = run.status === 'planning' || run.status === 'running'
+  const running = run.status === 'planning' || run.status === 'running' || requests.some(item => item.status === 'pending')
   return (
     <div className="orch-chat-thread" role="log" aria-live="polite" aria-relevant="additions" data-draft={draft ? 'true' : undefined}>
       <div className="orch-chat-exchange" key={run.id}>
         <UserMessage turn={requestTurn} t={t} lang={lang} />
         <ChatLeadMessage state={state} run={run} comments={comments} createdAt={requestTurn.createdAt} t={t} lang={lang} leadTitle={leadTitle} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact} />
       </div>
-      {comments.map(comment => <CommentBubble key={comment.id} comment={comment} running={running} t={t} lang={lang} />)}
+      {chatTimeline(comments, requests).map(item => item.request !== undefined ? (
+        <ChatInputRequest key={item.key} request={item.request} state={state} run={run} leadTitle={leadTitle} t={t} lang={lang} />
+      ) : item.comment !== undefined ? (
+        <CommentBubble key={item.key} comment={item.comment} running={running} t={t} lang={lang} />
+      ) : null)}
     </div>
   )
 }

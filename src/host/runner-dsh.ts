@@ -150,6 +150,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
       role: input.role,
       namePrefix: 'expert',
       prompt,
+      askLead: true,
       signal: input.signal,
       ...(input.onUsage !== undefined ? { onUsage: input.onUsage } : {}),
       ...(input.onTrace !== undefined ? { onTrace: input.onTrace } : {}),

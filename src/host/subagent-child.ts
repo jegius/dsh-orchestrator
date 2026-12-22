@@ -10,6 +10,7 @@ import type { ModelUsage } from '../core/model-usage.ts'
 import type { AgentTraceEvent } from '../core/agent-trace.ts'
 import { bindingLabel, bindingToAgentOptions, contentText, modelCandidates, raceWithAbort, safeName } from './runner-utils.ts'
 import { observeChildSession } from './child-observer.ts'
+import { InputRequestStop, registerOrchestratorChild } from './active-children.ts'
 
 export interface ChildRunSpec {
   run: Run
@@ -23,6 +24,8 @@ export interface ChildRunSpec {
   onUsage?: (usage: ModelUsage) => void
   /** Receives observed reasoning/messages/tool calls/results for this child. */
   onTrace?: (event: AgentTraceEvent) => void
+  /** Author task agents may call ask_lead; the teamlead then asks the user in chat and restarts the task. */
+  askLead?: boolean
 }
 
 export interface ChildRunRequest extends ChildRunSpec {
@@ -52,6 +55,8 @@ interface ActivationLike {
   childId: string
   result: Promise<SubagentOutput>
   dispose(): Promise<void>
+  unregister?: () => void
+  stopSignal?: AbortSignal
 }
 
 interface SubagentRuntime {
@@ -64,7 +69,8 @@ async function startChildActivation(request: ChildRunRequest, binding: ModelBind
     throw new TypeError('This DSH runtime has no ctx.subagents.startActivation(); live execution is unavailable.')
   }
   const { task, role } = request
-  return runtime.startActivation({
+  const stopController = new AbortController()
+  const activation = await runtime.startActivation({
     provider: request.memberProvider,
     label: task.key + ':' + role.id + (binding === role.model ? '' : ':fallback'),
     name: safeName(request.namePrefix, task),
@@ -74,8 +80,11 @@ async function startChildActivation(request: ChildRunRequest, binding: ModelBind
     ...(request.cwd !== undefined ? { cwd: request.cwd } : {}),
     ...(request.outputSchema !== undefined ? { outputSchema: request.outputSchema } : {}),
     delivery: 'caller',
-    signal: request.signal,
+    signal: AbortSignal.any([request.signal, stopController.signal]),
   })
+  if (request.askLead !== true) return activation
+  const unregister = registerOrchestratorChild(activation.childId, { runId: request.run.id, taskId: request.task.id, stop: () => { stopController.abort(new InputRequestStop()) } })
+  return { ...activation, unregister, stopSignal: stopController.signal }
 }
 
 function outcomeOf(input: { result: SubagentOutput; loopReason: string | undefined; signal: AbortSignal; binding: ModelBinding; task: Task }): ChildRunResult {
@@ -115,6 +124,7 @@ async function runAttempt(request: ChildRunRequest, binding: ModelBinding): Prom
   const disposeOnce = async (): Promise<void> => {
     if (disposed) return
     disposed = true
+    activation.unregister?.()
     await disposeWithin(activation, 3000)
   }
   let loopReason: string | undefined
@@ -132,14 +142,17 @@ async function runAttempt(request: ChildRunRequest, binding: ModelBinding): Prom
       void disposeOnce()
     },
   })
+  const stopSignal = activation.stopSignal
+  const waitSignal = stopSignal === undefined ? request.signal : AbortSignal.any([request.signal, stopSignal])
   try {
     const result = await Promise.race([
-      raceWithAbort(activation.result, request.signal, () => { void disposeOnce() }),
+      raceWithAbort(activation.result, waitSignal, () => { void disposeOnce() }),
       loopPromise,
     ])
-    return outcomeOf({ result, loopReason, signal: request.signal, binding, task: request.task })
+    return outcomeOf({ result, loopReason, signal: waitSignal, binding, task: request.task })
   } catch (error) {
     if (loopReason !== undefined) throw new Error('Loop guard: ' + loopReason)
+    if (stopSignal?.aborted === true) throw new InputRequestStop()
     throw error instanceof Error ? error : new Error(String(error))
   } finally {
     observer.dispose()
@@ -158,6 +171,7 @@ async function tryCandidates(request: ChildRunRequest, candidates: readonly { bi
   } catch (error) {
     if (request.signal.aborted) throw error
     // A loop-guard abort is a safety stop, not a provider failure: never retry it on the fallback model.
+    if (error instanceof InputRequestStop) throw error
     if (error instanceof Error && error.message.startsWith('Loop guard:')) throw error
     const message = error instanceof Error ? error.message : String(error)
     return tryCandidates(request, candidates, index + 1, [...failures, bindingLabel(candidate.binding) + ': ' + message])

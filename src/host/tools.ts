@@ -234,6 +234,33 @@ export function registerOrchestratorTools(ctx: Context, service: OrchestratorSer
       return { runId: result.run.id, status: result.run.status }
     },
   }))
+  ctx.tools.register(defineTool({
+    name: 'ask_lead',
+    description: 'Ask the teamlead to request missing information, access or a decision from the user who launched the pipeline. Use ONLY inside an orchestrator task and ONLY when you cannot finish without it (e.g., invalid/missing credentials such as gh auth 401, missing token/access, a required user decision or information not present in the repo). Do not use for questions you can answer from the workspace, and never ask the user to paste secrets: for credentials ask them to configure the environment (e.g., gh auth login, an env var) and reply done. After calling ask_lead, STOP immediately: do not continue, guess or produce an artifact; the teamlead will ask the user in chat and restart you with the answer.',
+    parameters: {
+      question: { type: 'string', required: true, description: 'One concise, specific question or action needed from the user (what exactly is missing and why it blocks the task).' },
+      kind: { type: 'string', enum: ['credential', 'access', 'information', 'decision'], description: 'credential = token/login/API key; access = permissions/remote resource; information = facts/requirements/context; decision = choose an option.' },
+      details: { type: 'string', description: 'Optional context: what was tried, the exact command/error, and what the user should do (e.g., gh auth login, export VAR=..., reply done).' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          requestId: { type: 'string', required: true },
+          status: { type: 'string', required: true, enum: ['waiting'] },
+          message: { type: 'string', required: true },
+        },
+      },
+      render: (_args, value) => [{ type: 'text', text: value.message }],
+    },
+    async execute(args, exec) {
+      const agentId = exec.agent?.id
+      if (agentId === undefined) throw new Error('ask_lead is only available to agents working inside an orchestrator task.')
+      return service.askLead(agentId, { question: args.question, ...(args.kind !== undefined ? { kind: args.kind } : {}), ...(args.details !== undefined ? { details: args.details } : {}) })
+    },
+    presentCall: args => ({ card: 'generic', title: 'Ask the teamlead: ' + clip(args.question, 80), kind: 'other', rawInput: args }),
+  }))
   // Make ordinary DSH sessions aware of the orchestrator tools/policy (disposed on unload/HMR).
   ctx.effect(() => {
     const dispose = registerOrchestratorSessionPrompt(ctx)

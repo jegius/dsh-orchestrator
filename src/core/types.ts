@@ -306,6 +306,12 @@ export interface Task {
   error?: string | undefined
   /** Last failure/blocked reason carried into the next attempt prompt (retry_task/replan); cleared by successful progress. */
   retryContext?: string | undefined
+  /** pending ask_lead request pausing this task; cleared when the user answers or the task is retried. */
+  inputRequestId?: string | undefined
+  /** User answer relayed by the teamlead to the next attempt of this task. */
+  inputAnswer?: import('./input-requests.ts').TaskInputAnswer | undefined
+  /** Attempt number that was paused by ask_lead (stale attempt results are ignored). */
+  pausedAttempt?: number | undefined
   /** Lease metadata reserved for remote workers; unused in local M0/M1. */
   lease?: TaskLease
   /** Model tokens/activity spent on this task (author attempts + task reviews). */
@@ -400,6 +406,8 @@ export type RunEventType =
   | 'task.cancelled'
   | 'run.final_review_started'
   | 'run.final_review_progress'
+  | 'run.input_requested'
+  | 'run.input_answered'
   | 'run.final_reviewed'
   | 'run.completed'
   | 'run.needs_human'
@@ -440,6 +448,8 @@ export interface Run {
   finalReview: FinalReviewPolicy
   finalReviewRecord?: Review
   finalReviewDecision?: GateDecision
+  /** Questions from agents relayed by the teamlead to the user in chat (ask_lead); pending ones pause the run. */
+  inputRequests?: import('./input-requests.ts').InputRequest[] | undefined
   /** Live trace/reasoning of the final delivery gate reviewer (live DSH only). */
   finalReviewTrace?: import('./agent-trace.ts').AgentTrace | undefined
   /** Small PR delivery / human gate state (live git coder runs). */

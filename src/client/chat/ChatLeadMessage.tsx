@@ -28,8 +28,8 @@ export function ChatLeadMessage({ state, run, comments, createdAt, t, lang, lead
         <LeadHead viewRun={run} leadTitle={leadTitle} t={t} lang={lang} createdAt={createdAt} />
         <LeadPlan state={state} run={run} view={view} leadTitle={leadTitle} t={t} />
         <LeadComments view={view} t={t} />
-        {view.running ? <LeadProgress viewRun={run} stats={view.stats} currentTask={view.currentTask} isRevisionView={view.isRevisionView} t={t} /> : null}
-        <ChatGenerating lang={lang} hasArtifact={view.artifactRun !== undefined} running={view.running} revision={view.isRevisionView} />
+        {view.running ? <LeadProgress viewRun={run} stats={view.stats} currentTask={view.currentTask} isRevisionView={view.isRevisionView} waitingInput={view.waitingInput} t={t} /> : null}
+        <ChatGenerating lang={lang} hasArtifact={view.artifactRun !== undefined} running={view.running && !view.waitingInput} revision={view.isRevisionView} />
         <LeadResult viewRun={run} isRevisionView={view.isRevisionView} t={t} />
         <ChatActions
           t={t} lang={lang} mode={run.mode} viewRunId={run.id} artifactRun={view.artifactRun} running={view.running}
