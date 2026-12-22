@@ -100,6 +100,16 @@ function TraceSectionBody({ trace, copy, phase, t }: { trace: AgentTrace | undef
   )
 }
 
+function SilenceNote({ live, t }: { live: ReturnType<typeof finalGateLiveView>; t: Translate }): ReactElement | null {
+  if (live.silenceMs === undefined || live.silenceMs < 20_000) return null
+  return (
+    <div className="orch-trace-note orch-final-silent" data-final-silent="true" role="status">
+      <Icon name="clock" size={13} />
+      <span>{t('run.finalGateLiveSilent', { seconds: Math.round(live.silenceMs / 1000), step: live.step ?? '—', tool: live.tool ?? '—' })}</span>
+    </div>
+  )
+}
+
 export interface FinalGateTraceSectionProps {
   state?: OrchestratorState
   run: Run
@@ -122,6 +132,7 @@ export function FinalGateTraceSection({ state, run, t, lang, nowMs, onOpenTrace 
     <section className="orch-final-trace" data-final-trace="true" aria-label={t('run.finalGateTraceTitle')}>
       <style>{AGENT_TRACE_CSS + TRACE_RICH_CSS}</style>
       <TraceSectionHead entries={entries.length} t={t} {...(onOpenTrace !== undefined ? { onOpenTrace } : {})} />
+      <SilenceNote live={live} t={t} />
       <p className="orch-hint">{t('run.finalGateTraceHint')}</p>
       {meta.length > 0 ? <div className="orch-final-trace-meta">{meta.join(' · ')}</div> : null}
       <TraceSectionBody trace={trace} copy={copy} phase={phase} t={t} />

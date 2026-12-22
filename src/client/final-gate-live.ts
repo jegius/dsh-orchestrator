@@ -16,6 +16,8 @@ export interface FinalGateLive {
   reasoning: number
   startedAt: string | undefined
   elapsedMs: number | undefined
+  /** Time since the last trace event while running (undefined when idle/preparing or no trace). */
+  silenceMs: number | undefined
   lastAt: string | undefined
   trace: AgentTrace | undefined
 }
@@ -57,6 +59,12 @@ function liveModel(run: Run, entries: readonly AgentTraceEntry[]): string | unde
   return lastWith(entries, entry => (entry.model !== undefined && entry.model !== '' ? entry.model : undefined)) ?? run.finalReviewRecord?.reviewerModel
 }
 
+function liveSilence(phase: FinalGatePhase, lastAt: string | undefined, nowMs: number | undefined): number | undefined {
+  if (phase !== 'running' || lastAt === undefined || nowMs === undefined) return undefined
+  const at = Date.parse(lastAt)
+  return Number.isFinite(at) ? Math.max(0, nowMs - at) : undefined
+}
+
 function liveElapsed(phase: FinalGatePhase, startedAt: string | undefined, nowMs: number | undefined): number | undefined {
   if (phase !== 'running' || startedAt === undefined || nowMs === undefined) return undefined
   const started = Date.parse(startedAt)
@@ -79,6 +87,7 @@ export function finalGateLiveView(run: Run, nowMs?: number): FinalGateLive {
     reasoning: entries.filter(entry => entry.kind === 'reasoning').length,
     startedAt,
     elapsedMs: liveElapsed(phase, startedAt, nowMs),
+    silenceMs: liveSilence(phase, entries[entries.length - 1]?.at, nowMs),
     lastAt: entries[entries.length - 1]?.at,
     trace,
   }

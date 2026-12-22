@@ -252,6 +252,7 @@ export function finalGateBoundaryLines(): string[] {
     '# Chain and boundary compliance (blocking)',
     '- teamlead plans/decomposes/reviews and does not implement; system-analyst analyses; solution-architect designs without implementing; backend-dev/frontend-dev implement only their layer; tester writes/runs tests and does not change production code; reviewer never edits.',
     '- Treat out-of-competence work, missing handoffs, unowned changes or a task that did another role\'s job as blocking findings even when the final result looks plausible.',
+    '- Final-gate scope & time budget: this is a read-only delivery review, not a re-implementation. Do NOT write oracle/probe/fuzz/scratch scripts or files (including workspace tmp/ and /tmp), do NOT re-implement the solution, and do NOT run randomised/brute-force differential suites; inspect artifacts, recorded reviews/QA evidence and the workspace read-only, and run only targeted checks or the existing test suite. If a claim needs deeper verification, report it as unverified/finding instead of expanding the probe; return the verdict within a few minutes.',
   ]
 }
 

@@ -65,11 +65,18 @@ function humanGateBrief(gate: FinalGateModel, t: Translate): string | undefined 
   return t('run.finalGateBriefHumanGate', { prs: gate.prs.length, base: gate.baseBranch })
 }
 
-function activeBrief(run: Run, t: Translate): string | undefined {
+function silentBrief(live: ReturnType<typeof finalGateLiveView>, t: Translate): string | undefined {
+  if (live.silenceMs === undefined || live.silenceMs < 20_000) return undefined
+  return t('run.finalGateBriefSilent', { seconds: Math.round(live.silenceMs / 1000), step: live.step ?? '—', tool: live.tool ?? '—' })
+}
+
+function activeBrief(run: Run, t: Translate, nowMs?: number): string | undefined {
   const phase = finalGatePhase(run)
   if (phase === 'idle') return undefined
   if (phase === 'preparing') return t('run.finalGateBriefPreparing')
-  const live = finalGateLiveView(run)
+  const live = finalGateLiveView(run, nowMs)
+  const silent = silentBrief(live, t)
+  if (silent !== undefined) return silent
   if (live.entries === 0 && live.step === undefined) return t('run.finalGateBriefPreparing')
   return t('run.finalGateBriefRunning', { step: live.step ?? '—', tool: live.tool ?? '—', entries: live.entries })
 }
@@ -95,8 +102,8 @@ function needsHumanBrief(run: Run, gate: FinalGateModel, t: Translate): string {
 }
 
 /** Compact plaque description: plain language, always <= 500 characters; full verdict/findings stay in the modal. */
-export function finalGateBrief(run: Run, gate: FinalGateModel, t: Translate): string {
-  const draft = firstNonEmpty(activeBrief(run, t), completedBrief(run, gate, t), humanGateBrief(gate, t), needsHumanBrief(run, gate, t))
+export function finalGateBrief(run: Run, gate: FinalGateModel, t: Translate, nowMs?: number): string {
+  const draft = firstNonEmpty(activeBrief(run, t, nowMs), completedBrief(run, gate, t), humanGateBrief(gate, t), needsHumanBrief(run, gate, t))
   const text = sanitizeBriefText(draft)
   return clipBriefText(text !== '' ? text : t('run.finalGateBriefGeneric'), FINAL_GATE_BRIEF_MAX)
 }

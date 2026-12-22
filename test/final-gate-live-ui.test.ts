@@ -94,7 +94,7 @@ function assertRunningModal(modal: string): void {
 
 await test('running final gate: live view data and active plaque with spinner and progress brief', () => {
   const target = runningRun()
-  const nowMs = Date.parse('2026-12-22T18:01:05.000Z')
+  const nowMs = Date.parse('2026-12-22T18:00:08.000Z')
   assert.equal(finalGatePhase(target), 'running')
   const live = finalGateLiveView(target, nowMs)
   assert.equal(live.roleId, 'teamlead')
@@ -102,13 +102,13 @@ await test('running final gate: live view data and active plaque with spinner an
   assert.equal(live.step, 3)
   assert.equal(live.tool, 'bash')
   assert.equal(live.entries, 3)
-  assert.equal(live.elapsedMs, 65_000)
+  assert.equal(live.elapsedMs, 8_000)
   assertRunningPlaque(renderPlaque(target, nowMs))
 })
 
 await test('running final gate: clicking the plaque opens a live modal with status, elapsed, reasoning and tool trace', () => {
   const target = runningRun()
-  const nowMs = Date.parse('2026-12-22T18:01:05.000Z')
+  const nowMs = Date.parse('2026-12-22T18:00:08.000Z')
   assertRunningModal(renderDetails(target, nowMs))
 })
 
@@ -178,4 +178,22 @@ await test('long live trace: modal renders the latest 16 records inline with a n
   assert.match(modal, /записей: 22/)
   assert.match(modal, /Запись рассуждения 22/)
   assert.doesNotMatch(modal, /Запись рассуждения 1</, 'oldest entries are omitted from the inline list')
+})
+
+await test('silent final gate: stale trace shows a silence warning in plaque and modal; fresh trace does not', () => {
+  const target = runningRun()
+  const staleNow = Date.parse('2026-12-22T18:01:00.000Z')
+  assert.equal(finalGateLiveView(target, staleNow).silenceMs, 57_000)
+  const stalePlaque = renderPlaque(target, staleNow)
+  assert.match(stalePlaque, /data-silent="true"/)
+  assert.match(stalePlaque, /молчит 57 с \(последний шаг 3 · инструмент bash\)/)
+  const staleModal = renderDetails(target, staleNow)
+  assert.match(staleModal, /data-final-silent="true"/)
+  assert.match(staleModal, /Нет новых событий 57 с \(последний шаг 3 · инструмент bash\)/)
+  assert.match(staleModal, /таймаутом ревьюера/)
+  const freshNow = Date.parse('2026-12-22T18:00:08.000Z')
+  const freshPlaque = renderPlaque(target, freshNow)
+  assert.doesNotMatch(freshPlaque, /data-silent="true"/)
+  assert.match(freshPlaque, /Модель финального гейта проверяет результат/)
+  assert.doesNotMatch(renderDetails(target, freshNow), /data-final-silent="true"/)
 })

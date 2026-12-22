@@ -881,6 +881,7 @@ export class OrchestratorService extends Service {
         } catch (error) {
           if (signal.aborted || isCancelledRun(run)) return false
           resolved = { ok: false, errors: ['final reviewer failed: ' + errorMessage(error)] }
+          if (/timeout/i.test(errorMessage(error))) break
         }
       }
       if (signal.aborted || isCancelledRun(run)) return false
@@ -1083,7 +1084,6 @@ export class OrchestratorService extends Service {
   // ---------------------------------------------------------------------
   // Teamlead chat: a normal chat message starts an orchestrated run
   // ---------------------------------------------------------------------
-
   private chatDeps(): ReturnType<typeof buildChatDeps> {
     return buildChatDeps({
       chatStore: this.chatStore,

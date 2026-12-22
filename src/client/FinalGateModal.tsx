@@ -179,7 +179,7 @@ function ModalContent({ active, state, run, gate, t, lang, actions, onCancelRun,
 }): ReactElement {
   return (
     <>
-      <p className="orch-final-plain" data-final-plain="true">{finalGateBrief(run, gate, t)}</p>
+      <p className="orch-final-plain" data-final-plain="true">{finalGateBrief(run, gate, t, now)}</p>
       {active ? (
         <FinalGateLivePanel state={state} run={run} t={t} lang={lang} {...(now !== undefined ? { nowMs: now } : {})} onCancelRun={onCancelRun} onOpenTrace={onOpenTrace} />
       ) : (

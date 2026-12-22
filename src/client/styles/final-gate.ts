@@ -35,6 +35,8 @@ export const FINAL_GATE_CSS = `
 .orch-final-trace-meta { font-size: 10px; line-height: 1.4; color: var(--orch-ink-3); overflow-wrap: anywhere; }
 .orch-final-trace-list { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 .orch-final-modal[data-final-running="true"] { width: min(980px, 100%); }
+.orch-final[data-silent="true"] { border-color: var(--orch-warn-border); }
+.orch-final-silent { border-color: var(--orch-warn-border); background: var(--orch-warn-bg); color: var(--orch-ink); }
 
 .orch-final-compact {
   display: flex;

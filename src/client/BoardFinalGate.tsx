@@ -2,7 +2,7 @@
 import { useState, type ReactElement } from 'react'
 import type { OrchestratorState, Run } from '../core/types.ts'
 import { FINAL_ICON, finalGateView, type FinalGateModel } from './board-model.ts'
-import { finalGatePhase } from './final-gate-live.ts'
+import { finalGateLiveView, finalGatePhase } from './final-gate-live.ts'
 import { finalGateBrief } from './final-gate-brief.ts'
 import { BoardFinalGateModal } from './FinalGateModal.tsx'
 import { Icon } from './icons.tsx'
@@ -61,11 +61,13 @@ export function BoardFinalGate({ state, run, t, lang, actions, onCancelRun, nowM
   const phase = finalGatePhase(run)
   const active = phase !== 'idle'
   const title = plaqueTitle(phase, gate, t)
-  const brief = finalGateBrief(run, gate, t)
+  const live = finalGateLiveView(run, nowMs)
+  const brief = finalGateBrief(run, gate, t, nowMs)
+  const silent = phase === 'running' && live.silenceMs !== undefined && live.silenceMs >= 20_000
   const prLink = reviewLinkOf(gate)
   return (
     <>
-      <section className="orch-final orch-final-compact" data-state={gate.state} data-running={active ? 'true' : undefined} aria-label={t('run.finalGate')} aria-busy={active ? 'true' : undefined}>
+      <section className="orch-final orch-final-compact" data-state={gate.state} data-running={active ? 'true' : undefined} data-silent={silent ? 'true' : undefined} aria-label={t('run.finalGate')} aria-busy={active ? 'true' : undefined}>
         <PlaqueTrigger active={active} state={gate.state} title={title} brief={brief} onOpen={() => { setOpen(true) }} />
         {prLink !== undefined ? (
           <a className="orch-btn orch-btn-secondary orch-btn-sm" href={prLink} target="_blank" rel="noopener noreferrer" data-open-pr="true">
