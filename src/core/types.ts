@@ -397,6 +397,7 @@ export type RunEventType =
   | 'task.failed'
   | 'task.cancelled'
   | 'run.final_review_started'
+  | 'run.final_review_progress'
   | 'run.final_reviewed'
   | 'run.completed'
   | 'run.needs_human'
@@ -437,6 +438,8 @@ export interface Run {
   finalReview: FinalReviewPolicy
   finalReviewRecord?: Review
   finalReviewDecision?: GateDecision
+  /** Live trace/reasoning of the final delivery gate reviewer (live DSH only). */
+  finalReviewTrace?: import('./agent-trace.ts').AgentTrace | undefined
   /** Small PR delivery / human gate state (live git coder runs). */
   delivery?: import('./delivery.ts').RunDelivery
   /** Model tokens/activity across all tasks and the final gate (live DSH only). */

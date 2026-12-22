@@ -64,6 +64,8 @@ export interface FinalReviewInput {
   cwd?: string
   /** Incremental token/activity deltas observed from the child activation (live DSH only). */
   onUsage?: (usage: ModelUsage) => void
+  /** Incremental reasoning/tool trace observed from the child activation (live DSH only). */
+  onTrace?: (event: import('../core/agent-trace.ts').AgentTraceEvent) => void
   /** User comments posted to the lead while the run is in progress. */
   comments?: string[]
 }

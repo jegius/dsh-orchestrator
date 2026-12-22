@@ -24,8 +24,8 @@ export interface TaskUsageHandle {
 
 export interface RunUsageHandle {
   forTask: (task: Task) => TaskUsageHandle
-  /** Final delivery gate for this run. */
-  final: () => UsageSink
+  /** Final delivery gate for this run (trace is appended to run.finalReviewTrace). */
+  final: (roleId: string) => UsageSink & TraceSink
 }
 
 /**
@@ -63,7 +63,7 @@ export function createRunUsageHandle(run: Run): RunUsageHandle {
         },
       }
     },
-    final: (): UsageSink => {
+    final: (roleId: string): UsageSink & TraceSink => {
       let local: ModelUsage | undefined
       return {
         record: (usage: ModelUsage): void => {
@@ -71,6 +71,9 @@ export function createRunUsageHandle(run: Run): RunUsageHandle {
           mergeRun(usage)
         },
         take: () => local,
+        trace: (event: AgentTraceEvent): void => {
+          run.finalReviewTrace = appendAgentTrace(run.finalReviewTrace, { stage: 'review', roleId }, event)
+        },
       }
     },
   }

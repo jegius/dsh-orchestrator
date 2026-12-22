@@ -1,6 +1,41 @@
 /** Orchestrator canvas styles — compact final-gate plaque and details modal. */
 export const FINAL_GATE_CSS = `
 /* Compact final-gate plaque + details modal */
+.orch-final[data-state="active"] {
+  border-color: var(--orch-accent-border);
+  background: color-mix(in srgb, var(--orch-accent-soft) 72%, var(--orch-surface));
+}
+.orch-final-plaque-trigger {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 10px;
+}
+.orch-final-plaque-trigger:hover .orch-final-plaque-title { text-decoration: underline; text-underline-offset: 2px; }
+.orch-final-plaque-trigger:focus-visible { outline: 2px solid var(--orch-focus); outline-offset: 2px; }
+.orch-final-plaque-trigger .orch-final-brief { display: block; }
+.orch-final-compact[data-running="true"] .orch-final-icon { color: var(--orch-accent-strong); }
+.orch-final-live { display: flex; flex-direction: column; gap: 10px; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--orch-accent-border); background: color-mix(in srgb, var(--orch-accent-soft) 55%, var(--orch-surface)); }
+.orch-final-live-status { display: flex; align-items: flex-start; gap: 9px; }
+.orch-final-live-spin { flex: none; display: inline-flex; margin-top: 1px; color: var(--orch-accent-strong); }
+.orch-final-live-status-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.orch-final-live-status-text strong { font-size: 12.5px; line-height: 1.35; color: var(--orch-ink); }
+.orch-final-live-meta { font-size: 10.5px; line-height: 1.45; color: var(--orch-ink-2); overflow-wrap: anywhere; }
+.orch-final-trace { display: flex; flex-direction: column; gap: 7px; padding: 10px 11px; border-radius: 12px; border: 1px solid var(--orch-line); background: var(--orch-surface); }
+.orch-final-trace-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.orch-final-trace-meta { font-size: 10px; line-height: 1.4; color: var(--orch-ink-3); overflow-wrap: anywhere; }
+.orch-final-trace-list { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.orch-final-modal[data-final-running="true"] { width: min(980px, 100%); }
+
 .orch-final-compact {
   display: flex;
   align-items: flex-start;

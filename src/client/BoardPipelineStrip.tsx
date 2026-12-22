@@ -33,7 +33,7 @@ export function BoardPipelineStrip({ stages, t }: BoardPipelineStripProps): Reac
               title={stage.title}
             >
               <span className="orch-stage-icon">
-                <Icon name={stage.icon} size={11} />
+                <Icon name={stage.icon} size={11} className={stage.kind === 'final' && stage.state === 'active' ? 'orch-spin' : undefined} />
               </span>
               <span className="orch-stage-body">
                 <span className="orch-stage-name">{stage.name}</span>

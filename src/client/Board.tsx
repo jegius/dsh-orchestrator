@@ -54,7 +54,7 @@ export function BoardView({
     <div className="orch-board-view" data-detail={detailOpen ? 'true' : undefined}>
       <div className="orch-board-scroll">
         <RunBanner state={state} run={run} t={t} lang={lang} nowMs={nowMs} onCancelRun={onCancelRun} onOpenArtifacts={onOpenArtifacts} />
-        <BoardFinalGate state={state} run={run} t={t} lang={lang} actions={finalGate} onCancelRun={onCancelRun} />
+        <BoardFinalGate state={state} run={run} t={t} lang={lang} actions={finalGate} onCancelRun={onCancelRun} nowMs={nowMs} />
         {run.tasks.length === 0 ? (
           <div className="orch-board-empty" role="status">
             <Icon name="layers" size={22} />

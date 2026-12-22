@@ -3,6 +3,7 @@
  *
  * Split from src/client/model.ts; re-exported by that barrel.
  */
+import { finalGatePhase } from '../final-gate-live.ts'
 import type { StringKey } from '../strings.ts'
 import { humanGatePending } from '../../core/delivery.ts'
 import type { GateOutcome, OrchestratorState, PlaybookSummary, Run, Task } from '../../core/types.ts'
@@ -59,6 +60,7 @@ const OUTCOME_STATES: Record<GateOutcome, StageState> = {
 function finalStageState(run: Run): StageState {
   if (run.status === 'completed') return 'done'
   if (run.status === 'failed' || run.status === 'needs_human') return 'attention'
+  if (finalGatePhase(run) !== 'idle') return 'active'
   const outcome = finalGateOutcome(run)
   return outcome === undefined ? 'pending' : OUTCOME_STATES[outcome]
 }
@@ -127,8 +129,16 @@ function humanGateSummaryKey(run: Run): StringKey | undefined {
   return undefined
 }
 
+function activeGateKey(run: Run): StringKey | undefined {
+  const phase = finalGatePhase(run)
+  if (phase === 'running') return 'run.finalGateRunning'
+  return phase === 'preparing' ? 'run.finalGatePreparing' : undefined
+}
+
 export function finalGateSummaryKey(run: Run): StringKey {
   if (manualFinalAcceptance(run) !== undefined) return 'run.finalGateManual'
+  const activeKey = activeGateKey(run)
+  if (activeKey !== undefined) return activeKey
   const humanGateKey = humanGateSummaryKey(run)
   if (humanGateKey !== undefined) return humanGateKey
   const outcome = finalGateOutcome(run)

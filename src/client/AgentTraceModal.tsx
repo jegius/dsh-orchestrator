@@ -12,7 +12,7 @@ import { TraceEntryBody } from './TraceEntryBody.tsx'
 import { clip } from './model.ts'
 
 export interface AgentTraceModalProps {
-  task: Task
+  task: Pick<Task, 'key' | 'title'>
   trace: AgentTrace | undefined
   copy: AgentTraceCopy
   onClose: () => void

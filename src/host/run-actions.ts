@@ -255,6 +255,7 @@ async function retryFinalGateAction(context: ActionContext): Promise<Run> {
   run.finishedAt = undefined
   run.statusReason = undefined
   delete run.finalReviewRecord
+  delete run.finalReviewTrace
   delete run.finalReviewDecision
   deps.emit(run, 'run.final_gate_retry', 'Manual retry of the final gate' + (reason ? ' (' + clip(reason, 160) + ')' : ''), undefined, { reason: reason || null })
   await deps.persist(run)

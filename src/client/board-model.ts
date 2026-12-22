@@ -22,6 +22,7 @@ import {
   type RunStats,
   type StageState,
 } from './model.ts'
+import { finalGatePhase } from './final-gate-live.ts'
 import { stageLabel, type StringKey, type Translate } from './strings.ts'
 
 const STAGE_STATE_KEY: Record<StageState, StringKey> = {
@@ -42,7 +43,7 @@ const STAGE_ICON: Record<StageState, IconName> = {
 
 export const FINAL_ICON: Record<StageState, IconName> = {
   done: 'check',
-  active: 'play',
+  active: 'rotate',
   attention: 'alert',
   changes: 'rotate',
   pending: 'shield',
@@ -58,6 +59,8 @@ export const ROUTE_ICON: Record<string, IconName> = {
 /** Count copy for a pipeline stage: final-gate verdict, done/total, or empty. */
 export function stageCountLabel(stage: PipelineStage, run: Run, t: Translate): string {
   if (stage.kind === 'final') {
+    const phase = finalGatePhase(run)
+    if (phase !== 'idle') return t(phase === 'running' ? 'run.finalGateRunning' : 'run.finalGatePreparing')
     const outcome = finalGateOutcome(run)
     if (outcome === 'pass') return t('card.verdict.pass')
     if (outcome === 'revise') return t('card.verdict.revise')

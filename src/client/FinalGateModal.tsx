@@ -1,8 +1,11 @@
 /** Final-gate details modal: full verdict, findings/checks/criteria, PR human gate and human actions (accept/retry/approve/cancel). */
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import type { OrchestratorState, Run } from '../core/types.ts'
+import { AgentTraceModal } from './AgentTraceModal.tsx'
 import { FINAL_ICON, finalGateReasonState, type FinalGateModel } from './board-model.ts'
 import { finalGateBrief } from './final-gate-brief.ts'
+import { finalGateLiveView, finalGatePhase, finalGateRoleLabel, finalGateTraceCopy } from './final-gate-live.ts'
+import { FinalGateLivePanel, FinalGateTraceSection } from './FinalGateTrace.tsx'
 import { useDialogFocus } from './dialog.ts'
 import { Icon } from './icons.tsx'
 import { formatDateTime } from './model.ts'
@@ -20,6 +23,7 @@ export interface BoardFinalGateModalProps {
   actions: FinalGateActions
   onCancelRun: () => Promise<boolean>
   onClose: () => void
+  nowMs?: number
 }
 
 function ManualNote({ reason, t }: { reason: string; t: Translate }): ReactElement {
@@ -119,7 +123,7 @@ function FinalGateDecision({ run, t, actions, onCancelRun }: { run: Run; t: Tran
   )
 }
 
-function FinalGateBody({ state, run, gate, t, lang, actions, onCancelRun }: {
+function FinalGateBody({ state, run, gate, t, lang, actions, onCancelRun, nowMs, onOpenTrace }: {
   state: OrchestratorState
   run: Run
   gate: FinalGateModel
@@ -127,6 +131,8 @@ function FinalGateBody({ state, run, gate, t, lang, actions, onCancelRun }: {
   lang: Lang
   actions: FinalGateActions
   onCancelRun: () => Promise<boolean>
+  nowMs?: number
+  onOpenTrace: () => void
 }): ReactElement {
   return (
     <div className="orch-final-body">
@@ -137,13 +143,62 @@ function FinalGateBody({ state, run, gate, t, lang, actions, onCancelRun }: {
       {gate.canAccept ? <FinalGateDecision run={run} t={t} actions={actions} onCancelRun={onCancelRun} /> : null}
       <ResolveTasksHint run={run} gate={gate} t={t} />
       {gate.review !== undefined ? <ReviewBody review={gate.review} state={state} t={t} lang={lang} showCriteria /> : null}
+      <FinalGateTraceSection state={state} run={run} t={t} lang={lang} {...(nowMs !== undefined ? { nowMs } : {})} onOpenTrace={onOpenTrace} />
     </div>
   )
 }
 
-/** Full final-gate description and human actions in a scrollable, accessible modal. */
-export function BoardFinalGateModal({ state, run, gate, t, lang, actions, onCancelRun, onClose }: BoardFinalGateModalProps): ReactElement {
+function ModalHeader({ active, phase, gate, t, onClose }: { active: boolean; phase: ReturnType<typeof finalGatePhase>; gate: FinalGateModel; t: Translate; onClose: () => void }): ReactElement {
+  const title = active ? t(phase === 'running' ? 'run.finalGateRunningTitle' : 'run.finalGatePreparing') : t('run.finalGateModalTitle')
+  const sub = active ? t(phase === 'running' ? 'run.finalGateRunningSub' : 'run.finalGateLivePreparing') : t(gate.summaryKey)
+  return (
+    <div className="orch-modal-head">
+      <span className="orch-settings-icon"><Icon name={active ? 'rotate' : FINAL_ICON[gate.state]} size={15} className={active ? 'orch-spin' : undefined} /></span>
+      <div className="orch-modal-head-text">
+        <h2 className="orch-modal-title" id="orch-final-modal-title">{title}</h2>
+        <p className="orch-modal-sub">{sub}</p>
+      </div>
+      <button type="button" className="orch-icon-btn" onClick={onClose} aria-label={t('run.finalGateClose')} title={t('run.finalGateClose')} data-autofocus>
+        <Icon name="x" size={14} />
+      </button>
+    </div>
+  )
+}
+
+function ModalContent({ active, state, run, gate, t, lang, actions, onCancelRun, now, onOpenTrace }: {
+  active: boolean
+  state: OrchestratorState
+  run: Run
+  gate: FinalGateModel
+  t: Translate
+  lang: Lang
+  actions: FinalGateActions
+  onCancelRun: () => Promise<boolean>
+  now: number | undefined
+  onOpenTrace: () => void
+}): ReactElement {
+  return (
+    <>
+      <p className="orch-final-plain" data-final-plain="true">{finalGateBrief(run, gate, t)}</p>
+      {active ? (
+        <FinalGateLivePanel state={state} run={run} t={t} lang={lang} {...(now !== undefined ? { nowMs: now } : {})} onCancelRun={onCancelRun} onOpenTrace={onOpenTrace} />
+      ) : (
+        <FinalGateBody state={state} run={run} gate={gate} t={t} lang={lang} actions={actions} onCancelRun={onCancelRun} {...(now !== undefined ? { nowMs: now } : {})} onOpenTrace={onOpenTrace} />
+      )}
+    </>
+  )
+}
+
+/** Full final-gate description, live reasoning, human actions and trace browser in an accessible modal. */
+export function BoardFinalGateModal({ state, run, gate, t, lang, actions, onCancelRun, onClose, nowMs }: BoardFinalGateModalProps): ReactElement {
   const modalRef = useRef<HTMLDivElement | null>(null)
+  const [traceOpen, setTraceOpen] = useState(false)
+  const phase = finalGatePhase(run)
+  const active = phase !== 'idle'
+  const live = finalGateLiveView(run, nowMs)
+  const role = finalGateRoleLabel(state, live.roleId)
+  const traceCopy = finalGateTraceCopy(lang, t, role)
+  const traceTask = { key: 'final-gate', title: t('run.finalGateTraceModalSubtitle', { role }) }
   useDialogFocus(modalRef)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -155,24 +210,18 @@ export function BoardFinalGateModal({ state, run, gate, t, lang, actions, onCanc
     window.addEventListener('keydown', onKeyDown, true)
     return () => { window.removeEventListener('keydown', onKeyDown, true) }
   }, [onClose])
+  const openTrace = (): void => { setTraceOpen(true) }
   return (
-    <div className="orch-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
-      <div className="orch-modal orch-final-modal" role="dialog" aria-modal="true" aria-labelledby="orch-final-modal-title" ref={modalRef}>
-        <div className="orch-modal-head">
-          <span className="orch-settings-icon"><Icon name={FINAL_ICON[gate.state]} size={15} /></span>
-          <div className="orch-modal-head-text">
-            <h2 className="orch-modal-title" id="orch-final-modal-title">{t('run.finalGateModalTitle')}</h2>
-            <p className="orch-modal-sub">{t(gate.summaryKey)}</p>
+    <>
+      <div className="orch-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
+        <div className="orch-modal orch-final-modal" role="dialog" aria-modal="true" aria-labelledby="orch-final-modal-title" data-final-running={active ? 'true' : undefined} ref={modalRef}>
+          <ModalHeader active={active} phase={phase} gate={gate} t={t} onClose={onClose} />
+          <div className="orch-final-modal-body">
+            <ModalContent active={active} state={state} run={run} gate={gate} t={t} lang={lang} actions={actions} onCancelRun={onCancelRun} now={nowMs} onOpenTrace={openTrace} />
           </div>
-          <button type="button" className="orch-icon-btn" onClick={onClose} aria-label={t('run.finalGateClose')} title={t('run.finalGateClose')} data-autofocus>
-            <Icon name="x" size={14} />
-          </button>
-        </div>
-        <div className="orch-final-modal-body">
-          <p className="orch-final-plain" data-final-plain="true">{finalGateBrief(run, gate, t)}</p>
-          <FinalGateBody state={state} run={run} gate={gate} t={t} lang={lang} actions={actions} onCancelRun={onCancelRun} />
         </div>
       </div>
-    </div>
+      {traceOpen ? <AgentTraceModal task={traceTask} trace={run.finalReviewTrace} copy={traceCopy} onClose={() => { setTraceOpen(false) }} /> : null}
+    </>
   )
 }

@@ -94,6 +94,7 @@ import { createChatSession as createChatSessionOp, selectChatSession as selectCh
 import { buildChatDeps } from './chat-wiring.ts'
 import { openToolPrForRun } from './tool-pr.ts'
 import { createRunUsageHandle } from './run-usage.ts'
+import { createFinalGateRuntime } from './final-gate-runtime.ts'
 import { createTaskProgress } from './task-progress.ts'
 import { effectiveRoleForTask, recoverStalledTask } from './stall-recovery.ts'
 import { recoverRunsOnBoot } from './boot-recovery.ts'
@@ -854,7 +855,7 @@ export class OrchestratorService extends Service {
       }
       const skills = this.skillsFor([...finalPolicy.skillIds, ...(role.reviewSkillIds ?? role.skillIds)])
       const runner = this.runnerFor(run)
-      const finalUsage = createRunUsageHandle(run).final()
+      const finalGate = createFinalGateRuntime({ run, roleId: role.id, emit: (type, message, data) => { this.emit(run, type, message, undefined, data) }, persist: () => this.persist(run) })
       let resolved: { ok: true; review: Review } | { ok: false; errors: string[] } | undefined
       for (let attempt = 1; attempt <= 2; attempt++) {
         this.emit(run, 'run.final_review_started', copy.final.gateStart(role.id, attempt > 1), undefined, { attempt })
@@ -867,7 +868,7 @@ export class OrchestratorService extends Service {
               skills,
               signal: reviewSignal,
               ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
-              onUsage: finalUsage.record,
+              onUsage: finalGate.onUsage, onTrace: finalGate.onTrace,
               comments: this.chatStore.commentsForRun(run.id),
             })
           })
@@ -892,7 +893,7 @@ export class OrchestratorService extends Service {
         this.notifyWaiters(run.id)
         return false
       }
-      const finalTokens = finalUsage.take()
+      const finalTokens = finalGate.take()
       if (finalTokens !== undefined) resolved.review.usage = finalTokens
       if (await deferFinalForReviewerFollowUps({ run, roles: this.store.getRoles(), reviewerRoleId: role.id, review: resolved.review, now: nowIso(), emit: (type, message, _taskId, data) => { this.emit(run, type, message, undefined, data) }, persist: () => this.persist(run) })) return true
       const decision = recordFinalReview(run, resolved.review, nowIso())

@@ -1,6 +1,7 @@
 /** Compact, plain-language final-gate brief for the board plaque (always <= 500 characters); full details go to the modal. */
 import type { Review, Run } from '../core/types.ts'
 import type { Translate } from './strings.ts'
+import { finalGateLiveView, finalGatePhase } from './final-gate-live.ts'
 import type { FinalGateModel } from './board-model.ts'
 
 export const FINAL_GATE_BRIEF_MAX = 500
@@ -64,6 +65,15 @@ function humanGateBrief(gate: FinalGateModel, t: Translate): string | undefined 
   return t('run.finalGateBriefHumanGate', { prs: gate.prs.length, base: gate.baseBranch })
 }
 
+function activeBrief(run: Run, t: Translate): string | undefined {
+  const phase = finalGatePhase(run)
+  if (phase === 'idle') return undefined
+  if (phase === 'preparing') return t('run.finalGateBriefPreparing')
+  const live = finalGateLiveView(run)
+  if (live.entries === 0 && live.step === undefined) return t('run.finalGateBriefPreparing')
+  return t('run.finalGateBriefRunning', { step: live.step ?? '—', tool: live.tool ?? '—', entries: live.entries })
+}
+
 function completedBrief(run: Run, gate: FinalGateModel, t: Translate): string {
   if (run.status !== 'completed') return ''
   if (gate.manualReason !== undefined) return t('run.finalGateBriefManual', { reason: clipBriefText(sanitizeBriefText(gate.manualReason), 380) })
@@ -86,7 +96,7 @@ function needsHumanBrief(run: Run, gate: FinalGateModel, t: Translate): string {
 
 /** Compact plaque description: plain language, always <= 500 characters; full verdict/findings stay in the modal. */
 export function finalGateBrief(run: Run, gate: FinalGateModel, t: Translate): string {
-  const draft = firstNonEmpty(completedBrief(run, gate, t), humanGateBrief(gate, t), needsHumanBrief(run, gate, t))
+  const draft = firstNonEmpty(activeBrief(run, t), completedBrief(run, gate, t), humanGateBrief(gate, t), needsHumanBrief(run, gate, t))
   const text = sanitizeBriefText(draft)
   return clipBriefText(text !== '' ? text : t('run.finalGateBriefGeneric'), FINAL_GATE_BRIEF_MAX)
 }

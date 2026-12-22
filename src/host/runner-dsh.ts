@@ -245,6 +245,7 @@ export class DshSubagentAdapter implements ExecutionAdapter {
       signal: input.signal,
       outputSchema: REVIEW_OUTPUT_SCHEMA,
       ...(input.onUsage !== undefined ? { onUsage: input.onUsage } : {}),
+      ...(input.onTrace !== undefined ? { onTrace: input.onTrace } : {}),
     })
     return {
       ...(result.structured !== undefined ? { payload: result.structured } : {}),

@@ -125,6 +125,14 @@ export const PIPELINE_CSS = `
 .orch-stage[data-kind="final"] .orch-stage-icon {
   background: var(--orch-surface-3);
 }
+.orch-stage[data-kind="final"][data-state="active"] {
+  border-color: var(--orch-accent-border);
+  background: color-mix(in srgb, var(--orch-accent-soft) 55%, var(--orch-surface));
+}
+.orch-stage[data-kind="final"][data-state="active"] .orch-stage-icon {
+  background: var(--orch-accent-soft);
+  color: var(--orch-accent-strong);
+}
 .orch-stage-arrow {
   display: inline-flex;
   align-items: center;

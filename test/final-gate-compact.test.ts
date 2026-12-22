@@ -113,7 +113,7 @@ await test('plaque is compact (<=500 chars) while the modal contains the full ve
   assert.match(plaque, /aria-haspopup="dialog"/)
   assert.match(plaque, /Подробнее/)
   assert.doesNotMatch(plaque, /<details|<textarea/)
-  const briefMatch = /<p class="orch-final-brief">([\s\S]*?)<\/p>/.exec(plaque)
+  const briefMatch = /class="orch-final-brief">([\s\S]*?)<\/(?:p|span)>/.exec(plaque)
   assert.ok(briefMatch !== null, 'plaque brief rendered')
   const brief = briefMatch[1] ?? ''
   assert.ok(charLength(brief) <= FINAL_GATE_BRIEF_MAX)

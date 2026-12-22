@@ -21,6 +21,7 @@ import { TEAM_EN, TEAM_RU } from './strings/team.ts'
 import { SKILLS_EN, SKILLS_RU } from './strings/skills.ts'
 import { SETTINGS_EN, SETTINGS_RU } from './strings/settings.ts'
 import { COMMON_EN, COMMON_RU } from './strings/common.ts'
+import { FINAL_GATE_LIVE_EN, FINAL_GATE_LIVE_RU } from './strings/final-gate-live.ts'
 
 export type Lang = 'ru' | 'en'
 
@@ -37,6 +38,7 @@ export const EN = {
   ...SKILLS_EN,
   ...SETTINGS_EN,
   ...COMMON_EN,
+  ...FINAL_GATE_LIVE_EN,
 } as const
 
 export type StringKey = keyof typeof EN
@@ -54,6 +56,7 @@ export const RU: Record<StringKey, string> = {
   ...SKILLS_RU,
   ...SETTINGS_RU,
   ...COMMON_RU,
+  ...FINAL_GATE_LIVE_RU,
 }
 
 export const DICTIONARIES: Record<Lang, Record<StringKey, string>> = { en: EN, ru: RU }
