@@ -11,6 +11,7 @@ const SAFE_PATHS: ReadonlySet<string> = new Set([
   'auth status', 'status', 'help',
 ])
 const PATH_VALUE_OPTIONS: ReadonlySet<string> = new Set(['-R', '--repo', '--hostname'])
+const BACKLOG_ISSUE_ACTIONS: ReadonlySet<string> = new Set(['create', 'edit', 'comment', 'close', 'reopen'])
 const API_WRITE_OPTIONS: ReadonlySet<string> = new Set(['-f', '--raw-field', '-F', '--field', '--input'])
 
 function optionName(arg: string): string {
@@ -49,19 +50,25 @@ function apiReadOnly(args: readonly string[]): boolean {
   return !args.some(arg => arg === 'graphql' || arg.startsWith('graphql?'))
 }
 
-function pathViolation(path: readonly string[], args: readonly string[], help: boolean): string | undefined {
-  if (help) return undefined
+function pathViolation(path: readonly string[], args: readonly string[], allowIssueWrites: boolean): string | undefined {
   if (path[0] === 'api') return apiReadOnly(args) ? undefined : 'gh api may only perform read-only GET requests'
   const key = path.join(' ')
   if (SAFE_PATHS.has(key)) return undefined
+  if (allowIssueWrites && path[0] === 'issue' && path[1] !== undefined && BACKLOG_ISSUE_ACTIONS.has(path[1])) return undefined
   return key === '' ? 'unrecognized gh command' : 'gh write/mutating command'
 }
 
-/** Return a violation reason when a gh invocation is not a known read-only inspection; undefined when allowed. */
-export function ghReadOnlyViolation(args: readonly string[]): string | undefined {
+export interface GhPolicyOptions {
+  /** Planning/lead-review backlog work may create/edit/comment/close/reopen GitHub issues (still no PR/repo/api writes). */
+  allowIssueWrites?: boolean
+}
+
+/** Return a violation reason when a gh invocation is not allowed; undefined when allowed (read-only by default, optional backlog issue writes). */
+export function ghReadOnlyViolation(args: readonly string[], options: GhPolicyOptions = {}): string | undefined {
   const help = args.some(arg => isHelpFlag(arg) || arg === '--version' || arg === 'version')
   if (help) return undefined
+  const allowIssueWrites = options.allowIssueWrites === true
   const path = ghPath(args)
   if (path[0] === 'api') return pathViolation(path, args.slice(args.indexOf('api') + 1), false)
-  return pathViolation(path, args, false)
+  return pathViolation(path, args, allowIssueWrites)
 }

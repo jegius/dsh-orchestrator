@@ -1,6 +1,7 @@
 /** Design-stage read-only inspection for gh and common shell probes (env/command/printenv): no false positives, writes stay blocked. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { AgentTraceEvent } from '../src/core/agent-trace.ts'
 import { bashViolation, executionViolation } from '../src/core/execution-guard.ts'
 
 const ALLOWED = [
@@ -39,6 +40,29 @@ await test('planning trace: gh issue list and git/read-only probes pass executio
     const event = { id: 't1', kind: 'tool_call' as const, at: '2026-12-22T20:36:54.000Z', stage: 'author' as const, roleId: 'teamlead', toolName: 'bash', arguments: JSON.stringify({ command }) }
     assert.equal(executionViolation(event, 'planning', []), undefined, command)
   }
-  const write = { id: 't1', kind: 'tool_call' as const, at: '2026-12-22T20:36:54.000Z', stage: 'author' as const, roleId: 'teamlead', toolName: 'bash', arguments: JSON.stringify({ command: 'gh issue create --title x' }) }
+  const write = { id: 't1', kind: 'tool_call' as const, at: '2026-12-22T20:36:54.000Z', stage: 'author' as const, roleId: 'teamlead', toolName: 'bash', arguments: JSON.stringify({ command: 'gh pr merge 1' }) }
   assert.match(executionViolation(write, 'planning', []) ?? '', /gh write\/mutating/)
+})
+
+await test('GitHub backlog writes: plan/lead_review may create/edit/comment/close issues; analysis/architecture and PR/repo/api writes stay blocked', () => {
+  const event = (command: string): AgentTraceEvent => ({ kind: 'tool_call', toolName: 'bash', arguments: JSON.stringify({ command }) })
+  const backlog = [
+    'gh issue create --title "Backlog: README" --body "..."',
+    'gh issue create --title x --label backlog -R owner/repo',
+    'gh issue edit 12 --add-label backlog',
+    'gh issue comment 12 -b "planned"',
+    'gh issue close 12',
+    'gh issue reopen 12',
+  ]
+  for (const command of backlog) {
+    assert.equal(executionViolation(event(command), 'planning', []), undefined, 'planning: ' + command)
+    assert.equal(executionViolation(event(command), 'lead_review', []), undefined, 'lead_review: ' + command)
+    assert.ok(bashViolation(command) !== undefined, 'bare bashViolation stays read-only: ' + command)
+  }
+  for (const stage of ['analysis', 'architecture']) {
+    assert.match(executionViolation(event('gh issue create --title x'), stage, []) ?? '', /gh write\/mutating/, stage)
+  }
+  for (const command of ['gh pr create --title x', 'gh pr merge 1', 'gh repo delete owner/repo', 'gh release create v1', 'gh api -X POST repos/owner/repo/issues', 'gh issue delete 12']) {
+    assert.ok(executionViolation(event(command), 'planning', []) !== undefined, 'blocked even at planning: ' + command)
+  }
 })

@@ -165,19 +165,24 @@ function isRoutedCommand(base: string): boolean {
   return READ_ONLY_COMMANDS.has(base) || base === 'tee' || base === 'cp' || base === 'mv' || base === 'rm'
 }
 
-function extraCommandViolation(base: string, args: readonly string[]): string | undefined {
+function extraCommandViolation(base: string, args: readonly string[], allowGhWrites: boolean): string | undefined {
   if (base === 'env') return envViolation(args)
   if (base === 'git') return gitReadOnlyViolation(args)
-  return base === 'gh' ? ghReadOnlyViolation(args) : undefined
+  return base === 'gh' ? ghReadOnlyViolation(args, { allowIssueWrites: allowGhWrites }) : undefined
 }
 
-function commandSpecificViolation(base: string, args: readonly string[], segment: string, scopes: readonly string[]): string | undefined {
+interface CommandContext {
+  scopes: readonly string[]
+  allowGhWrites: boolean
+}
+
+function commandSpecificViolation(base: string, args: readonly string[], segment: string, context: CommandContext): string | undefined {
   if (base === 'awk') return awkViolation(segment)
-  if (base === 'sed') return sedViolation(args, scopes)
+  if (base === 'sed') return sedViolation(args, context.scopes)
   if (base === 'find') return findViolation(args)
-  if (base === 'tee') return teeViolation(args, scopes)
-  if (base === 'cp' || base === 'mv' || base === 'rm') return scopedFileOpViolation(base, args, scopes)
-  return extraCommandViolation(base, args)
+  if (base === 'tee') return teeViolation(args, context.scopes)
+  if (base === 'cp' || base === 'mv' || base === 'rm') return scopedFileOpViolation(base, args, context.scopes)
+  return extraCommandViolation(base, args, context.allowGhWrites)
 }
 
 /** Read-only environment probe: tool --version / -v / -V only; never -e, a script file or a subcommand. */
@@ -201,17 +206,17 @@ function envViolation(args: readonly string[]): string | undefined {
 const FLOW_SEGMENT = /^(?:for\s+[A-Za-z_][A-Za-z0-9_]*\s+in(?:\s|$)|(?:while|until)\s+read(?:\s|$)|if\s+|[A-Za-z_][A-Za-z0-9_]*=)/
 
 /** Allow read-only shell flow: for/in over literal words/globs, while read, if <inspection>, variable assignments. */
-function shellFlowViolation(rest: string, scopes: readonly string[]): string | undefined {
+function shellFlowViolation(rest: string, scopes: readonly string[], allowGhWrites: boolean): string | undefined {
   if (/^for\s+[A-Za-z_][A-Za-z0-9_]*\s+in(?:\s|$)/.test(rest)) return undefined
   if (/^(?:while|until)\s+read(?:\s|$)/.test(rest)) return undefined
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(rest)) return undefined
-  if (/^if\s+/.test(rest)) return readOnlyToolViolation(rest.slice(3).trim(), scopes)
+  if (/^if\s+/.test(rest)) return readOnlyToolViolation(rest.slice(3).trim(), scopes, allowGhWrites)
   return 'unsupported shell control structure'
 }
 
-function readOnlyToolViolation(segment: string, allowedScopes: readonly string[]): string | undefined {
+function readOnlyToolViolation(segment: string, allowedScopes: readonly string[], allowGhWrites: boolean): string | undefined {
   const trimmedSegment = segment.trim()
-  if (FLOW_SEGMENT.test(trimmedSegment)) return shellFlowViolation(trimmedSegment, allowedScopes)
+  if (FLOW_SEGMENT.test(trimmedSegment)) return shellFlowViolation(trimmedSegment, allowedScopes, allowGhWrites)
   const rest = stripEnvPrefixes(segment)
   const tokens = shellTokens(rest)
   const token = tokens[0] ?? ''
@@ -221,23 +226,23 @@ function readOnlyToolViolation(segment: string, allowedScopes: readonly string[]
   if (SCOPED_WRITE_COMMANDS.has(base)) return scopedWriteViolation(base, scopedPathArgs(args), allowedScopes)
   if (isVersionProbe(base, args)) return undefined
   if (!isRoutedCommand(base)) return 'command "' + base + '" is not in the read-only allowlist (inspection and scoped doc writes only; code execution/tests are blocked; for arithmetic use echo $((...)))'
-  return commandSpecificViolation(base, args, rest, allowedScopes)
+  return commandSpecificViolation(base, args, rest, { scopes: allowedScopes, allowGhWrites })
 }
 
 /** Return a violation reason when a bash command is not allowed; undefined for read-only inspection and scoped doc writes. */
-export function bashViolation(command: string, allowedScopes?: readonly string[]): string | undefined {
+export function bashViolation(command: string, allowedScopes?: readonly string[], allowGhWrites = false): string | undefined {
   const scopes = [...(allowedScopes ?? [])]
   const inspectable = stripFdDuplications(stripShellComments(stripHeredocBodies(command))).trim()
   if (inspectable === '') return 'empty bash command'
   if (/[<>]\(/.test(stripSingleQuoted(inspectable))) return 'process substitution executes code'
   for (const inner of extractSubstitutions(inspectable)) {
-    const problem = bashViolation(inner, scopes)
+    const problem = bashViolation(inner, scopes, allowGhWrites)
     if (problem !== undefined) return 'command substitution executes code (' + problem + ')'
   }
   const redirect = redirectionViolation(inspectable, scopes)
   if (redirect !== undefined) return redirect
   for (const segment of commandSegments(inspectable)) {
-    const problem = readOnlyToolViolation(segment, scopes)
+    const problem = readOnlyToolViolation(segment, scopes, allowGhWrites)
     if (problem !== undefined) return problem
   }
   return undefined
@@ -261,6 +266,7 @@ export function executionViolation(event: AgentTraceEvent, stage: string, allowe
   if (event.toolName !== 'bash') return undefined
   const parsed = parseBashArgs(event.arguments)
   if (parsed.command === undefined) return parsed.error ?? 'bash command could not be inspected'
-  const problem = bashViolation(parsed.command, allowedScopes)
+  const allowGhWrites = stage === 'planning' || stage === 'lead_review'
+  const problem = bashViolation(parsed.command, allowedScopes, allowGhWrites)
   return problem === undefined ? undefined : 'bash was not allowed (' + problem + '): ' + parsed.command.replace(/\s+/g, ' ').slice(0, 100)
 }
