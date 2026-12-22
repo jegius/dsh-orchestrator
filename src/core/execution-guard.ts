@@ -1,17 +1,19 @@
 /**
  * Design-stage execution policy (planning, analysis, architecture, lead review).
  *
- * These stages work on paper: no code execution, prototypes, brute-force oracles, tests or verification loops.
- * Bash is allowed for read-only inspection and for writing docs ONLY inside the allowed write scopes (mkdir/touch,
- * shell redirection/heredoc, tee, sed -i); writes outside the scopes (src/, /tmp, ...) and code execution are blocked.
+ * These stages work on paper: no project code execution, prototypes, brute-force oracles, tests or verification loops; read-only inline node -e/-p inspection is allowed.
+ * Bash is allowed for read-only inspection (including read-only inline node -e/-p) and for writing docs ONLY inside the
+ * allowed write scopes (mkdir/touch, shell redirection/heredoc, tee, sed -i; a scoped doc may be copied to /tmp scratch).
+ * Writes outside the scopes (src/, other dirs) and project code execution/tests are blocked.
  * Enforced on live traces by host/role-guard.ts.
  */
 import { DESIGN_ONLY_STAGES } from './competencies.ts'
 import type { AgentTraceEvent } from './agent-trace.ts'
 import { awkViolation, findViolation } from './execution-find.ts'
+import { readOnlyNodeEval } from './bash-command-intent.ts'
 import { ghReadOnlyViolation } from './gh-readonly.ts'
 import { gitReadOnlyViolation } from './git-readonly.ts'
-import { commandSegments, extractSubstitutions, stripFdDuplications, stripHeredocBodies, stripShellComments, stripSingleQuoted } from './execution-shell.ts'
+import { commandSegments, extractSubstitutions, readRedirectTarget, shellTokens, stripFdDuplications, stripHeredocBodies, stripShellComments, stripSingleQuoted } from './execution-shell.ts'
 const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'cd', '<', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'find', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'stat',
   'file', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false', 'date', 'tree', 'du', 'df', 'basename', 'dirname',
@@ -22,10 +24,6 @@ const SCOPED_WRITE_COMMANDS: ReadonlySet<string> = new Set(['mkdir', 'touch'])
 const VERSION_PROBE_BASES: ReadonlySet<string> = new Set(['node', 'npm', 'pnpm', 'yarn', 'npx', 'python', 'python3', 'tsx', 'deno', 'bun', 'bash', 'sh', 'zsh'])
 const RUN_CODE_TOOLS: ReadonlySet<string> = new Set(['run_code', 'run_js', 'execute_code'])
 
-export function shellTokens(segment: string): string[] {
-  const raw = segment.match(/(?:[^\s'"]+|'[^']*'|"(?:\\.|[^"\\])*")+/g) ?? []
-  return raw.map(token => token.replace(/^['"]|['"]$/g, ''))
-}
 
 function stripEnvPrefixes(segment: string): string {
   let rest = segment.trim()
@@ -84,26 +82,6 @@ export interface Redirect {
   target: string
 }
 
-function readQuotedTarget(command: string, start: number, quote: string): { target: string; end: number } {
-  let cursor = start + 1
-  let target = ''
-  while (cursor < command.length && command[cursor] !== quote) {
-    if (command[cursor] === '\\' && quote === '"' && cursor + 1 < command.length) { target += command[cursor + 1] ?? ''; cursor += 2; continue }
-    target += command[cursor] ?? ''
-    cursor += 1
-  }
-  return { target, end: cursor + 1 }
-}
-
-function readRedirectTarget(command: string, start: number): { target: string; end: number } {
-  let index = start
-  while (index < command.length && /\s/.test(command[index] ?? '')) index += 1
-  const quote = command[index]
-  if (quote === '"' || quote === "'") return readQuotedTarget(command, index, quote)
-  let cursor = index
-  while (cursor < command.length && !/[\s;|&<>]/.test(command[cursor] ?? '')) cursor += 1
-  return { target: command.slice(index, cursor), end: cursor }
-}
 
 /** Quote-aware shell redirection targets (heredoc bodies must already be stripped). */
 export function redirectionTargets(command: string): Redirect[] {
@@ -151,13 +129,25 @@ function isStrictlyInsideScope(target: string, scopes: readonly string[]): boole
   })
 }
 
-/** cp/mv/rm are allowed only for doc paths inside the allowed write scopes (cp: destination must be inside). */
+function isScratchTarget(target: string): boolean {
+  const clean = target.trim().replace(/^['"]|['"]$/g, '').replace(/\/+$/, '')
+  return clean === '/tmp' || clean.startsWith('/tmp/') || clean === '/private/tmp' || clean.startsWith('/private/tmp/')
+}
+
+/** cp/mv/rm are allowed only for doc paths inside the allowed write scopes; cp may also copy a scoped doc to /tmp scratch. */
 function scopedFileOpViolation(base: string, args: readonly string[], scopes: readonly string[]): string | undefined {
   const paths = scopedPathArgs(args)
   if (paths.length === 0) return base + ' needs a doc path inside the allowed write scopes ' + scopeHint(scopes)
-  const check = (path: string): boolean => base === 'cp' ? isInsideAllowedScope(path, scopes) : base === 'rm' ? isStrictlyInsideScope(path, scopes) : isInsideAllowedScope(path, scopes)
-  const checked = base === 'cp' ? paths.slice(-1) : paths
-  const bad = checked.find(path => !check(path))
+  if (base === 'cp') {
+    const destination = paths[paths.length - 1]
+    if (destination === undefined) return 'cp needs a target path inside the allowed write scopes ' + scopeHint(scopes)
+    if (isInsideAllowedScope(destination, scopes)) return undefined
+    if (!isScratchTarget(destination)) return 'cp target "' + destination + '" is outside the allowed write scopes ' + scopeHint(scopes)
+    const sources = paths.slice(0, -1)
+    const badSource = sources.find(source => !isInsideAllowedScope(source, scopes) && !isScratchTarget(source))
+    return badSource === undefined ? undefined : 'cp source "' + badSource + '" must be inside the allowed write scopes ' + scopeHint(scopes) + ' or /tmp scratch'
+  }
+  const bad = paths.find(path => base === 'rm' ? !isStrictlyInsideScope(path, scopes) : !isInsideAllowedScope(path, scopes))
   return bad === undefined ? undefined : base + ' target "' + bad + '" is outside the allowed write scopes ' + scopeHint(scopes)
 }
 
@@ -225,7 +215,8 @@ function readOnlyToolViolation(segment: string, allowedScopes: readonly string[]
   const args = tokens.slice(1)
   if (SCOPED_WRITE_COMMANDS.has(base)) return scopedWriteViolation(base, scopedPathArgs(args), allowedScopes)
   if (isVersionProbe(base, args)) return undefined
-  if (!isRoutedCommand(base)) return 'command "' + base + '" is not in the read-only allowlist (inspection and scoped doc writes only; code execution/tests are blocked; for JSON use jq/cat/grep or the read tool; for arithmetic use echo $((...)))'
+  if (base === 'node' && readOnlyNodeEval(args)) return undefined
+  if (!isRoutedCommand(base)) return 'command "' + base + '" is not in the read-only allowlist (inspection and scoped doc writes only; read-only inline node -e/-p without writes/imports/child processes is allowed; for JSON use jq/cat/grep or the read tool; for arithmetic use echo $((...)))'
   return commandSpecificViolation(base, args, rest, { scopes: allowedScopes, allowGhWrites })
 }
 

@@ -1,8 +1,8 @@
 /** Classify whether an agent tool call can write workspace files, and which paths it targets (for trace-window attribution). */
 import type { AgentTraceEvent } from './agent-trace.ts'
 import { commandIntent, codeMayWrite, READ_ONLY_BASES, SHELL_STATE_BASES, type IntentPart } from './bash-command-intent.ts'
-import { redirectionTargets, shellTokens } from './execution-guard.ts'
-import { commandSegments, stripFdDuplications, stripHeredocBodies, stripShellComments } from './execution-shell.ts'
+import { redirectionTargets } from './execution-guard.ts'
+import { commandSegments, shellTokens, stripFdDuplications, stripHeredocBodies, stripShellComments } from './execution-shell.ts'
 
 export type WriteIntent = { kind: 'none' } | { kind: 'specific'; targets: string[] } | { kind: 'broad' }
 export { codeMayWrite } from './bash-command-intent.ts'

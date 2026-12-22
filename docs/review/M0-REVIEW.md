@@ -798,3 +798,12 @@ run-a8533bb2 COMPLETED: final gate PASS on deepseek-account/deepseek-flash fallb
 - chat-input.ts CSS: translucent pills on the accent bubble (rgba white bg/border, on-accent ink), 10px icon, 5px #86efac live dot with halo, gray demo dot, readable time; existing wrap/right-align rules preserved; chat.ts remains 300 lines.
 - Tests: test/chat-comment-bubble.test.ts +1 SSR test (4 total) covering comment/request/demo pills, live dot, time and CSS rules; 504 tests; verify PASS; lint 0 new; arch PASS; 10 artifact checks. Visual SSR + headless Chrome 800px dark checked.
 - Limits: meta labels only; preview chat screenshots not regenerated; SSR visual check used for this change.
+
+## Lead addendum 74 (2026-12-23 00:44 MSK): design guard — redirection-safe cp, /tmp backup copy, read-only inline node inspection
+
+- run-6bb3f7a1 plan (attempts 7-8) failed on: (a) node -e not in the read-only allowlist while teamlead inspected source files; (b) cp target "2>/dev/null" outside scopes on cp docs/plans/PLAN-publish-readiness.md /tmp/plan.backup 2>/dev/null.
+- Fix 1: execution-shell stripRedirections + shellTokens remove unquoted redirection operators/targets before tokenization; cp/mv/rm/sed/tee/git/gh operands no longer include 2>/dev/null or > file.
+- Fix 2: scoped cp may copy docs from allowed write scopes (or /tmp scratch) into /tmp,/private/tmp as a temporary backup; cp from outside scopes to /tmp and writes outside scopes stay blocked; mv/rm/redirection/tee/sed -i to /tmp stay blocked.
+- Fix 3: readOnlyNodeEval allows only inline node -e/--eval/-p/--print with no file writes, project requires/imports, child processes, network or eval (safe require: fs/fs/promises/path/os); node scripts/files, npm/pnpm/python/deno/tsx and code-writing node stay blocked; guard hint and prompt updated; exact failing command forms verified ALLOWED.
+- Tests: execution-guard 9 tests updated (node read-only/code-writing, cp scratch/redirect, substitutions/loops/if/find), task-context/task-events-resolved prompt checks, shell-comments python fallback; 504 tests; verify PASS; lint 0 new; arch PASS (execution-shell 209, execution-guard 262, bash-command-intent 281); 10 artifact checks. HMR after commit; run-6bb3f7a1 needs_human — manual Retry of plan required (owner cookie expired; no auto-retry).
+- Limits: read-only node is heuristic (no AST); design stages still block project scripts/tests; /tmp cp limited to scoped docs backup.

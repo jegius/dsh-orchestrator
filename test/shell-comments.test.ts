@@ -11,8 +11,8 @@ await test('shell comments: inline/full-line comments are ignored; quoted # and 
     assert.equal(bashViolation(command, scopes), undefined, command)
   }
   assert.match(bashViolation('# only comment', scopes) ?? '', /empty bash command/)
-  assert.match(bashViolation('ls docs\n# comment\nnode -e 1', scopes) ?? '', /command "node" is not in the read-only allowlist/)
-  assert.match(bashViolation('echo ok; node -e 1', scopes) ?? '', /command "node"/)
+  assert.match(bashViolation('ls docs\n# comment\npython3 -c 1', scopes) ?? '', /command "python3" is not in the read-only allowlist/)
+  assert.match(bashViolation('echo ok; python3 -c 1', scopes) ?? '', /command "python3"/)
 })
 
 await test('architect comment + awk arrow/arithmetic command is allowed while dangerous awk stays blocked', () => {

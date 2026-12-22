@@ -156,3 +156,54 @@ export function extractSubstitutions(command: string): string[] {
   }
   return out
 }
+
+/** Drop shell redirections (2>/dev/null, > file, &>file) so they are never treated as command operands/targets. */
+function stripRedirections(segment: string): string {
+  let out = ''
+  let index = 0
+  while (index < segment.length) {
+    const ch = segment[index] ?? ''
+    if (ch === "'" || ch === '"') {
+      const skipped = readQuotedTarget(segment, index, ch)
+      out += segment.slice(index, skipped.end)
+      index = skipped.end
+      continue
+    }
+    const match = /^(?:[0-9]*|&)>>?|^&>/.exec(segment.slice(index))
+    if (match !== null && (ch === '>' || ch === '&' || /[0-9]/.test(ch))) {
+      const parsed = readRedirectTarget(segment, index + match[0].length)
+      out += ' '
+      index = Math.max(parsed.end, index + match[0].length)
+      continue
+    }
+    out += ch
+    index += 1
+  }
+  return out
+}
+
+export function shellTokens(segment: string): string[] {
+  const raw = stripRedirections(segment).match(/(?:[^\s'"]+|'[^']*'|"(?:\\.|[^"\\])*")+/g) ?? []
+  return raw.map(token => token.replace(/^['"]|['"]$/g, ''))
+}
+
+export function readQuotedTarget(command: string, start: number, quote: string): { target: string; end: number } {
+  let cursor = start + 1
+  let target = ''
+  while (cursor < command.length && command[cursor] !== quote) {
+    if (command[cursor] === '\\' && quote === '"' && cursor + 1 < command.length) { target += command[cursor + 1] ?? ''; cursor += 2; continue }
+    target += command[cursor] ?? ''
+    cursor += 1
+  }
+  return { target, end: cursor + 1 }
+}
+
+export function readRedirectTarget(command: string, start: number): { target: string; end: number } {
+  let index = start
+  while (index < command.length && /\s/.test(command[index] ?? '')) index += 1
+  const quote = command[index]
+  if (quote === '"' || quote === "'") return readQuotedTarget(command, index, quote)
+  let cursor = index
+  while (cursor < command.length && !/[\s;|&<>]/.test(command[cursor] ?? '')) cursor += 1
+  return { target: command.slice(index, cursor), end: cursor }
+}

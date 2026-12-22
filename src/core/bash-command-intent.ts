@@ -43,6 +43,36 @@ const PATH_VALUE_FLAGS: Record<string, readonly string[]> = {
 }
 const SED_VALUE_FLAGS: ReadonlySet<string> = new Set(['-e', '--expression', '-f', '--file'])
 
+const NODE_SAFE_REQUIRE = /\brequire\s*\(\s*['"](?:node:)?(?:fs|fs\/promises|path|os)['"]\s*\)/g
+const NODE_INLINE_UNSAFE = /(?:^|[^\w$])(?:child_process|worker_threads|cluster|vm|net|tls|http|https|http2|dgram|dns|fetch|eval|Function|Deno|Bun|WebAssembly)(?:[^\w$]|$)|process\.(?:binding|dlopen)|\.[ \t]*(?:write|writeSync|writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|open|openSync|rm|rmSync|unlink|unlinkSync|rename|renameSync|copyFile|copyFileSync|mkdir|mkdirSync|chmod|chmodSync|chown|chownSync|symlink|symlinkSync|truncate|truncateSync)[ \t]*\(/
+
+const NODE_EVAL_FLAGS: ReadonlySet<string> = new Set(['-e', '--eval', '-p', '--print'])
+
+function nodeEvalCode(args: readonly string[]): string | undefined {
+  if (args.length === 0 || args.length > 2) return undefined
+  const first = args[0] ?? ''
+  if (NODE_EVAL_FLAGS.has(first)) return args.length === 2 ? args[1] : undefined
+  if (args.length !== 1) return undefined
+  if (!first.startsWith('--eval=') && !first.startsWith('--print=')) return undefined
+  return first.slice(first.indexOf('=') + 1)
+}
+
+function readOnlyInlineScript(code: string): boolean {
+  if (code.trim() === '' || codeMayWrite(code)) return false
+  if (/\b(?:import|export)\b/.test(code)) return false
+  const withoutSafeRequires = code.replace(NODE_SAFE_REQUIRE, '')
+  if (/\brequire\s*\(/.test(withoutSafeRequires)) return false
+  const normalized = withoutSafeRequires.replace(/process\.(?:stdout|stderr)\.write\s*\(/g, 'console.log(')
+  return !NODE_INLINE_UNSAFE.test(normalized)
+}
+
+/** True for read-only inline node inspection: node -e/--eval/-p/--print with no writes, project imports, child processes or network. */
+export function readOnlyNodeEval(args: readonly string[]): boolean {
+  const code = nodeEvalCode(args)
+  return code !== undefined && readOnlyInlineScript(code)
+}
+
+
 /** Conservative write check for code run via node -e / python -c / run_code (filesystem/process APIs). */
 export function codeMayWrite(code: string): boolean {
   return CODE_WRITE_PATTERN.test(code)

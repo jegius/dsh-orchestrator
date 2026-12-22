@@ -1,4 +1,4 @@
-/** Planning context: existing task graph + previous-attempt failure in prompts; design-stage JSON inspection guidance (jq/read, not python/node). */
+/** Planning context: existing task graph + previous-attempt failure in prompts; design-stage JSON inspection guidance (jq/read; only read-only inline node -e is allowed). */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildExpertPrompt } from '../src/core/prompts.ts'
@@ -23,7 +23,7 @@ await test('teamlead planning prompt includes the existing task graph and the pr
   assert.match(prompt, /- impl-backend — implementation · backend-dev · backlog/)
   assert.match(prompt, /# Previous attempt failure \(avoid repeating it; use supported tools\)/)
   assert.match(prompt, /for JSON use jq\/cat\/grep or the read tool/)
-  assert.match(prompt, /Even read-only python\/node snippets \(python3 -c, node -e, python3 with a heredoc\) are blocked/)
+  assert.match(prompt, /Read-only inline node -e\/-p inspection .* is allowed ONLY without file writes, project requires\/imports, child processes or network; python\/python3 snippets and heredocs stay blocked/)
 })
 
 await test('non-teamlead prompts get the retry failure but no task graph; teamlead lead-review gets the graph', () => {
@@ -41,11 +41,12 @@ await test('non-teamlead prompts get the retry failure but no task graph; teamle
   assert.doesNotMatch(leadPrompt, /# Previous attempt failure/)
 })
 
-await test('python/node snippets stay blocked at design stages and the guard points to jq/read for JSON', () => {
-  for (const command of ["python3 - <<'PY'\nimport json\nprint(json.load(open('/tmp/x.json')))\nPY", "python3 -c 'import json; print(1)'", "node -e 'console.log(1)'"]) {
+await test('python snippets and code-writing node stay blocked; read-only inline node -e and jq are allowed for inspection', () => {
+  for (const command of ["python3 - <<'PY'\nimport json\nprint(json.load(open('/tmp/x.json')))\nPY", "python3 -c 'import json; print(1)'", "node -e \"require('fs').writeFileSync('/tmp/x','1')\""]) {
     const problem = bashViolation(command)
     assert.ok(problem !== undefined, command)
     assert.match(problem, /for JSON use jq\/cat\/grep or the read tool/)
   }
   assert.equal(bashViolation("jq '.tasks[] | .key' /tmp/run.json"), undefined)
+  assert.equal(bashViolation("node -e \"const fs=require('fs'); console.log(fs.readdirSync('docs').length)\""), undefined)
 })
