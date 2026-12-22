@@ -42,11 +42,27 @@ export function matchesScope(file: string, scope: string): boolean {
   return path === scope || path.startsWith(scope + '/')
 }
 
+/**
+ * Normalize a scope list: agents occasionally write "test/, test-results/" or "docs/design/, docs/adr/" as one
+ * comma/space-separated value; split it into individual relative scopes before validation and matching.
+ */
+export function splitScopeInput(scopes: readonly string[]): string[] {
+  const out: string[] = []
+  for (const raw of scopes) {
+    for (const part of raw.split(/[,;\s]+/)) {
+      const clean = part.trim().replace(/\\/g, '/')
+      if (clean !== '' && !out.includes(clean)) out.push(clean)
+    }
+  }
+  return out
+}
+
 /** Narrow task scopes by role domains; a scope broader than a domain grants that domain. */
 function resolveScopes(taskScopes: readonly string[], domains: readonly string[]): string[] {
-  if (taskScopes.length === 0) return [...domains]
+  const scopes = splitScopeInput(taskScopes)
+  if (scopes.length === 0) return [...domains]
   const out: string[] = []
-  for (const scope of taskScopes) {
+  for (const scope of scopes) {
     for (const domain of domains) {
       if (scope === domain || scope.startsWith(domain)) out.push(scope)
       else if (domain.startsWith(scope)) out.push(domain)

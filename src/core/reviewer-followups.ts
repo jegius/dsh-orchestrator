@@ -6,6 +6,7 @@
  */
 import { batchDuplicate, buildFollowUpTaskItem, duplicateForOwner, heuristicOwnerFor, ownerOptionsFor, titlesSimilar } from './followup-owners.ts'
 import { normalizeFollowUpKind, type FollowUpKind, type FollowUpProposal, type FollowUpTaskItem } from './followup-requests.ts'
+import { splitScopeInput } from './write-guard.ts'
 import type { ReviewerFollowUp, RoleConfig, Run, Task } from './types.ts'
 
 export const MAX_REVIEWER_FOLLOWUPS_PER_REVIEW = 3
@@ -84,7 +85,8 @@ function optionalText(item: Record<string, unknown>, ctx: FieldCtx, key: string,
 function optionalScope(item: Record<string, unknown>, ctx: FieldCtx): string | undefined {
   if (item['scope'] === undefined) return undefined
   const scope = text(item['scope'], 200)
-  if (scope === undefined || scope.startsWith('/') || scope.includes('..')) { ctx.errors.push(ctx.label + ': scope must be a relative path inside the workspace'); return undefined }
+  const parts = scope === undefined ? [] : splitScopeInput([scope])
+  if (scope === undefined || parts.length === 0 || parts.some(part => part.startsWith('/') || part.includes('..'))) { ctx.errors.push(ctx.label + ': scope must be a relative path inside the workspace'); return undefined }
   return scope
 }
 

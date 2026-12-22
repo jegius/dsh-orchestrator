@@ -5,6 +5,7 @@
  * Jev payload/mapping in followup-jev.ts, application in host/task-followups.ts.
  */
 import { batchDuplicate, duplicateForOwner, heuristicOwnerFor, ownerOptionsFor } from './followup-owners.ts'
+import { splitScopeInput } from './write-guard.ts'
 import type { RoleConfig, Run, Task } from './types.ts'
 
 export type FollowUpKind = 'fix' | 'implementation' | 'rootcause' | 'testing' | 'regression' | 'reproduce' | 'architecture' | 'analysis'
@@ -166,7 +167,10 @@ function validateTextHints(item: Record<string, unknown>, index: number, errors:
   const reason = optionalString(item, 'reason', MAX_REASON, ctx)
   const targetRoleId = optionalString(item, 'targetRoleId', 60, ctx)
   const scope = optionalString(item, 'scope', 200, ctx)
-  if (item['scope'] !== undefined && scope !== undefined && (scope.startsWith('/') || scope.includes('..'))) errors.push(ctx.label + ': scope must be a relative path inside the workspace')
+  if (item['scope'] !== undefined && scope !== undefined) {
+    const parts = splitScopeInput([scope])
+    if (parts.length === 0 || parts.some(part => part.startsWith('/') || part.includes('..'))) errors.push(ctx.label + ': scope must be a relative path inside the workspace')
+  }
   return { ...(reason !== undefined ? { reason } : {}), ...(targetRoleId !== undefined ? { targetRoleId } : {}), ...(scope !== undefined ? { scope } : {}) }
 }
 

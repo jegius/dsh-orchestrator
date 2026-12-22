@@ -6,7 +6,7 @@
 import { ADDABLE_STAGES, ROLE_COMPETENCIES, stageRoleAllowed } from './competencies.ts'
 import { depsSatisfied } from './deps.ts'
 import { validateTaskDag } from './playbooks.ts'
-import { effectiveAllowedScopes } from './write-guard.ts'
+import { effectiveAllowedScopes, splitScopeInput } from './write-guard.ts'
 import type { ReviewPolicy, RoleConfig, Run, Task, TaskSeed } from './types.ts'
 
 export interface FollowUpParse {
@@ -106,9 +106,11 @@ function scopesFor(raw: unknown, ctx: ScopeContext): string[] {
   const scopes: string[] = []
   for (const item of raw) {
     if (typeof item !== 'string') { ctx.errors.push(ctx.key + ': writeScopes must contain non-empty strings'); return [] }
-    const problem = checkScope(item, ctx)
-    if (problem !== undefined) { ctx.errors.push(problem); return [] }
-    scopes.push(item.trim().replace(/\\/g, '/'))
+    for (const clean of splitScopeInput([item])) {
+      const problem = checkScope(clean, ctx)
+      if (problem !== undefined) { ctx.errors.push(problem); return [] }
+      scopes.push(clean)
+    }
   }
   return scopes.length > 0 ? [...new Set(scopes)] : defaultsFor(ctx.roleId, ctx.stage, ctx.hasQa)
 }

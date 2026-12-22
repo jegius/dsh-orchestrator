@@ -1,6 +1,6 @@
 /** Follow-up owner heuristics, dedupe, scopes and task-item construction for expert follow-up requests. */
 import { stageRoleAllowed } from './competencies.ts'
-import { effectiveAllowedScopes } from './write-guard.ts'
+import { effectiveAllowedScopes, splitScopeInput } from './write-guard.ts'
 import type { Run, Task } from './types.ts'
 import type { FollowUpKind, FollowUpOwner, FollowUpProposal, FollowUpRequest, FollowUpTaskInput, FollowUpTaskItem } from './followup-requests.ts'
 
@@ -87,10 +87,11 @@ function allowedScopesFor(owner: FollowUpOwner, request: FollowUpRequest, run: R
   const hasQa = run.tasks.some(task => task.roleId === 'tester')
   const allowed: string[] = []
   for (const candidate of scopeCandidates(request, run, sourceTask)) {
-    const clean = candidate.trim().replace(/\\/g, '/')
-    if (clean === '' || clean.startsWith('/') || clean.includes('..') || allowed.includes(clean)) continue
-    const scopes = effectiveAllowedScopes({ roleId: owner.roleId, stage: owner.stage, taskScopes: [clean], hasQa })
-    if (scopes !== undefined && scopes.length > 0) allowed.push(clean)
+    for (const clean of splitScopeInput([candidate])) {
+      if (clean.startsWith('/') || clean.includes('..') || allowed.includes(clean)) continue
+      const scopes = effectiveAllowedScopes({ roleId: owner.roleId, stage: owner.stage, taskScopes: [clean], hasQa })
+      if (scopes !== undefined && scopes.length > 0) allowed.push(clean)
+    }
   }
   return allowed.length > 0 ? allowed : (effectiveAllowedScopes({ roleId: owner.roleId, stage: owner.stage, taskScopes: [], hasQa }) ?? [])
 }

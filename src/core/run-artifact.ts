@@ -6,6 +6,7 @@
  * first heading/summary line.
  */
 import { systemLanguage, type SystemLanguage } from './human-gate-text.ts'
+import { splitScopeInput } from './write-guard.ts'
 import type { Artifact, Run, Task } from './types.ts'
 
 function buildSummary(input: { singleArtifact: Artifact | undefined; finalSummary: string; content: string; doneCount: number; total: number; language: SystemLanguage }): string {
@@ -53,13 +54,26 @@ export function buildRunArtifact(run: Run, finalSummary: string, language: Syste
  * headings only (pre-fix bug): rebuild from full task content when that yields
  * more text. Returns true when the run artifact was replaced.
  */
+function normalizeTaskScopes(run: Run): boolean {
+  let changed = false
+  for (const task of run.tasks) {
+    const next = splitScopeInput(task.writeScopes)
+    if (next.length !== task.writeScopes.length || next.some((scope, index) => scope !== task.writeScopes[index])) {
+      task.writeScopes = next
+      changed = true
+    }
+  }
+  return changed
+}
+
 export function repairRunArtifact(run: Run): boolean {
-  if (run.status !== 'completed' || run.artifact === undefined) return false
+  const scopesChanged = normalizeTaskScopes(run)
+  if (run.status !== 'completed' || run.artifact === undefined) return scopesChanged
   const hasContent = run.tasks.some(task => (task.artifact?.content ?? '').trim() !== '')
-  if (!hasContent) return false
+  if (!hasContent) return scopesChanged
   const finalSummary = run.artifact.summary.replace(/ \(\d+\/\d+ tasks done\)$/, '')
   const rebuilt = buildRunArtifact(run, finalSummary)
-  if ((rebuilt.content?.length ?? 0) <= (run.artifact.content?.length ?? 0)) return false
+  if ((rebuilt.content?.length ?? 0) <= (run.artifact.content?.length ?? 0)) return scopesChanged
   run.artifact = rebuilt
   return true
 }

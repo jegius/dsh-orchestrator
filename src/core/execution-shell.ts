@@ -65,6 +65,38 @@ interface SubstitutionAt {
   next: number
 }
 
+/** Pure shell arithmetic ($((...))) is a calculation, not command execution; allow only digits/operators/parens. */
+const ARITHMETIC_SAFE = /^[\d\s+\-*/%()<>&|^~?!:]+$/
+
+function arithmeticEnd(command: string, start: number): number | undefined {
+  let depth = 0
+  for (let cursor = start + 2; cursor < command.length; cursor += 1) {
+    const ch = command[cursor] ?? ''
+    switch (ch) {
+      case '$':
+      case '`':
+        return undefined
+      case '(':
+        depth += 1
+        break
+      case ')':
+        depth -= 1
+        if (depth === 0) return command[cursor + 1] === ')' ? cursor + 2 : undefined
+        break
+      default:
+        break
+    }
+  }
+  return undefined
+}
+
+function arithmeticAt(command: string, index: number): SubstitutionAt | undefined {
+  if (!command.startsWith('$((', index)) return undefined
+  const end = arithmeticEnd(command, index)
+  if (end === undefined) return undefined
+  return ARITHMETIC_SAFE.test(command.slice(index + 3, end - 2)) ? { next: end } : undefined
+}
+
 function substitutionAt(command: string, index: number): SubstitutionAt | undefined {
   const ch = command[index] ?? ''
   if (ch === '\\') return { next: index + 2 }
@@ -74,6 +106,8 @@ function substitutionAt(command: string, index: number): SubstitutionAt | undefi
     return end === -1 ? { inner: command.slice(index + 1), next: command.length } : { inner: command.slice(index + 1, end), next: end + 1 }
   }
   if (ch === '$' && command[index + 1] === '(') {
+    const arithmetic = arithmeticAt(command, index)
+    if (arithmetic !== undefined) return arithmetic
     const end = findClosingParen(command, index + 1)
     return end === -1 ? { inner: command.slice(index + 2), next: command.length } : { inner: command.slice(index + 2, end), next: end + 1 }
   }

@@ -271,3 +271,14 @@ await test('prompts: architecture/analysis require paper design and forbid execu
   assert.doesNotMatch(implPrompt, /Execution guard: bash is READ-ONLY/)
   assert.match(implPrompt, /Allowed file writes \(hard guard\): server\//)
 })
+
+await test('bashViolation: pure shell arithmetic expansion is allowed at design stage; command substitution inside arithmetic stays blocked', () => {
+  const scopes = ['docs/design/', 'docs/adr/']
+  for (const command of ['echo $((41*41*1999))', 'printf "%d\n" $((41*41*1999))', 'echo $((41*41*1999)) $(((41*41*1999+31)//32*4))', 'echo $((1+2*3-4/2))']) {
+    assert.equal(bashViolation(command, scopes), undefined, command)
+  }
+  for (const command of ['echo $(( $(node -e 1) ))', 'echo $((a[$(node -e 1)]))', 'echo $((a+b))']) {
+    assert.match(bashViolation(command, scopes) ?? '', /command substitution executes code|not in the read-only allowlist/, command)
+  }
+  assert.match(bashViolation('python3 -c "print(1)"', scopes) ?? '', /python3.*not in the read-only allowlist.*echo \$\(\(/)
+})
