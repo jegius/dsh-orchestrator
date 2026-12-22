@@ -816,3 +816,9 @@ run-a8533bb2 COMPLETED: final gate PASS on deepseek-account/deepseek-flash fallb
 - Root files: write-guard ROOT_DOC_SCOPES/ROOT_CODE_SCOPES host allowlist when explicitly in task writeScopes (root docs any stage; root code/config implementation/fix); prompt guidance; +2 tests; option A implemented so the run can write README/LICENSE/package.json/.github/.gitignore/scripts/spikes itself; not DSH-native per-action approval.
 - Guard polish: dsh --version version probe; ps read-only (attempts 10/11 failures); test updated, guard test remained 300 lines.
 - Checks: 510 tests; verify PASS; lint 0 new; arch PASS; 10 artifact checks; visual SSR dark 860px for selector. HMR after commit; run-6bb3f7a1 needs_human (attempt 11 blocked on ps; user already answered A), manual Retry required.
+
+## Lead addendum 76 (2026-12-23 01:05 MSK): design-stage /tmp data files for JSON validation
+
+- run-6bb3f7a1 attempt 15 failed: teamlead extracted followUpTasks JSON via sed ... > /tmp/fu.json && node -e 'JSON.parse(fs.readFileSync("/tmp/fu.json"))'; guard blocked redirection to /tmp.
+- Fix: core/scratch-data.ts isScratchDataFile (.json/.txt/.md/.csv/.tsv/.log/.yaml/.yml/.xml/.out); execution-guard permits /tmp and /private/tmp data files via redirection/tee/sed -i/rm/cp, blocks executable/unknown scratch (.js/.py/.sh/no ext); sed target diagnostics include /tmp; role-guard write/edit permits /tmp data at design stages, blocks executable; prompt updated.
+- Tests: new scratch-data.test.ts (3, incl. exact attempt-15 workflow), execution-guard scratch blocked cases switched to .js, role-guard design-only block switched to .js; 513 tests; verify PASS; lint 0 new; arch PASS; 10 artifact checks. HMR after commit; run-6bb3f7a1 needs_human (attempt 15), manual Retry required.

@@ -4,6 +4,7 @@
  * These stages work on paper: no project code execution, prototypes, brute-force oracles, tests or verification loops; read-only inline node -e/-p inspection is allowed.
  * Bash is allowed for read-only inspection (including read-only inline node -e/-p) and for writing docs ONLY inside the
  * allowed write scopes (mkdir/touch, shell redirection/heredoc, tee, sed -i; a scoped doc may be copied to /tmp scratch).
+ * Temporary data files in /tmp (.json/.txt/.md/.csv/.log/...) may be written/removed at design stages; executable scratch stays blocked.
  * Writes outside the scopes (src/, other dirs) and project code execution/tests are blocked.
  * Enforced on live traces by host/role-guard.ts.
  */
@@ -12,6 +13,7 @@ import type { AgentTraceEvent } from './agent-trace.ts'
 import { awkViolation, findViolation } from './execution-find.ts'
 import { readOnlyNodeEval } from './bash-command-intent.ts'
 import { ghReadOnlyViolation } from './gh-readonly.ts'
+import { isScratchDataFile } from './scratch-data.ts'
 import { gitReadOnlyViolation } from './git-readonly.ts'
 import { commandSegments, extractSubstitutions, readRedirectTarget, shellTokens, stripFdDuplications, stripHeredocBodies, stripShellComments, stripSingleQuoted } from './execution-shell.ts'
 const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
@@ -33,6 +35,12 @@ function stripEnvPrefixes(segment: string): string {
 
 function cleanTarget(raw: string): string {
   return raw.trim().replace(/^['"]|['"]$/g, '').replace(/^\.\//, '').replace(/\/+$/, '')
+}
+
+function isScratchDataTarget(target: string): boolean {
+  const clean = cleanTarget(target)
+  if (!(clean === '/tmp' || clean.startsWith('/tmp/') || clean === '/private/tmp' || clean.startsWith('/private/tmp/'))) return false
+  return isScratchDataFile(clean)
 }
 
 function isInsideAllowedScope(target: string, scopes: readonly string[]): boolean {
@@ -72,9 +80,8 @@ function scopedWriteViolation(base: string, paths: readonly string[], scopes: re
 
 function teeViolation(args: readonly string[], scopes: readonly string[]): string | undefined {
   const paths = scopedPathArgs(args)
-  if (scopes.length === 0) return 'shell redirection/tee writes outside the allowed write scopes (none configured at this stage)'
   if (paths.length === 0) return 'tee needs a target path inside the allowed write scopes ' + scopeHint(scopes)
-  const bad = paths.find(path => !isInsideAllowedScope(path, scopes))
+  const bad = paths.find(path => !isInsideAllowedScope(path, scopes) && !isScratchDataTarget(path))
   return bad === undefined ? undefined : 'shell redirection/tee writes outside the allowed write scopes: ' + bad + ' ' + scopeHint(scopes)
 }
 
@@ -100,7 +107,7 @@ export function redirectionTargets(command: string): Redirect[] {
 
 function redirectionViolation(command: string, scopes: readonly string[]): string | undefined {
   for (const redirect of redirectionTargets(command)) {
-    if (isInsideAllowedScope(redirect.target, scopes)) continue
+    if (isInsideAllowedScope(redirect.target, scopes) || isScratchDataTarget(redirect.target)) continue
     return 'shell redirection writes outside the allowed write scopes: ' + redirect.target + ' ' + scopeHint(scopes)
   }
   return undefined
@@ -108,7 +115,7 @@ function redirectionViolation(command: string, scopes: readonly string[]): strin
 
 /** Path-like operands of sed -i (doc paths); scripts like s/a/b/ are ignored. */
 function sedDocTargets(args: readonly string[]): string[] {
-  return args.filter(arg => !arg.startsWith('-') && (arg.startsWith('docs/') || arg.startsWith('notes/') || /\.(?:md|txt|adoc|rst)$/.test(arg)))
+  return args.filter(arg => !arg.startsWith('-') && (arg.startsWith('docs/') || arg.startsWith('notes/') || arg.startsWith('/tmp/') || arg.startsWith('/private/tmp/') || isScratchDataTarget(arg) || /\.(?:md|txt|adoc|rst)$/.test(arg)))
 }
 
 function sedViolation(args: readonly string[], scopes: readonly string[]): string | undefined {
@@ -116,7 +123,7 @@ function sedViolation(args: readonly string[], scopes: readonly string[]): strin
   if (!inPlace) return undefined
   const targets = sedDocTargets(args)
   if (targets.length === 0) return 'sed -i needs a doc path inside the allowed write scopes ' + scopeHint(scopes)
-  const bad = targets.find(path => !isInsideAllowedScope(path, scopes))
+  const bad = targets.find(path => !isInsideAllowedScope(path, scopes) && !isScratchDataTarget(path))
   return bad === undefined ? undefined : 'sed -i target "' + bad + '" is outside the allowed write scopes ' + scopeHint(scopes)
 }
 
@@ -147,7 +154,7 @@ function scopedFileOpViolation(base: string, args: readonly string[], scopes: re
     const badSource = sources.find(source => !isInsideAllowedScope(source, scopes) && !isScratchTarget(source))
     return badSource === undefined ? undefined : 'cp source "' + badSource + '" must be inside the allowed write scopes ' + scopeHint(scopes) + ' or /tmp scratch'
   }
-  const bad = paths.find(path => base === 'rm' ? !isStrictlyInsideScope(path, scopes) : !isInsideAllowedScope(path, scopes))
+  const bad = paths.find(path => base === 'rm' ? !isStrictlyInsideScope(path, scopes) && !isScratchDataTarget(path) : !isInsideAllowedScope(path, scopes))
   return bad === undefined ? undefined : base + ' target "' + bad + '" is outside the allowed write scopes ' + scopeHint(scopes)
 }
 

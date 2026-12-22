@@ -12,6 +12,7 @@ import path from 'node:path'
 import { DESIGN_ONLY_STAGES, toolWritePath } from '../core/competencies.ts'
 import { traceWriteIntent, type WriteIntent } from '../core/bash-write-intent.ts'
 import { executionViolation } from '../core/execution-guard.ts'
+import { isScratchDataFile } from '../core/scratch-data.ts'
 import { boundaryViolationMessage, effectiveAllowedScopes, isWriteAllowed } from '../core/write-guard.ts'
 import type { AgentTraceEvent } from '../core/agent-trace.ts'
 import { boundaryMessages, isInside, outsideChanged, snapshotWorkspace, targetsAllAllowed, windowViolations, type WorkspaceSnapshot } from './workspace-diff.ts'
@@ -60,12 +61,16 @@ function isScratchPath(abs: string): boolean {
   return isInside(path.resolve(tmpdir()), abs) || isInside(path.resolve('/tmp'), abs) || isInside(path.resolve('/private/tmp'), abs)
 }
 
+function scratchWriteAllowed(rt: GuardRuntime, abs: string): boolean {
+  return isScratchPath(abs) && (!rt.designOnly || isScratchDataFile(abs))
+}
+
 function observePath(rt: GuardRuntime, raw: string): void {
   if (!rt.enabled || rt.cwd === undefined || rt.allowed === undefined || rt.controller.signal.aborted) return
   const root = path.resolve(rt.cwd)
   const abs = path.resolve(rt.cwd, raw)
   const inside = isInside(root, abs)
-  if (!inside && !(!rt.designOnly && isScratchPath(abs))) {
+  if (!inside && !scratchWriteAllowed(rt, abs)) {
     const message = boundaryViolationMessage({ roleId: rt.input.roleId, stage: rt.input.stage, file: raw, allowedScopes: rt.allowed }) + ' (outside working directory)'
     rt.seen.push(message)
     rt.controller.abort(new Error(message))

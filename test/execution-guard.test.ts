@@ -155,10 +155,10 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
   for (const command of allowed) assert.equal(bashViolation(command, scopes), undefined, command)
   const blocked: [string, RegExp][] = [
     ["cat > src/x.js <<'EOF'\nconst x = 1\nEOF", /redirection writes outside/],
-    ['echo x > /tmp/x.md', /redirection writes outside/],
-    ['printf x | tee /tmp/x.md', /redirection\/tee writes outside/],
+    ['echo x > /tmp/x.js', /redirection writes outside/],
+    ['printf x | tee /tmp/x.js', /redirection\/tee writes outside/],
     ['sed -i "" "s/a/b/" src/x.js', /sed -i needs a doc path/],
-    ['sed -i "" "s/a/b/" /tmp/x.md', /sed -i target .*outside the allowed write scopes/],
+    ['sed -i "" "s/a/b/" /tmp/x.js', /sed -i target .*outside the allowed write scopes/],
     ["cat > docs/design/x.md <<'EOF'\nEOF\n$(node -e \"require('fs').writeFileSync('/tmp/x','1')\")", /command substitution/],
     ['cp docs/design/a.md src/a.md', /cp target .*outside the allowed write scopes/],
     ['cp src/app.ts /tmp/x.js 2>/dev/null', /cp source .*must be inside the allowed write scopes/],

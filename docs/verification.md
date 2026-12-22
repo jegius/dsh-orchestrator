@@ -1091,6 +1091,13 @@ Live-прогоны (реальные DSH-субагенты, `ctx.subagents.sta
 - Тесты: test/execution-guard.test.ts — allowed: dsh --version, ps aux | grep node; blocked: dsh run --help; файл остался 300 строк.
 - Проверка: 510 тестов, verify PASS, lint 0 новых, arch PASS. HMR после коммита; run-6bb3f7a1 — needs_human (attempt 11 blocked на ps), нужен ручной Retry.
 
+## 3.85. Design-guard: временные data-файлы в /tmp для валидации JSON (2026-12-23)
+
+- **Ошибка run-6bb3f7a1 attempt 15:** teamlead извлекал followUpTasks JSON из плана: sed -n '228,234p' docs/plans/PLAN-publish-readiness.md | sed '1d;$d' > /tmp/fu.json && node -e '... fs.readFileSync("/tmp/fu.json") ...' — guard блокировал redirection в /tmp/fu.json (outside allowed write scopes), хотя это временный data-файл для валидации, а не исполняемый скрипт.
+- **Решение:** src/core/scratch-data.ts (isScratchDataFile: расширения .json/.txt/.md/.csv/.tsv/.log/.yaml/.yml/.xml/.out). execution-guard: redirection/tee/sed -i/rm/cp в /tmp и /private/tmp разрешены для data-файлов; исполняемые/неизвестные файлы (/tmp/probe.js, .py, .sh, без расширения) по-прежнему блокируются; sed-цели включают /tmp для корректной диагностики. role-guard (write/edit tool): на design-стадиях /tmp data-файлы разрешены, исполняемые — нет. Prompt (competencies.ts) обновлён: temporary data files in /tmp (.json/.txt/.md/.csv/.log/...) allowed; executable scratch stays blocked.
+- **Тесты:** test/scratch-data.test.ts (3: точный workflow attempt 15 + redirection/tee/sed/rm/cp data; блокировка .js/.py/.sh/без расширения; role-guard write /tmp/fu.json allowed vs /tmp/probe.js blocked); test/execution-guard.test.ts — blocked /tmp scratch переведён на .js; test/role-guard.test.ts — design-only /tmp block проверяется на .js. 513 тестов; verify PASS; lint 0 новых; arch PASS.
+- **Ограничения:** allowlist по расширению (не по содержимому): файл .json/.md может содержать что угодно, но не исполняется интерпретатором; node -e остаётся read-only (без записи/child_process/сети); /tmp data можно удалять/копировать; HMR после коммита; run-6bb3f7a1 attempts 14–15 — plan (reviewer: artifact.content не содержит плана; teamlead валидировал followUpTasks), нужен ручной Retry.
+
 ## 4. Canvas в реальном Web GUI (Playwright)
 
 Сценарий: Chromium headless (`chromium_headless_shell-1187`), viewport 1600×1000, locale `ru-RU`, URL с token; закрыть onboarding-модалку «Войдите…» (кнопка «Закрыть»), кликнуть **Orchestrator** в сайдбаре.
