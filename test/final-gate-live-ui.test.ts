@@ -165,3 +165,17 @@ await test('pipeline: final stage is active and spinning while the final gate ru
   assert.ok(idleFinal !== undefined)
   assert.notEqual(idleFinal.state, 'active')
 })
+
+await test('long live trace: modal renders the latest 16 records inline with a note; full count stays in the header', () => {
+  const entries = Array.from({ length: 22 }, (_, index) => ({ id: 'review:teamlead:r1:' + String(index + 1), kind: 'reasoning' as const, at: '2026-12-22T18:00:' + String(index).padStart(2, '0') + '.000Z', stage: 'review' as const, roleId: 'teamlead', model: 'deepseek/teamlead', step: index + 1, text: 'Запись рассуждения ' + String(index + 1) }))
+  const target = baseRun({
+    events: [{ seq: 1, runId: 'run-live', at: '2026-12-22T18:00:00.000Z', type: 'run.final_review_started', message: 'Final gate' }],
+    eventSeq: 1, finalReviewTrace: { entries },
+  })
+  const modal = renderDetails(target, Date.parse('2026-12-22T18:01:00.000Z'))
+  assert.equal((modal.match(/class="orch-trace-entry"/g) ?? []).length, 16, 'inline list is capped at 16 entries')
+  assert.match(modal, /Показаны последние 16 из 22 записей/)
+  assert.match(modal, /записей: 22/)
+  assert.match(modal, /Запись рассуждения 22/)
+  assert.doesNotMatch(modal, /Запись рассуждения 1</, 'oldest entries are omitted from the inline list')
+})

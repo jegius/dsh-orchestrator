@@ -12,6 +12,8 @@ import { TraceEntryBody } from './TraceEntryBody.tsx'
 import { TRACE_RICH_CSS } from './trace-rich-styles.ts'
 import { CancelRunButton } from './ui.tsx'
 
+const INLINE_TRACE_LIMIT = 16
+
 const ENTRY_ICON: Record<AgentTraceEntry['kind'], IconName> = {
   reasoning: 'sparkles',
   message: 'message',
@@ -87,10 +89,13 @@ function TraceSectionBody({ trace, copy, phase, t }: { trace: AgentTrace | undef
   if (trace === undefined || trace.entries.length === 0) {
     return <div className="orch-trace-note" role="status"><Icon name="clock" size={13} /><span>{t('run.finalGateLiveWaiting')}</span></div>
   }
+  const total = trace.entries.length
+  const visible = total > INLINE_TRACE_LIMIT ? { ...trace, entries: trace.entries.slice(-INLINE_TRACE_LIMIT) } : trace
   return (
     <>
       {trace.truncated === true ? <div className="orch-trace-note" role="status"><Icon name="alert" size={13} /><span>{copy.truncated}</span></div> : null}
-      <TraceEntries trace={trace} copy={copy} autoScroll={phase === 'running'} />
+      {total > INLINE_TRACE_LIMIT ? <div className="orch-trace-note" role="status"><Icon name="info" size={13} /><span>{t('run.finalGateTraceRecent', { shown: INLINE_TRACE_LIMIT, total })}</span></div> : null}
+      <TraceEntries trace={visible} copy={copy} autoScroll={phase === 'running'} />
     </>
   )
 }
