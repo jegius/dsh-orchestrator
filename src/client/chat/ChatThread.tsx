@@ -26,6 +26,16 @@ export interface ChatThreadProps {
   onOpenArtifact: (runId: string) => void
 }
 
+function ModeLabel({ mode, t }: { mode: ChatTurn['mode']; t: Translate }): ReactElement {
+  const demo = mode === 'demo'
+  return (
+    <span className="orch-pill orch-pill-xs orch-chat-user-mode" data-tone={demo ? 'neutral' : 'success'}>
+      <span className="orch-chat-live-dot" data-mode={demo ? 'demo' : 'live'} aria-hidden="true" />
+      {demo ? t('chat.mode.demo') : t('chat.mode.live')}
+    </span>
+  )
+}
+
 function UserMessage({ turn, t, lang }: { turn: ChatTurn; t: Translate; lang: Lang }): ReactElement {
   const comment = turn.kind === 'comment'
   return (
@@ -33,9 +43,13 @@ function UserMessage({ turn, t, lang }: { turn: ChatTurn; t: Translate; lang: La
       <div className="orch-chat-bubble orch-chat-bubble-user">
         <div className="orch-chat-user-text">{turn.text}</div>
         <div className="orch-chat-user-meta">
-          <span>{comment ? t('chat.commentLabel') : t('chat.you')}</span>
-          <span>{turn.mode === 'demo' ? t('chat.mode.demo') : t('chat.mode.live')}</span>
-          <span>{formatClock(turn.createdAt, lang, true)}</span>
+          {comment ? (
+            <span className="orch-pill orch-pill-xs orch-chat-user-tag" data-tone="violet"><Icon name="message" size={9} />{t('chat.commentLabel')}</span>
+          ) : (
+            <span className="orch-pill orch-pill-xs orch-chat-user-tag" data-tone="neutral">{t('chat.you')}</span>
+          )}
+          <ModeLabel mode={turn.mode} t={t} />
+          <span className="orch-chat-time orch-chat-user-time">{formatClock(turn.createdAt, lang, true)}</span>
         </div>
       </div>
     </div>

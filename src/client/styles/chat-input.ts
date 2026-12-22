@@ -1,6 +1,11 @@
 /** Teamlead chat: ask_lead question bubbles, waiting state and composer answer hint. */
 export const CHAT_INPUT_CSS = `
 .orch-chat-user-meta > span { white-space: nowrap; }
+.orch-chat-user-meta .orch-pill { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.32); color: var(--orch-on-accent); }
+.orch-chat-user-meta .orch-pill .orch-icon { width: 10px; height: 10px; }
+.orch-chat-user-meta .orch-chat-live-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: #86efac; box-shadow: 0 0 0 2px rgba(134, 239, 172, 0.28); }
+.orch-chat-user-meta .orch-chat-live-dot[data-mode="demo"] { background: rgba(255, 255, 255, 0.65); box-shadow: none; }
+.orch-chat-user-meta .orch-chat-user-time { color: inherit; opacity: 1; }
 .orch-chat-request .orch-chat-bubble-request {
   border-color: var(--orch-warn-border);
   background: color-mix(in srgb, var(--orch-warn-bg) 72%, var(--orch-card-bg));
