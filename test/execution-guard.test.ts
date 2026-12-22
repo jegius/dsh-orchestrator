@@ -46,7 +46,7 @@ await test('bashViolation allows read-only inspection commands', () => {
     'pwd',
     'node -e "console.log(1)"',
     'node -e "const fs=require(\'fs\'); console.log(fs.readdirSync(\'docs\').length)"',
-    'node --eval="console.log(1)"',
+    'node --eval="console.log(1)"', 'node --experimental-strip-types -e "console.log(1)"',
     'node --version && node -e 1',
     'echo $(node -e 1)',
     'dsh --version', 'ps aux | grep node',

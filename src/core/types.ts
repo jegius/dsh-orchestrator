@@ -316,6 +316,10 @@ export interface Task {
   inputAnswer?: import('./input-requests.ts').TaskInputAnswer | undefined
   /** Attempt number that was paused by ask_lead (stale attempt results are ignored). */
   pausedAttempt?: number | undefined
+  /** Guard redirects: retries after role-boundary violations with capable-subagent handoff (loop protection). */
+  guardRedirects?: number | undefined
+  /** Signature of each guard violation already redirected for this task (same signature twice = loop). */
+  guardSignatures?: string[] | undefined
   /** Lease metadata reserved for remote workers; unused in local M0/M1. */
   lease?: TaskLease
   /** Model tokens/activity spent on this task (author attempts + task reviews). */

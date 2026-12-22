@@ -14,7 +14,10 @@ function taskGraphLines(run: Run, task: Task): string[] {
 function failureLines(task: Task): string[] {
   const context = task.retryContext
   if (context === undefined || context.trim() === '') return []
-  return ['# Previous attempt failure (avoid repeating it; use supported tools)', context]
+  const header = context.startsWith('[guard-redirect]')
+    ? '# Guard redirect from previous attempt (you cannot perform the blocked action; use the listed capable subagents / handoff)'
+    : '# Previous attempt failure (avoid repeating it; use supported tools)'
+  return [header, context]
 }
 
 function answerLines(task: Task): string[] {

@@ -47,12 +47,14 @@ const NODE_SAFE_REQUIRE = /\brequire\s*\(\s*['"](?:node:)?(?:fs|fs\/promises|pat
 const NODE_INLINE_UNSAFE = /(?:^|[^\w$])(?:child_process|worker_threads|cluster|vm|net|tls|http|https|http2|dgram|dns|fetch|eval|Function|Deno|Bun|WebAssembly)(?:[^\w$]|$)|process\.(?:binding|dlopen)|\.[ \t]*(?:write|writeSync|writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|open|openSync|rm|rmSync|unlink|unlinkSync|rename|renameSync|copyFile|copyFileSync|mkdir|mkdirSync|chmod|chmodSync|chown|chownSync|symlink|symlinkSync|truncate|truncateSync)[ \t]*\(/
 
 const NODE_EVAL_FLAGS: ReadonlySet<string> = new Set(['-e', '--eval', '-p', '--print'])
+const HARMLESS_NODE_FLAGS: ReadonlySet<string> = new Set(['--experimental-strip-types', '--no-warnings'])
 
 function nodeEvalCode(args: readonly string[]): string | undefined {
-  if (args.length === 0 || args.length > 2) return undefined
-  const first = args[0] ?? ''
-  if (NODE_EVAL_FLAGS.has(first)) return args.length === 2 ? args[1] : undefined
-  if (args.length !== 1) return undefined
+  const clean = args.filter(arg => !HARMLESS_NODE_FLAGS.has(arg))
+  if (clean.length === 0 || clean.length > 2) return undefined
+  const first = clean[0] ?? ''
+  if (NODE_EVAL_FLAGS.has(first)) return clean.length === 2 ? clean[1] : undefined
+  if (clean.length !== 1) return undefined
   if (!first.startsWith('--eval=') && !first.startsWith('--print=')) return undefined
   return first.slice(first.indexOf('=') + 1)
 }
