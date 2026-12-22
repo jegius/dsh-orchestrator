@@ -1,5 +1,6 @@
 /** Shell command write-intent classification for trace-window attribution in the role guard (pure). */
 import { awkViolation } from './execution-find.ts'
+import { ghReadOnlyViolation } from './gh-readonly.ts'
 
 export interface IntentPart {
   broad?: boolean
@@ -10,7 +11,7 @@ export const READ_ONLY_BASES: ReadonlySet<string> = new Set([
   'ls', 'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'cmp',
   'stat', 'file', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false', 'date', 'tree', 'du', 'df', 'basename', 'dirname',
   'realpath', 'readlink', 'which', 'type', 'uname', 'whoami', 'hostname', 'nl', 'column', 'tac', 'rev', 'comm', 'md5',
-  'shasum', 'sha256sum', 'sha1sum', 'sleep', 'seq', 'expr', 'env', 'printenv', 'id',
+  'shasum', 'sha256sum', 'sha1sum', 'sleep', 'seq', 'expr', 'printenv', 'id',
 ])
 export const SHELL_STATE_BASES: ReadonlySet<string> = new Set([
   'cd', 'export', 'unset', 'local', 'declare', 'readonly', 'set', 'shopt', 'alias', 'for', 'while', 'until', 'if', 'case',
@@ -103,15 +104,25 @@ function inPlaceFiles(args: readonly string[]): string[] {
   return files
 }
 
+const GIT_GLOBAL_VALUE_OPTIONS: ReadonlySet<string> = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env', '--exec-path'])
+
 function gitSubcommand(args: readonly string[]): { sub: string; rest: string[] } {
   let index = 0
   while (index < args.length) {
     const arg = args[index] ?? ''
-    if (arg === '-C' || arg === '-c') { index += 2; continue }
+    if (GIT_GLOBAL_VALUE_OPTIONS.has(arg) && !arg.includes('=')) { index += 2; continue }
     if (arg.startsWith('-')) { index += 1; continue }
     break
   }
   return { sub: args[index] ?? '', rest: args.slice(index + 1) }
+}
+
+function envRunsCommand(args: readonly string[]): boolean {
+  return args.some(arg => !arg.startsWith('-') && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(arg))
+}
+
+function gitFirstPositional(rest: readonly string[]): string | undefined {
+  return rest.find(arg => !arg.startsWith('-'))
 }
 
 function gitCheckoutIntent(rest: readonly string[]): IntentPart {
@@ -144,6 +155,8 @@ function gitPathIntent(sub: string, rest: readonly string[]): IntentPart {
 function gitIntent(args: readonly string[]): IntentPart {
   const { sub, rest } = gitSubcommand(args)
   if (sub === '' || GIT_READ_ONLY.has(sub)) return {}
+  if (sub === 'stash') return ['list', 'show', 'exists'].includes(gitFirstPositional(rest) ?? '') ? {} : { broad: true }
+  if (sub === 'worktree') return gitFirstPositional(rest) === 'list' ? {} : { broad: true }
   if (GIT_BROAD.has(sub)) return { broad: true }
   return gitPathIntent(sub, rest)
 }
@@ -217,6 +230,9 @@ type IntentHandler = (args: readonly string[], segment: string) => IntentPart
 
 const HANDLERS: Record<string, IntentHandler> = {
   git: args => gitIntent(args),
+  gh: args => ghReadOnlyViolation(args) === undefined ? {} : { broad: true },
+  env: args => envRunsCommand(args) ? { broad: true } : {},
+  command: args => args.length >= 2 && (args[0] === '-v' || args[0] === '-V') ? {} : { broad: true },
   sed: (args, segment) => sedPerlIntent('sed', args, segment),
   perl: (args, segment) => sedPerlIntent('perl', args, segment),
   find: args => findIntent(args),

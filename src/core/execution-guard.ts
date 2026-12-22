@@ -9,22 +9,17 @@
 import { DESIGN_ONLY_STAGES } from './competencies.ts'
 import type { AgentTraceEvent } from './agent-trace.ts'
 import { awkViolation, findViolation } from './execution-find.ts'
+import { ghReadOnlyViolation } from './gh-readonly.ts'
+import { gitReadOnlyViolation } from './git-readonly.ts'
 import { commandSegments, extractSubstitutions, stripFdDuplications, stripHeredocBodies, stripShellComments, stripSingleQuoted } from './execution-shell.ts'
 const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'cd', '<', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'find', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'stat',
   'file', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false', 'date', 'tree', 'du', 'df', 'basename', 'dirname',
   'realpath', 'readlink', 'which', 'type', 'uname', 'whoami', 'hostname', 'sed', 'git', 'awk', 'nl', 'column', 'tac',
-  'rev', 'comm', 'cmp', 'md5', 'shasum', 'sha256sum',
+  'rev', 'comm', 'cmp', 'md5', 'shasum', 'sha256sum', 'printenv', 'id', 'env', 'gh',
 ])
 const SCOPED_WRITE_COMMANDS: ReadonlySet<string> = new Set(['mkdir', 'touch'])
 const VERSION_PROBE_BASES: ReadonlySet<string> = new Set(['node', 'npm', 'pnpm', 'yarn', 'npx', 'python', 'python3', 'tsx', 'deno', 'bun', 'bash', 'sh', 'zsh'])
-const GIT_ALLOWED: ReadonlySet<string> = new Set([
-  'status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'grep', 'blame', 'describe', 'cat-file', 'show-ref', 'rev-list',
-])
-const GIT_BLOCKED: ReadonlySet<string> = new Set([
-  'add', 'commit', 'push', 'pull', 'fetch', 'checkout', 'switch', 'restore', 'reset', 'clean', 'merge', 'rebase',
-  'cherry-pick', 'stash', 'apply', 'am', 'rm', 'mv', 'init', 'clone', 'config', 'tag', 'branch', 'remote', 'submodule', 'worktree',
-])
 const RUN_CODE_TOOLS: ReadonlySet<string> = new Set(['run_code', 'run_js', 'execute_code'])
 
 export function shellTokens(segment: string): string[] {
@@ -166,14 +161,14 @@ function scopedFileOpViolation(base: string, args: readonly string[], scopes: re
   return bad === undefined ? undefined : base + ' target "' + bad + '" is outside the allowed write scopes ' + scopeHint(scopes)
 }
 
-function gitViolation(args: readonly string[]): string | undefined {
-  if (args.some(arg => GIT_BLOCKED.has(arg))) return 'git write/mutating command'
-  if (args.some(arg => GIT_ALLOWED.has(arg))) return undefined
-  return 'unrecognized git command'
-}
-
 function isRoutedCommand(base: string): boolean {
   return READ_ONLY_COMMANDS.has(base) || base === 'tee' || base === 'cp' || base === 'mv' || base === 'rm'
+}
+
+function extraCommandViolation(base: string, args: readonly string[]): string | undefined {
+  if (base === 'env') return envViolation(args)
+  if (base === 'git') return gitReadOnlyViolation(args)
+  return base === 'gh' ? ghReadOnlyViolation(args) : undefined
 }
 
 function commandSpecificViolation(base: string, args: readonly string[], segment: string, scopes: readonly string[]): string | undefined {
@@ -182,14 +177,25 @@ function commandSpecificViolation(base: string, args: readonly string[], segment
   if (base === 'find') return findViolation(args)
   if (base === 'tee') return teeViolation(args, scopes)
   if (base === 'cp' || base === 'mv' || base === 'rm') return scopedFileOpViolation(base, args, scopes)
-  return base === 'git' ? gitViolation(args) : undefined
+  return extraCommandViolation(base, args)
 }
 
 /** Read-only environment probe: tool --version / -v / -V only; never -e, a script file or a subcommand. */
 function isVersionProbe(base: string, args: readonly string[]): boolean {
   if (args.length === 0) return false
-  if (!VERSION_PROBE_BASES.has(base)) return base === 'command' && args.length === 2 && args[0] === '-v'
+  if (base === 'command') return args.length >= 2 && (args[0] === '-v' || args[0] === '-V')
+  if (!VERSION_PROBE_BASES.has(base)) return false
   return args.every(arg => arg === '-v' || arg === '--version' || arg === '-V')
+}
+
+/** env is read-only when it only prints the environment (flags and VAR=value assignments, no command). */
+function envViolation(args: readonly string[]): string | undefined {
+  for (const arg of args) {
+    if (arg.startsWith('-')) continue
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(arg)) continue
+    return 'env may not run commands (only environment printing)'
+  }
+  return undefined
 }
 
 const FLOW_SEGMENT = /^(?:for\s+[A-Za-z_][A-Za-z0-9_]*\s+in(?:\s|$)|(?:while|until)\s+read(?:\s|$)|if\s+|[A-Za-z_][A-Za-z0-9_]*=)/
