@@ -225,7 +225,7 @@ function readOnlyToolViolation(segment: string, allowedScopes: readonly string[]
   const args = tokens.slice(1)
   if (SCOPED_WRITE_COMMANDS.has(base)) return scopedWriteViolation(base, scopedPathArgs(args), allowedScopes)
   if (isVersionProbe(base, args)) return undefined
-  if (!isRoutedCommand(base)) return 'command "' + base + '" is not in the read-only allowlist (inspection and scoped doc writes only; code execution/tests are blocked; for arithmetic use echo $((...)))'
+  if (!isRoutedCommand(base)) return 'command "' + base + '" is not in the read-only allowlist (inspection and scoped doc writes only; code execution/tests are blocked; for JSON use jq/cat/grep or the read tool; for arithmetic use echo $((...)))'
   return commandSpecificViolation(base, args, rest, { scopes: allowedScopes, allowGhWrites })
 }
 

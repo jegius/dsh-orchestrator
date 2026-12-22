@@ -5,6 +5,7 @@ import { competencePromptBlock, finalGateBoundaryLines, reviewerBoundaryBlock, w
 import { allowedScopesLabel, effectiveAllowedScopes } from './write-guard.ts'
 import { prAuthorBlock, prReadinessBlock, prReviewBlock } from './delivery.ts'
 import { finalEvidenceBlock, leadReviewEvidenceBlock } from './review-evidence.ts'
+import { taskContextBlock } from './task-context.ts'
 import { REVIEW_OUTPUT_SCHEMA } from './review.ts'
 
 function clip(text: string, max: number): string {
@@ -111,21 +112,19 @@ export function buildExpertPrompt(input: {
   lines.push('')
   lines.push(...competencePromptBlock(role.id, task.stage, allowedForTrace(run, task), run.delivery?.git))
   lines.push('')
-  lines.push('# Run context')
-  lines.push('User request:')
+  lines.push('# Run context', 'User request:')
   lines.push(clip(run.request, 6000))
   lines.push('')
   lines.push('Working directory: ' + (run.cwd ?? '(not set)'))
   lines.push('Playbook: ' + run.playbookId + ' · mode: ' + run.mode + ' · run: ' + run.id)
   lines.push(...userCommentsBlock(input.comments))
   lines.push('')
-  lines.push('# Task: ' + task.key + ' — ' + task.title)
-  lines.push('Stage: ' + task.stage + ' · attempt: ' + task.attempts + ' · role: ' + task.roleId)
+  lines.push('# Task: ' + task.key + ' — ' + task.title, 'Stage: ' + task.stage + ' · attempt: ' + task.attempts + ' · role: ' + task.roleId)
   lines.push('')
   lines.push(task.description)
   lines.push('')
-  lines.push('# Handoff from previous stages (read; do not redo their work)')
-  lines.push(...handoffBlock(run, task))
+  lines.push('# Handoff from previous stages (read; do not redo their work)', ...handoffBlock(run, task))
+  lines.push('', ...taskContextBlock(run, task))
   const prBlock = prAuthorBlock(run, task)
   if (prBlock.length > 0) { lines.push(''); lines.push(...prBlock) }
   const evidenceBlock = leadReviewEvidenceBlock(run, task)

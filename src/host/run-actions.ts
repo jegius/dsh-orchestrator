@@ -89,6 +89,7 @@ async function cancelAction(context: ActionContext): Promise<Run> {
   deps.notifyWaiters(runId)
   return run
 }
+const retryContextOf = (task: Task, reason: string | undefined): string | undefined => task.error ?? task.blockedReason ?? (reason !== undefined && reason !== '' ? reason : undefined)
 async function retryTaskAction(context: ActionContext): Promise<Run> {
   const { deps, run, runId, input, reason } = context
   const task = requireActionTask(run, input.taskId, 'retry_task')
@@ -97,8 +98,7 @@ async function retryTaskAction(context: ActionContext): Promise<Run> {
   const previous = task.status
   markStallFallback(task)
   task.status = 'ready'
-  task.blockedReason = undefined
-  task.error = undefined
+  Object.assign(task, { retryContext: retryContextOf(task, reason), blockedReason: undefined, error: undefined })
   task.revisionsUsed = 0
   if (isTerminal(run.status) && run.status !== 'cancelled' && run.status !== 'failed') {
     run.status = 'running'
@@ -117,8 +117,7 @@ async function replanAction(context: ActionContext): Promise<Run> {
   for (const task of targets) {
     markStallFallback(task)
     task.status = 'ready'
-    task.blockedReason = undefined
-    task.error = undefined
+    Object.assign(task, { retryContext: retryContextOf(task, reason), blockedReason: undefined, error: undefined })
     task.finishedAt = undefined
     task.revisionsUsed = 0
     task.updatedAt = nowIso()

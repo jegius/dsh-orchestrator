@@ -304,6 +304,8 @@ export interface Task {
   forceFallbackModel?: boolean | undefined
   blockedReason?: string | undefined
   error?: string | undefined
+  /** Last failure/blocked reason carried into the next attempt prompt (retry_task/replan); cleared by successful progress. */
+  retryContext?: string | undefined
   /** Lease metadata reserved for remote workers; unused in local M0/M1. */
   lease?: TaskLease
   /** Model tokens/activity spent on this task (author attempts + task reviews). */
