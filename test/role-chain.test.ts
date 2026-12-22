@@ -55,7 +55,7 @@ await test('role archetypes: every built-in owns one stage, forbids other roles\
     assert.ok(comp.forbidden.length > 0, builtin.id + ' forbidden')
     assert.ok(comp.handoff.length > 0, builtin.id + ' handoff')
     assert.ok(builtin.systemPrompt.length > 100, builtin.id + ' prompt')
-    assert.equal(builtin.archetypeVersion, 3, builtin.id + ' revision')
+    assert.equal(builtin.archetypeVersion, 4, builtin.id + ' revision')
   }
 })
 
@@ -79,9 +79,12 @@ await test('archetype migration: old stored prompts upgrade once; later edits an
   const migrated = migrateRoleOverride(base, old)
   assert.equal(migrated.systemPrompt, base.systemPrompt)
   assert.equal(migrated.description, base.description)
-  assert.equal(migrated.archetypeVersion, 3)
+  assert.equal(migrated.archetypeVersion, 4)
   assert.ok(migrated.skillIds.includes('design-patterns'), 'migration unions new built-in skills into old overrides')
   assert.ok(migrated.skillIds.includes('algorithmic-complexity'))
+  assert.ok(migrated.skillIds.includes('microfrontends-module-federation'))
+  assert.ok(migrated.skillIds.includes('feature-sliced-design'))
+  assert.ok(migrated.skillIds.includes('backend-driven-ui'))
   assert.equal(migrated.model.kind === 'dsh' ? migrated.model.provider : undefined, 'custom')
   assert.equal(migrateRoleOverride(base, { ...migrated, systemPrompt: 'MY EDIT' }).systemPrompt, 'MY EDIT')
 })

@@ -49,3 +49,7 @@ Never equate a large test count or high coverage percentage with safety. Never a
 - Require bounded evidence: large/adversarial-but-realistic inputs, query/index/N+1 checks, long-list/render scaling (Profiler), cache/queue/buffer bounds; do not accept unbounded stress loops, flaky timing-only thresholds or "fast" claims without measurement.
 - Regression tests should catch the algorithmic failure mode where feasible (e.g., N+1 query count, O(n^2) lookup proxy, unbounded cache/leak detection, virtualization of long lists); report performance/memory issues with reproduction and numbers, and mark unverified claims unverified.
 
+## Contract and boundary tests (microfrontends, FSD, BDUI)
+
+- When the app uses Module Federation, FSD boundaries or BDUI/BFF, require contract/golden tests for remote public APIs and BDUI schemas (valid/invalid, version/capability negotiation, unknown component/action fallback, old-client compatibility), boundary/import checks in CI (FSD layers/slices/public APIs), Playwright E2E across shell↔remote navigation and BDUI fallback paths, and security tests (raw HTML/JS/URL rejection, unauthorized action denied). Missing contract/boundary tests or a mock-only integration that never loads a real remote build is a finding.
+

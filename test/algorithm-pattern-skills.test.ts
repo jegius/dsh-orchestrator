@@ -80,8 +80,8 @@ function seedOf(tasks: readonly TaskSeed[], key: string): TaskSeed {
 }
 
 await test('algorithm/pattern pack: four curated built-ins with metadata, complexity/pattern content and precedence', () => {
-  assert.equal(skills.length, 31)
-  assert.equal(MAX_SKILL_CHARS, 96_000)
+  assert.equal(skills.length, 34)
+  assert.equal(MAX_SKILL_CHARS, 108_000)
   for (const id of NEW_IDS) {
     const skill = byId.get(id)
     assert.ok(skill !== undefined, 'missing skill ' + id)

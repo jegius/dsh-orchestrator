@@ -103,7 +103,7 @@ const CHECKS: readonly (readonly [string, RegExp])[] = [
 ]
 
 await test('dev-quality pack: five curated built-ins with metadata, guidelines and references (25 total)', () => {
-  assert.equal(skills.length, 31)
+  assert.equal(skills.length, 34)
   for (const id of NEW_IDS) {
     const skill = byId.get(id)
     assert.ok(skill !== undefined, 'missing skill ' + id)
@@ -115,7 +115,7 @@ await test('dev-quality pack: five curated built-ins with metadata, guidelines a
     assert.match(skill.content, /Project rules and the host prompt take precedence/i, id + ' precedence')
   }
   for (const [id, pattern] of CHECKS) assert.match(byId.get(id)?.content ?? '', pattern, id + ': ' + String(pattern))
-  assert.equal(MAX_SKILL_CHARS, 96_000)
+  assert.equal(MAX_SKILL_CHARS, 108_000)
 })
 
 await test('frontend prompt: project rules + clean-code + TDD + design pack fit the budget', () => {
@@ -137,7 +137,7 @@ await test('frontend prompt: project rules + clean-code + TDD + design pack fit 
 await test('backend prompt: backend + clean-code + TDD + backend-testing + testing fit the budget', () => {
   const run = fullRun()
   const beRole = roleOf('backend-dev')
-  assert.deepEqual(beRole.skillIds, ['backend', 'clean-code', 'clean-readability', 'dry-kiss-solid-yagni', 'tdd', 'backend-testing', 'testing', 'algorithmic-complexity', 'backend-algorithms', 'design-patterns'])
+  assert.deepEqual(beRole.skillIds, ['backend', 'clean-code', 'clean-readability', 'dry-kiss-solid-yagni', 'tdd', 'backend-testing', 'testing', 'algorithmic-complexity', 'backend-algorithms', 'design-patterns', 'feature-sliced-design', 'backend-driven-ui'])
   const prompt = buildExpertPrompt({ run, task: taskOf(run, 'impl-backend'), role: beRole, skills: expertSkills(run, 'impl-backend') })
   for (const id of ['backend', 'clean-code', 'tdd', 'backend-testing', 'testing']) assert.match(prompt, new RegExp('### Skill: ' + id), 'missing ' + id)
   assert.match(prompt, /test-first|Red → Green → Refactor/i)

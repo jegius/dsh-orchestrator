@@ -97,7 +97,7 @@ const CHECKS: readonly (readonly [string, RegExp])[] = [
 ]
 
 await test('readability/principles pack: two curated built-ins with metadata, rules and references (31 total)', () => {
-  assert.equal(skills.length, 31)
+  assert.equal(skills.length, 34)
   for (const id of NEW_IDS) {
     const skill = byId.get(id)
     assert.ok(skill !== undefined, 'missing skill ' + id)
@@ -111,7 +111,7 @@ await test('readability/principles pack: two curated built-ins with metadata, ru
   for (const [id, pattern] of CHECKS) assert.match(byId.get(id)?.content ?? '', pattern, id + ': ' + String(pattern))
   assert.match(byId.get('clean-readability')?.content ?? '', /catch \(error\)|event.*not.*ev|index,.*item/i)
   assert.match(byId.get('dry-kiss-solid-yagni')?.content ?? '', /no speculative|no speculative features|speculative abstraction/i)
-  assert.equal(MAX_SKILL_CHARS, 96_000)
+  assert.equal(MAX_SKILL_CHARS, 108_000)
 })
 
 await test('frontend prompt: readability + principles + clean-code + TDD + design/a11y fit the 56k budget', () => {
@@ -132,7 +132,7 @@ await test('frontend prompt: readability + principles + clean-code + TDD + desig
 await test('backend prompt: readability + principles + clean-code + TDD + backend-testing fit the 56k budget', () => {
   const run = fullRun()
   const beRole = roleOf('backend-dev')
-  assert.deepEqual(beRole.skillIds, ['backend', 'clean-code', 'clean-readability', 'dry-kiss-solid-yagni', 'tdd', 'backend-testing', 'testing', 'algorithmic-complexity', 'backend-algorithms', 'design-patterns'])
+  assert.deepEqual(beRole.skillIds, ['backend', 'clean-code', 'clean-readability', 'dry-kiss-solid-yagni', 'tdd', 'backend-testing', 'testing', 'algorithmic-complexity', 'backend-algorithms', 'design-patterns', 'feature-sliced-design', 'backend-driven-ui'])
   const prompt = buildExpertPrompt({ run, task: taskOf(run, 'impl-backend'), role: beRole, skills: expertSkills(run, 'impl-backend') })
   for (const id of ['backend', 'clean-code', 'clean-readability', 'dry-kiss-solid-yagni', 'tdd', 'backend-testing', 'testing']) assert.match(prompt, new RegExp('### Skill: ' + id), 'missing ' + id)
   assert.match(prompt, /single-letter/i)
