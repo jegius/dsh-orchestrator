@@ -580,7 +580,7 @@ export type RunAction =
   | 'replan'
   | 'unblock'
   | 'reject_task'
-  | 'delete_run' | 'accept_final' | 'retry_final_gate' | 'approve_merge'
+  | 'delete_run' | 'accept_final' | 'retry_final_gate' | 'approve_merge' | 'detect_pr_approval'
 
 export interface RunActionInput {
   action: RunAction

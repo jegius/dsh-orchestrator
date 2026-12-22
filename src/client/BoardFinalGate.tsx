@@ -27,6 +27,7 @@ export function BoardFinalGate({ state, run, t, lang, actions, onCancelRun }: Bo
   const [open, setOpen] = useState(false)
   if (!gateVisible(gate)) return null
   const brief = finalGateBrief(run, gate, t)
+  const prLink = gate.humanGate ? gate.prs.map(pr => pr.reviewUrl).find(url => url !== undefined && /^https?:\/\//.test(url)) : undefined
   return (
     <>
       <section className="orch-final orch-final-compact" data-state={gate.state} aria-label={t('run.finalGate')}>
@@ -35,6 +36,11 @@ export function BoardFinalGate({ state, run, t, lang, actions, onCancelRun }: Bo
           <div className="orch-final-plaque-title">{t(gate.summaryKey)}</div>
           <p className="orch-final-brief">{brief}</p>
         </div>
+        {prLink !== undefined ? (
+          <a className="orch-btn orch-btn-secondary orch-btn-sm" href={prLink} target="_blank" rel="noopener noreferrer" data-open-pr="true">
+            <Icon name="external" size={12} />{t('run.humanGateOpenPr')}
+          </a>
+        ) : null}
         <button
           type="button"
           className="orch-btn orch-btn-secondary orch-btn-sm orch-final-open"

@@ -1,13 +1,13 @@
 /** Final-gate details modal: full verdict, findings/checks/criteria, PR human gate and human actions (accept/retry/approve/cancel). */
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import type { OrchestratorState, Run } from '../core/types.ts'
-import { SMALL_PR_LIMITS, type PullRequest, type PullRequestStatus } from '../core/delivery.ts'
 import { FINAL_ICON, finalGateReasonState, type FinalGateModel } from './board-model.ts'
 import { finalGateBrief } from './final-gate-brief.ts'
 import { useDialogFocus } from './dialog.ts'
 import { Icon } from './icons.tsx'
 import { formatDateTime } from './model.ts'
-import type { Lang, StringKey, Translate } from './strings.ts'
+import type { Lang, Translate } from './strings.ts'
+import { HumanGatePanel } from './HumanGatePanel.tsx'
 import { CancelRunButton, ReviewBody } from './ui.tsx'
 import type { FinalGateActions } from './useFinalGateActions.ts'
 
@@ -20,28 +20,6 @@ export interface BoardFinalGateModalProps {
   actions: FinalGateActions
   onCancelRun: () => Promise<boolean>
   onClose: () => void
-}
-
-type PillTone = 'neutral' | 'info' | 'success' | 'warn' | 'danger'
-
-const PR_STATUS_KEY: Record<PullRequestStatus, StringKey> = {
-  open: 'run.prStatus.open',
-  reviewed: 'run.prStatus.reviewed',
-  tested: 'run.prStatus.tested',
-  ready_for_merge: 'run.prStatus.ready_for_merge',
-  merged: 'run.prStatus.merged',
-  blocked: 'run.prStatus.blocked',
-  merge_failed: 'run.prStatus.merge_failed',
-}
-
-const PR_STATUS_TONE: Record<PullRequestStatus, PillTone> = {
-  open: 'info',
-  reviewed: 'info',
-  tested: 'info',
-  ready_for_merge: 'success',
-  merged: 'success',
-  blocked: 'danger',
-  merge_failed: 'danger',
 }
 
 function ManualNote({ reason, t }: { reason: string; t: Translate }): ReactElement {
@@ -62,51 +40,6 @@ function HumanApprovalNote({ note, at, t, lang }: { note: string; at: string | u
       <div>
         <strong>{t('run.humanGateApproved')}.</strong> {t('run.humanGateApprovalNote', { reason: note })}
         {at !== undefined ? <span> · {formatDateTime(at, lang)}</span> : null}
-      </div>
-    </div>
-  )
-}
-
-function MergeFailureNote({ gate, t }: { gate: FinalGateModel; t: Translate }): ReactElement | null {
-  if (gate.humanGateStatus !== 'merge_failed') return null
-  const error = gate.mergeError !== undefined && gate.mergeError !== '' ? gate.mergeError + ' ' : ''
-  return (
-    <div className="orch-note" data-tone="danger" role="alert">
-      <Icon name="alert" size={13} />
-      <span>
-        <strong>{t('run.humanGateMergeFailedTitle')}.</strong> {error}{t('run.humanGateMergeFailedHint')}
-      </span>
-    </div>
-  )
-}
-
-function PrItem({ pr, t }: { pr: PullRequest; t: Translate }): ReactElement {
-  return (
-    <div className="orch-note">
-      <Icon name="gitBranch" size={13} />
-      <div>
-        <div>
-          <span className="orch-pill orch-pill-xs" data-tone="neutral">{pr.id}</span>{' '}
-          <span className="orch-pill orch-pill-xs" data-tone={PR_STATUS_TONE[pr.status]}>{t(PR_STATUS_KEY[pr.status])}</span>{' '}
-          <strong>{pr.title}</strong>
-        </div>
-        <div className="orch-hint">
-          {pr.branch} → {pr.baseBranch} · {t('run.humanGatePrMeta', { files: pr.files.length, maxFiles: SMALL_PR_LIMITS.maxFilesPerPr, lines: pr.changedLines })}
-        </div>
-        <div className="orch-scope-list">
-          {pr.files.map(file => (
-            <span className="orch-chip" key={file.path} title={file.path}>
-              <Icon name="file" size={10} />
-              {t('run.humanGatePrFile', { path: file.path, changed: file.changedLines })}
-            </span>
-          ))}
-        </div>
-        {pr.blockedReason !== undefined && pr.blockedReason !== '' ? (
-          <div className="orch-error-text" role="status">
-            <Icon name="alert" size={11} />
-            <span>{t('run.humanGateBlockedPr', { reason: pr.blockedReason })}</span>
-          </div>
-        ) : null}
       </div>
     </div>
   )
@@ -182,57 +115,6 @@ function FinalGateDecision({ run, t, actions, onCancelRun }: { run: Run; t: Tran
       />
       {state.tooShort ? <div className="orch-error-text" role="alert">{t('run.finalGateAcceptRequired')}</div> : null}
       <DecisionButtons run={run} t={t} actions={actions} canSubmit={state.canSubmit} onAccept={() => { void actions.acceptFinal(reason.trim()) }} onCancelRun={onCancelRun} />
-    </div>
-  )
-}
-
-/** Small-PR human gate: PR list, review note and approve & merge action. */
-function HumanGatePanel({ run, gate, t, actions, onCancelRun }: {
-  run: Run
-  gate: FinalGateModel
-  t: Translate
-  actions: FinalGateActions
-  onCancelRun: () => Promise<boolean>
-}): ReactElement {
-  const [reason, setReason] = useState('')
-  const state = finalGateReasonState(reason)
-  const pending = actions.pending
-  return (
-    <div className="orch-final-actions">
-      <div className="orch-final-actions-head"><Icon name="shield" size={12} />{t('run.humanGateTitle')}</div>
-      <p className="orch-hint">{t('run.humanGateHint')}</p>
-      <span className="orch-hint">{t('run.humanGateLimits', { files: SMALL_PR_LIMITS.maxFilesPerPr, lines: SMALL_PR_LIMITS.maxChangedLinesPerFile })}</span>
-      <MergeFailureNote gate={gate} t={t} />
-      {actions.error !== null ? (
-        <div className="orch-note" data-tone="danger" role="alert"><Icon name="alert" size={13} /><span>{actions.error}</span></div>
-      ) : null}
-      <div className="orch-final-blockers">
-        {gate.prs.map(pr => <PrItem key={pr.id} pr={pr} t={t} />)}
-      </div>
-      <textarea
-        className="orch-textarea orch-final-reason"
-        value={reason}
-        onChange={event => { setReason(event.target.value) }}
-        placeholder={t('run.humanGateReasonPlaceholder')}
-        aria-label={t('run.humanGateReasonPlaceholder')}
-        aria-invalid={state.tooShort ? 'true' : undefined}
-        rows={3}
-        disabled={pending !== null}
-      />
-      {state.tooShort ? <div className="orch-error-text" role="alert">{t('run.humanGateReasonRequired')}</div> : null}
-      <div className="orch-final-action-row">
-        <button
-          type="button"
-          className="orch-btn orch-btn-primary orch-btn-sm"
-          onClick={() => { void actions.approveMerge(reason.trim()) }}
-          disabled={pending !== null || !state.canSubmit}
-        >
-          <Icon name={pending === 'approve' ? 'rotate' : 'check'} size={12} className={pending === 'approve' ? 'orch-spin' : undefined} />
-          {pending === 'approve' ? t('run.humanGateApproving') : t('run.humanGateApprove')}
-        </button>
-        <span className="orch-action-row-spacer" />
-        <CancelRunButton run={run} t={t} onCancel={onCancelRun} variant="sm" />
-      </div>
     </div>
   )
 }

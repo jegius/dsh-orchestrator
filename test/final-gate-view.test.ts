@@ -19,7 +19,7 @@ const STAMP = '2026-12-20T00:00:00.000Z'
 const t = createTranslator('ru')
 const state = buildInitialState(1797790000000)
 
-const actions: FinalGateActions = { pending: null, error: null, acceptFinal: () => Promise.resolve({ ok: true }), retryFinalGate: () => Promise.resolve({ ok: true }), approveMerge: () => Promise.resolve({ ok: true }) }
+const actions: FinalGateActions = { pending: null, error: null, acceptFinal: () => Promise.resolve({ ok: true }), retryFinalGate: () => Promise.resolve({ ok: true }), approveMerge: () => Promise.resolve({ ok: true }), detectApproval: () => Promise.resolve({ ok: true }) }
 
 function doneTask(id: string): Task {
   return {

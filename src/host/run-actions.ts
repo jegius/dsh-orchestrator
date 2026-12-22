@@ -9,6 +9,7 @@ import { clip, errorMessage, isActive, isTerminal, nowIso } from './service-help
 import type { RunEventEmitter, RunPersister } from './ops-types.ts'
 import { deleteRunRecord } from './run-delete.ts'
 import { approveMergeAction } from './pr-merge.ts'
+import { detectPrApprovalAction } from './pr-approval-actions.ts'
 import { markStallFallback } from './stall-recovery.ts'
 import type { ChatStore } from './chat-store.ts'
 import type { StateStore } from './store.ts'
@@ -262,6 +263,7 @@ async function retryFinalGateAction(context: ActionContext): Promise<Run> {
 }
 function dispatchRunAction(context: ActionContext): Promise<Run> {
   if (context.input.action === 'approve_merge') return approveMergeRunAction(context)
+  if (context.input.action === 'detect_pr_approval') return detectPrApprovalAction(context)
   return dispatchCoreAction(context)
 }
 

@@ -23,6 +23,7 @@ import { useAppPolling } from './useAppPolling.ts'
 import { useAppToasts } from './useAppToasts.ts'
 import { useChatRunSync } from './useChatRunSync.ts'
 import { useFinalGateActions } from './useFinalGateActions.ts'
+import { usePrApprovalWatcher } from './usePrApprovalWatcher.ts'
 import { useRunLauncher } from './useRunLauncher.ts'
 import { useRunLifecycle } from './useRunLifecycle.ts'
 import { useRunSelection } from './useRunSelection.ts'
@@ -54,14 +55,14 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
   const taskActions = useTaskActions({
     client, t, selectedRunId: selection.selectedRun?.id, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast, setSelectedRunId: selection.setSelectedRunId,
   })
-  const onDeleted = (): void => { nav.closeArtifact(); selection.clearTask() }
   const onOpenChat = (): void => { nav.setTab('chat') }
   const onFollowChatRun = (): void => { nav.setTab('board') }
   const onChatRunLinked = (runId: string | undefined): void => { selection.selectChatRun(runId); nav.closeArtifact() }
   const finalGate = useFinalGateActions({ client, t, runId: selection.selectedRun?.id, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast })
+  usePrApprovalWatcher({ client, state: polling.state, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast, t })
   const { cancelRun, deleteRun } = useRunLifecycle({
     client, selectedRunId: selection.selectedRun?.id, lang, t, commitSnapshot: polling.commitSnapshot, pushToast: toasts.pushToast,
-    setSelectedRunId: selection.setSelectedRunId, onDeleted,
+    setSelectedRunId: selection.setSelectedRunId, onDeleted: () => { nav.closeArtifact(); selection.clearTask() },
   })
   const style = <style data-plugin="dsh-orchestrator">{ORCHESTRATOR_CSS}</style>
   if (polling.state === null) {

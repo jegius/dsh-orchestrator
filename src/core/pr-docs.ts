@@ -18,9 +18,13 @@ export function prPushStatus(pr: Pick<PullRequest, 'pushedAt' | 'pushError' | 'r
   return humanGateCopy(language).pushStatus(pr)
 }
 
+function remoteSuffix(pr: PullRequest): string {
+  return pr.reviewUrl !== undefined && pr.reviewUrl !== '' ? ' · PR: ' + pr.reviewUrl : ''
+}
+
 export function prListLines(prs: readonly PullRequest[], language: SystemLanguage = systemLanguage()): string[] {
   const copy = humanGateCopy(language)
-  return prs.map(pr => copy.listLine({ id: pr.id, status: pr.status, title: pr.title, branch: pr.branch, baseBranch: pr.baseBranch, files: pr.files.length, changedLines: pr.changedLines, ...(pr.pushedAt !== undefined ? { pushedAt: pr.pushedAt } : {}), ...(pr.pushError !== undefined ? { pushError: pr.pushError } : {}), ...(pr.remote !== undefined ? { remote: pr.remote } : {}) }) + ' · ' + (language.code === 'ru' ? 'коммит ' : 'commit ') + pr.commit.slice(0, 10) + ' · ' + (language.code === 'ru' ? 'файлы: ' : 'files: ') + pr.files.map(file => file.path + ' (' + String(file.changedLines) + '/' + String(file.totalLines) + (language.code === 'ru' ? ' строк)' : ' lines)')).join(', '))
+  return prs.map(pr => copy.listLine({ id: pr.id, status: pr.status, title: pr.title, branch: pr.branch, baseBranch: pr.baseBranch, files: pr.files.length, changedLines: pr.changedLines, ...(pr.pushedAt !== undefined ? { pushedAt: pr.pushedAt } : {}), ...(pr.pushError !== undefined ? { pushError: pr.pushError } : {}), ...(pr.remote !== undefined ? { remote: pr.remote } : {}) }) + ' · ' + (language.code === 'ru' ? 'коммит ' : 'commit ') + pr.commit.slice(0, 10) + ' · ' + (language.code === 'ru' ? 'файлы: ' : 'files: ') + pr.files.map(file => file.path + ' (' + String(file.changedLines) + '/' + String(file.totalLines) + (language.code === 'ru' ? ' строк)' : ' lines)')).join(', ') + remoteSuffix(pr))
 }
 
 /** Localized summary block appended to the run artifact and shown to the human gate. */
@@ -61,6 +65,7 @@ function prHeaderLines(pr: PullRequest, deliveryHumanGate: boolean | undefined, 
     '- ' + doc.size + ': ' + String(pr.files.length) + '/' + String(maxFiles) + (ru ? ' файлов · ' : ' files · ') + String(pr.changedLines) + (ru ? ' изменённых строк · лимит на файл ' : ' changed lines · per-file limit ') + String(maxLines),
     '- ' + doc.gate + ': ' + prGateLine(deliveryHumanGate, language),
     '- ' + prLimitsLine(language),
+    ...(pr.reviewUrl !== undefined && pr.reviewUrl !== '' ? ['- ' + (ru ? 'Удалённый PR' : 'Remote PR') + ': ' + (pr.remoteNumber !== undefined ? '#' + String(pr.remoteNumber) + ' — ' : '') + pr.reviewUrl] : []),
   ]
 }
 

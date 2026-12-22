@@ -9,6 +9,7 @@ import { humanGateCopy } from '../core/human-gate-text.ts'
 import { badRequest, conflict } from './errors.ts'
 import { mergePrBranches, withRunLock } from './pr-git.ts'
 import { pushBranchToOrigin } from './git-push.ts'
+import { closeRemotePullRequests, ensureRemotePullRequests } from './pr-approval.ts'
 import { appendPrsToArtifact, ensureDelivery, markReady, type DeliveryDeps, type DeliveryEmit } from './pr-delivery.ts'
 
 function clip(text: string, max: number): string {
@@ -87,6 +88,7 @@ async function approvePushFailed(deps: ApproveMergeDeps, input: { base: string; 
 async function completeApproved(deps: ApproveMergeDeps, input: { base: string; note: string; now: string; merged: { prs: PullRequest[] } }): Promise<void> {
   const { run, emit, persist, releaseRunner, notifyWaiters } = deps
   const copy = humanGateCopy()
+  await closeRemotePullRequests({ run, emit })
   const delivery = ensureDelivery(run)
   const count = delivery.prs.length
   applyGatePatch(run, { status: 'approved', mergedAt: input.now, humanReviewedAt: input.now, humanReviewNote: input.note })
@@ -161,6 +163,7 @@ async function holdHumanGate(deps: DeliveryDeps & { now: string }): Promise<'hel
   const { run, emit, persist, now } = deps
   const copy = humanGateCopy()
   const delivery = ensureDelivery(run)
+  await ensureRemotePullRequests({ run, now, emit })
   markReady(run, now)
   appendPrsToArtifact(run)
   const base = delivery.baseline?.baseBranch ?? 'main'

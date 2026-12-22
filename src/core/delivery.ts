@@ -8,6 +8,7 @@
  */
 import type { Run, Task } from './types.ts'
 import type { GitContext } from './git-policy.ts'
+import type { RemoteProvider, RemoteReviewState } from './remote-pr.ts'
 import { SMALL_PR_LIMITS, prLimitsLine, prListLines } from './pr-docs.ts'
 
 export { SMALL_PR_LIMITS, prDiffFence, prDocPath, prLimitsLine, prListLines, prPushStatus, prSummaryLines, renderPrMarkdown } from './pr-docs.ts'
@@ -60,6 +61,15 @@ export interface PullRequest {
   mergedAt?: string
   mergeCommit?: string
   blockedReason?: string | undefined
+  /** Remote PR page opened for human review (GitHub/GitVerse); compare/new-PR link as fallback. */
+  reviewUrl?: string
+  remoteNumber?: number
+  remoteProvider?: RemoteProvider
+  /** Remote PR review state detected from the provider API (pending when opened). */
+  reviewState?: RemoteReviewState
+  approvedBy?: string[]
+  approvalCheckedAt?: string
+  remoteError?: string
 }
 
 export interface GitBaseline {
