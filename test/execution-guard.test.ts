@@ -94,13 +94,13 @@ await test('bashViolation: mkdir/touch inside allowed scopes and read-only awk a
     'touch docs/design/DESIGN.md',
     "awk '{ if (length($0) > 100) print }' docs/plan.md",
     "awk '{print}' docs/analysis/x.md",
-    'mkdir -p docs/design && node -e 1',
+    'mkdir -p docs/design && node -e 1', 'mkdir -p /tmp/x',
   ]
   for (const command of allowed) assert.equal(bashViolation(command, scopes), undefined, command)
   const blocked: [string, RegExp, readonly string[] | undefined][] = [
     ['mkdir -p src', /outside the allowed write scopes/, scopes],
     ['mkdir -p docs/../src', /outside the allowed write scopes/, scopes],
-    ['mkdir -p /tmp/x', /outside the allowed write scopes/, scopes],
+    ['mkdir -p /etc/x', /outside the allowed write scopes/, scopes],
     ['mkdir', /needs a target path/, scopes],
     ['touch src/app.js', /outside the allowed write scopes/, scopes],
     ['awk \'BEGIN{system("node -e 1")}\'', /awk program is not read-only/, scopes],

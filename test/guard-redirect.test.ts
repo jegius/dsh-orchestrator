@@ -132,6 +132,20 @@ await test('redirectGuardViolation: retries the task, adds a handoff task, emits
   assert.match(prompt, /Subagents in this run that can perform this action/)
 })
 
+await test('command violations: action/signature use the command text after ): so different commands are distinct and repeated ones match', () => {
+  const run = sourceRun(); const planTask = taskOf(run, 'plan')
+  const python = planGuardRedirect({ message: 'role boundary violation: teamlead at stage planning — bash was not allowed (command "python3" is not in the read-only allowlist ...): python3 -c 1', cwd: '/repo', roles, run, task: planTask })
+  assert.equal(python.action, 'run blocked command: python3 -c 1')
+  assert.match(python.signature, /python3 -c 1$/)
+  const same = planGuardRedirect({ message: 'role boundary violation: teamlead at stage planning — bash was not allowed (command "python3" is not in the read-only allowlist ...): python3 -c 1', cwd: '/repo', roles, run, task: planTask })
+  assert.equal(same.signature, python.signature, 'same command gives the same loop signature')
+  const tests = planGuardRedirect({ message: 'role boundary violation: teamlead at stage planning — bash was not allowed (command "node" is not in the read-only allowlist ...): node scripts/check-architecture.mjs', cwd: '/repo', roles, run, task: planTask })
+  assert.notEqual(tests.signature, python.signature, 'different blocked commands get different signatures')
+  assert.equal(tests.action, 'run blocked command: node scripts/check-architecture.mjs')
+  const context = buildGuardRedirectContext({ message: 'role boundary violation: teamlead at stage planning — bash was not allowed (command "node" is not in the read-only allowlist ...): node scripts/check-architecture.mjs', plan: tests })
+  assert.match(context, /This is a command execution block, not a file write/)
+})
+
 await test('deadlock protection: same violation twice blocks; per-task/per-run budgets; handoff dedupe reuses the task', async () => {
   const same = redirectDeps()
   assert.equal(await redirectGuardViolation(same.deps), true)

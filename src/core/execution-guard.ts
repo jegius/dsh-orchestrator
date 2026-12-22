@@ -15,7 +15,7 @@ import { readOnlyNodeEval } from './bash-command-intent.ts'
 import { ghReadOnlyViolation } from './gh-readonly.ts'
 import { isScratchDataFile } from './scratch-data.ts'
 import { gitReadOnlyViolation } from './git-readonly.ts'
-import { commandSegments, extractSubstitutions, readRedirectTarget, shellTokens, stripFdDuplications, stripHeredocBodies, stripShellComments, stripSingleQuoted } from './execution-shell.ts'
+import { commandSegments, extractSubstitutions, maskSubstitutions, readRedirectTarget, shellTokens, stripFdDuplications, stripHeredocBodies, stripShellComments, stripSingleQuoted } from './execution-shell.ts'
 const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'cd', '<', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'find', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'stat',
   'file', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false', 'date', 'tree', 'du', 'df', 'basename', 'dirname',
@@ -41,6 +41,32 @@ function isScratchDataTarget(target: string): boolean {
   const clean = cleanTarget(target)
   if (!(clean === '/tmp' || clean.startsWith('/tmp/') || clean === '/private/tmp' || clean.startsWith('/private/tmp/'))) return false
   return isScratchDataFile(clean)
+}
+
+function isScratchDirTarget(target: string): boolean {
+  const clean = cleanTarget(target)
+  return clean === '/tmp' || clean.startsWith('/tmp/') || clean === '/private/tmp' || clean.startsWith('/private/tmp/')
+}
+
+function resolveVarArg(value: string, vars: ReadonlyMap<string, string>): string {
+  const match = /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$/.exec(value)
+  if (match === null) return value
+  return vars.get(match[1] ?? match[2] ?? '') ?? value
+}
+
+/** Simple VAR=value assignments in the command; used only to resolve direct $VAR path operands for scoped checks. */
+function shellVars(command: string): Map<string, string> {
+  const vars = new Map<string, string>()
+  const pattern = /(?:^|[;\n&|])\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;|&]+)/g
+  for (const match of command.matchAll(pattern)) {
+    const name = match[1]
+    const raw = match[2]
+    if (name === undefined || raw === undefined) continue
+    const value = raw.replace(/^['"]|['"]$/g, '')
+    if (value === '' || value.includes('$(') || value.includes('`') || value.startsWith('$')) continue
+    vars.set(name, value)
+  }
+  return vars
 }
 
 function isInsideAllowedScope(target: string, scopes: readonly string[]): boolean {
@@ -72,9 +98,9 @@ function scopedPathArgs(args: readonly string[]): string[] {
 }
 
 function scopedWriteViolation(base: string, paths: readonly string[], scopes: readonly string[]): string | undefined {
-  if (scopes.length === 0) return base + ' is only allowed for paths inside the allowed write scopes (none configured at this stage)'
   if (paths.length === 0) return base + ' needs a target path inside the allowed write scopes ' + scopeHint(scopes)
-  const bad = paths.find(path => !isInsideAllowedScope(path, scopes))
+  const scratchAllowed = (path: string): boolean => base === 'mkdir' ? isScratchDirTarget(path) : isScratchDataTarget(path)
+  const bad = paths.find(path => !isInsideAllowedScope(path, scopes) && !scratchAllowed(path))
   return bad === undefined ? undefined : base + ' target "' + bad + '" is outside the allowed write scopes ' + scopeHint(scopes)
 }
 
@@ -105,10 +131,11 @@ export function redirectionTargets(command: string): Redirect[] {
   return out
 }
 
-function redirectionViolation(command: string, scopes: readonly string[]): string | undefined {
+function redirectionViolation(command: string, scopes: readonly string[], vars: ReadonlyMap<string, string>): string | undefined {
   for (const redirect of redirectionTargets(command)) {
-    if (isInsideAllowedScope(redirect.target, scopes) || isScratchDataTarget(redirect.target)) continue
-    return 'shell redirection writes outside the allowed write scopes: ' + redirect.target + ' ' + scopeHint(scopes)
+    const target = resolveVarArg(redirect.target, vars)
+    if (isInsideAllowedScope(target, scopes) || isScratchDataTarget(target)) continue
+    return 'shell redirection writes outside the allowed write scopes: ' + target + ' ' + scopeHint(scopes)
   }
   return undefined
 }
@@ -203,23 +230,24 @@ function envViolation(args: readonly string[]): string | undefined {
 const FLOW_SEGMENT = /^(?:for\s+[A-Za-z_][A-Za-z0-9_]*\s+in(?:\s|$)|(?:while|until)\s+read(?:\s|$)|if\s+|[A-Za-z_][A-Za-z0-9_]*=)/
 
 /** Allow read-only shell flow: for/in over literal words/globs, while read, if <inspection>, variable assignments. */
-function shellFlowViolation(rest: string, scopes: readonly string[], allowGhWrites: boolean): string | undefined {
+function shellFlowViolation(rest: string, scopes: readonly string[], allowGhWrites: boolean, vars: ReadonlyMap<string, string>): string | undefined {
   if (/^for\s+[A-Za-z_][A-Za-z0-9_]*\s+in(?:\s|$)/.test(rest)) return undefined
   if (/^(?:while|until)\s+read(?:\s|$)/.test(rest)) return undefined
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(rest)) return undefined
-  if (/^if\s+/.test(rest)) return readOnlyToolViolation(rest.slice(3).trim(), scopes, allowGhWrites)
+  if (/^if\s+/.test(rest)) return readOnlyToolViolation(rest.slice(3).trim(), scopes, allowGhWrites, vars)
   return 'unsupported shell control structure'
 }
 
-function readOnlyToolViolation(segment: string, allowedScopes: readonly string[], allowGhWrites: boolean): string | undefined {
+function toolCallParts(segment: string, vars: ReadonlyMap<string, string>): { rest: string; base: string; args: string[] } {
+  const rest = stripEnvPrefixes(segment); const tokens = shellTokens(rest)
+  const token = tokens[0] ?? ''; return { rest, base: token.split('/').pop() ?? token, args: tokens.slice(1).map(arg => resolveVarArg(arg, vars)) }
+}
+
+function readOnlyToolViolation(segment: string, allowedScopes: readonly string[], allowGhWrites: boolean, vars: ReadonlyMap<string, string> = new Map()): string | undefined {
   const trimmedSegment = segment.trim()
-  if (FLOW_SEGMENT.test(trimmedSegment)) return shellFlowViolation(trimmedSegment, allowedScopes, allowGhWrites)
-  const rest = stripEnvPrefixes(segment)
-  const tokens = shellTokens(rest)
-  const token = tokens[0] ?? ''
-  if (token === '') return undefined
-  const base = token.split('/').pop() ?? token
-  const args = tokens.slice(1)
+  if (FLOW_SEGMENT.test(trimmedSegment)) return shellFlowViolation(trimmedSegment, allowedScopes, allowGhWrites, vars)
+  const { rest, base, args } = toolCallParts(segment, vars)
+  if (base === '') return undefined
   if (SCOPED_WRITE_COMMANDS.has(base)) return scopedWriteViolation(base, scopedPathArgs(args), allowedScopes)
   if (isVersionProbe(base, args)) return undefined
   if (base === 'node' && readOnlyNodeEval(args)) return undefined
@@ -237,10 +265,12 @@ export function bashViolation(command: string, allowedScopes?: readonly string[]
     const problem = bashViolation(inner, scopes, allowGhWrites)
     if (problem !== undefined) return 'command substitution executes code (' + problem + ')'
   }
-  const redirect = redirectionViolation(inspectable, scopes)
+  const vars = shellVars(inspectable)
+  const masked = maskSubstitutions(inspectable)
+  const redirect = redirectionViolation(masked, scopes, vars)
   if (redirect !== undefined) return redirect
-  for (const segment of commandSegments(inspectable)) {
-    const problem = readOnlyToolViolation(segment, scopes, allowGhWrites)
+  for (const segment of commandSegments(masked)) {
+    const problem = readOnlyToolViolation(segment, scopes, allowGhWrites, vars)
     if (problem !== undefined) return problem
   }
   return undefined

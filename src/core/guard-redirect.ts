@@ -109,17 +109,22 @@ function targetCapable(target: string, roles: readonly RoleConfig[], hasQa: bool
   return out
 }
 
+function commandText(message: string): string {
+  const index = message.lastIndexOf('): ')
+  return (index === -1 ? message : message.slice(index + 3)).replace(/\s+/g, ' ').trim()
+}
+
 function commandSnippet(message: string): string {
-  const match = /command "([^"]+)"/.exec(message)
-  return match?.[1] ?? clip(message.replace(/\s+/g, ' '), 90)
+  return clip(commandText(message), 160)
 }
 
 function commandCapable(message: string, roles: readonly RoleConfig[]): GuardCapableRole[] {
-  if (GIT_WRITE_COMMAND.test(message)) return []
-  const wanted: readonly [string, string][] = TEST_COMMAND.test(message)
+  const command = commandText(message)
+  if (GIT_WRITE_COMMAND.test(message) || GIT_WRITE_COMMAND.test(command)) return []
+  const wanted: readonly [string, string][] = TEST_COMMAND.test(command) || TEST_COMMAND.test(message)
     ? [['tester', 'testing'], ['backend-dev', 'implementation'], ['frontend-dev', 'implementation']]
     : [['backend-dev', 'implementation'], ['frontend-dev', 'implementation'], ['tester', 'testing']]
-  const can = TEST_COMMAND.test(message) ? 'run requested tests/build checks and report evidence' : 'run project code/tests'
+  const can = TEST_COMMAND.test(command) || TEST_COMMAND.test(message) ? 'run requested tests/build checks and report evidence' : 'run project code/tests'
   return wanted.filter(([roleId]) => activeRole(roles, roleId)).map(([roleId, stage]) => ({ roleId, title: roleTitle(roles, roleId), stage, can }))
 }
 
@@ -155,6 +160,20 @@ export function planGuardRedirect(input: { message: string; cwd?: string | undef
   }
 }
 
+function capableContextLines(plan: GuardRedirectPlan, handoff: GuardHandoffInfo | undefined): string[] {
+  const lines = ['Subagents in this run that can perform this action:']
+  if (plan.capable.length === 0) return [...lines, '- none — no active subagent can perform this action; do not attempt it again, record the gap/handoff in your artifact instead.']
+  for (const role of plan.capable) {
+    const handoffNote = handoff?.roleId === role.roleId && handoff?.stage === role.stage ? '; handoff task ' + handoff.key : ''
+    lines.push('- ' + role.roleId + ' (' + role.title + ') — stage ' + role.stage + ': ' + role.can + handoffNote)
+  }
+  return lines
+}
+
+function handoffContextLine(handoff: GuardHandoffInfo): string {
+  return 'Handoff: task ' + handoff.key + ' is assigned to ' + handoff.roleId + ' (' + handoff.stage + ') and will perform the blocked action after this task completes' + (handoff.reused ? ' (existing handoff task reused).' : '.')
+}
+
 /** Prompt context for the retried agent: it is told it cannot do this, which subagents can, and where the handoff went. */
 export function buildGuardRedirectContext(input: { message: string; plan: GuardRedirectPlan; handoff?: GuardHandoffInfo | undefined }): string {
   const { message, plan, handoff } = input
@@ -164,18 +183,9 @@ export function buildGuardRedirectContext(input: { message: string; plan: GuardR
     'Blocked action: ' + plan.action,
   ]
   if (plan.target !== undefined) lines.push('Target: ' + plan.target)
-  lines.push('Subagents in this run that can perform this action:')
-  if (plan.capable.length === 0) {
-    lines.push('- none — no active subagent can perform this action; do not attempt it again, record the gap/handoff in your artifact instead.')
-  } else {
-    for (const role of plan.capable) {
-      const handoffNote = handoff?.roleId === role.roleId && handoff?.stage === role.stage ? '; handoff task ' + handoff.key : ''
-      lines.push('- ' + role.roleId + ' (' + role.title + ') — stage ' + role.stage + ': ' + role.can + handoffNote)
-    }
-  }
-  if (handoff !== undefined) {
-    lines.push('Handoff: task ' + handoff.key + ' is assigned to ' + handoff.roleId + ' (' + handoff.stage + ') and will perform the blocked action after this task completes' + (handoff.reused ? ' (existing handoff task reused).' : '.'))
-  }
+  lines.push(...capableContextLines(plan, handoff))
+  if (handoff !== undefined) lines.push(handoffContextLine(handoff))
+  if (plan.target === undefined) lines.push('This is a command execution block, not a file write: do not run scripts, builds or tests at this stage; if the deliverable needs it, create/keep a follow-up task for the responsible subagent (or record the gap in your artifact).')
   lines.push('Continue your own deliverable, stay inside your allowed write scopes and do not run blocked commands. Repeating the same violation is stopped by loop protection.')
   return lines.join('\n')
 }

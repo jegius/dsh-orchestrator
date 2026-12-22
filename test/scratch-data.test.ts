@@ -14,6 +14,9 @@ await test('design guard allows temp data files in /tmp for JSON validation (red
   const workflow = "cd /Users/alfa/IdeaProjects/dsh-orchestrator && sed -n '228,234p' docs/plans/PLAN-publish-readiness.md | sed '1d;$d' > /tmp/fu.json && node -e 'const fs=require(\"fs\"); const d=JSON.parse(fs.readFileSync(\"/tmp/fu.json\",\"utf8\")); console.log(d.followUpTasks.length)' && echo JSON_VALID"
   assert.equal(bashViolation(workflow, scopes), undefined)
   for (const command of [
+    'ls ~/.dsh/orchestrator/ 2>/dev/null; echo ---; RUN=$(ls -d ~/.dsh/orchestrator/runs/run-6bb3f7a1 2>/dev/null || true); echo "RUN=$RUN"; ls "$RUN" 2>/dev/null',
+    "F=docs/plans/PLAN-publish-readiness.md\nsed -i '' 's|a|b|' $F\necho done",
+    "mkdir -p /tmp/plan-a417 && cat > /tmp/plan-a417/fu-block.json <<'EOF'\n{\"a\":1}\nEOF",
     "echo '{}' > /tmp/fu.json",
     "cat > /tmp/fu.json <<'EOF'\n{\"followUpTasks\":[]}\nEOF",
     'printf x | tee /tmp/out.log',

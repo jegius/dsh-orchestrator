@@ -207,3 +207,17 @@ export function readRedirectTarget(command: string, start: number): { target: st
   while (cursor < command.length && !/[\s;|&<>]/.test(command[cursor] ?? '')) cursor += 1
   return { target: command.slice(index, cursor), end: cursor }
 }
+
+/** Replace command substitutions with a placeholder so outer segment splitting does not see fragments inside $(...) or backticks. */
+export function maskSubstitutions(command: string): string {
+  let out = ''
+  let index = 0
+  while (index < command.length) {
+    const found = substitutionAt(command, index)
+    if (found === undefined) { out += command[index] ?? ''; index += 1; continue }
+    if (found.inner === undefined) { out += command.slice(index, found.next); index = found.next; continue }
+    out += '__orch_subst__'
+    index = found.next
+  }
+  return out
+}
