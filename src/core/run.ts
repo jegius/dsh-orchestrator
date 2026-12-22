@@ -199,6 +199,7 @@ export function submitArtifact(run: Run, taskId: TaskId, artifact: Artifact, now
   task.artifact = artifact
   task.status = 'in_review'
   task.revisionFeedback = undefined
+  task.guardRedirects = 0; task.guardSignatures = []; if (task.retryContext?.startsWith('[guard-redirect]')) task.retryContext = undefined
   task.updatedAt = at
   if (task.startedAt === undefined) task.startedAt = at
   run.updatedAt = at

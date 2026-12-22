@@ -5,6 +5,7 @@ import { ADDABLE_STAGES, stageRoleAllowed, stageRule } from '../src/core/compete
 import { buildGuardJevPayload, buildGuardRedirectContext, planGuardRedirect, routeGuardDecision } from '../src/core/guard-redirect.ts'
 import { effectiveAllowedScopes, isWriteAllowed } from '../src/core/write-guard.ts'
 import { taskContextBlock } from '../src/core/task-context.ts'
+import { submitArtifact } from '../src/core/run.ts'
 import { redirectGuardViolation, MAX_GUARD_REDIRECTS_PER_RUN, type GuardRedirectDeps } from '../src/host/guard-redirect.ts'
 import { BUILTIN_ROLES } from '../src/core/roles.ts'
 import type { RoleConfig, Run } from '../src/core/types.ts'
@@ -177,6 +178,18 @@ await test('handoff dedupe: a second violation on the same target reuses the pen
   assert.equal(dedupe.deps.run.tasks.filter(task => task.key.startsWith('handoff-')).length, 1, 'existing target handoff is reused')
   assert.equal(source.status, 'ready')
   assert.match(source.retryContext ?? '', /existing handoff task reused/)
+})
+
+await test('artifact submission resets guard redirect counters and stale guard retry context (fresh budget per review cycle)', async () => {
+  const { deps } = redirectDeps()
+  assert.equal(await redirectGuardViolation(deps), true)
+  assert.equal(deps.task.guardRedirects, 1)
+  deps.task.status = 'in_progress'
+  submitArtifact(deps.run, deps.task.id, { summary: 'Plan ready' }, '2026-12-23T01:10:00.000Z')
+  assert.equal(deps.task.status, 'in_review')
+  assert.equal(deps.task.guardRedirects, 0, 'review revision starts with a fresh redirect budget')
+  assert.deepEqual(deps.task.guardSignatures, [])
+  assert.equal(deps.task.retryContext, undefined, 'stale guard retry context is cleared by artifact submission')
 })
 
 await test('Jev chooses the handoff role among capable subagents; failed/low-confidence Jev falls back to the heuristic owner', async () => {

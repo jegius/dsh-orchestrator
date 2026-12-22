@@ -221,3 +221,54 @@ export function maskSubstitutions(command: string): string {
   }
   return out
 }
+
+interface ProcessSubstitutionAt {
+  inner?: string
+  write: boolean
+  next: number
+}
+
+function processQuoteSkip(command: string, index: number): number | undefined {
+  const ch = command[index] ?? ''
+  if (ch === '\\') return index + 2
+  if (ch === "'") return skipSingleQuoted(command, index)
+  if (ch === '"') return skipDoubleQuoted(command, index)
+  return undefined
+}
+
+function processSubstitutionAt(command: string, index: number): ProcessSubstitutionAt | undefined {
+  const skipped = processQuoteSkip(command, index)
+  if (skipped !== undefined) return { write: false, next: skipped }
+  const ch = command[index] ?? ''
+  if ((ch !== '<' && ch !== '>') || command[index + 1] !== '(') return undefined
+  const end = findClosingParen(command, index + 1)
+  const inner = end === -1 ? command.slice(index + 2) : command.slice(index + 2, end)
+  return { inner, write: ch === '>', next: end === -1 ? command.length : end + 1 }
+}
+
+/** Extract process substitutions <(...) and >(...) outside quotes; write=true means >(...) (writes to a pipe). */
+export function extractProcessSubstitutions(command: string): { inner: string; write: boolean }[] {
+  const out: { inner: string; write: boolean }[] = []
+  let index = 0
+  while (index < command.length) {
+    const found = processSubstitutionAt(command, index)
+    if (found === undefined) { index += 1; continue }
+    if (found.inner !== undefined) out.push({ inner: found.inner, write: found.write })
+    index = found.next
+  }
+  return out
+}
+
+/** Replace process substitutions with a placeholder so outer command parsing does not see their fragments. */
+export function maskProcessSubstitutions(command: string): string {
+  let out = ''
+  let index = 0
+  while (index < command.length) {
+    const found = processSubstitutionAt(command, index)
+    if (found === undefined) { out += command[index] ?? ''; index += 1; continue }
+    if (found.inner === undefined) { out += command.slice(index, found.next); index = found.next; continue }
+    out += '__orch_procsub__'
+    index = found.next
+  }
+  return out
+}

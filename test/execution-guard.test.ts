@@ -161,7 +161,7 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     ['sed -i "" "s/a/b/" /tmp/x.js', /sed -i target .*outside the allowed write scopes/],
     ["cat > docs/design/x.md <<'EOF'\nEOF\n$(node -e \"require('fs').writeFileSync('/tmp/x','1')\")", /command substitution/],
     ['cp docs/design/a.md src/a.md', /cp target .*outside the allowed write scopes/],
-    ['cp src/app.ts /tmp/x.js 2>/dev/null', /cp source .*must be inside the allowed write scopes/],
+    ['cp src/app.ts /etc/x.js 2>/dev/null', /cp target .*outside the allowed write scopes/],
     ['mv leetcode-2060/DESIGN.md docs/design/x.md', /mv target .*outside the allowed write scopes/],
     ['rm src/x.js', /rm target .*outside the allowed write scopes/],
     ['rm docs', /rm target .*outside the allowed write scopes/],
@@ -179,7 +179,7 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     ['echo \`node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"\`', /command substitution executes code/],
     ['while read -r p; do sh -c "node -e 1"; done', /command "sh" is not in the read-only allowlist/],
     ['if node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"; then echo ok; fi', /command "node" is not in the read-only allowlist/],
-    ['cat <(node -e 1)', /process substitution executes code/],
+    ['cat <(node /tmp/probe.js)', /process substitution executes code/], ['cat >(tee /tmp/probe.js)', /process substitution writes files/],
     ['for f in docs; do echo $(python3 -c 1); done', /command substitution executes code/],
   ]
   for (const [command, expected] of blocked) {

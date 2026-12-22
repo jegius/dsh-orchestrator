@@ -185,7 +185,7 @@ export function buildGuardRedirectContext(input: { message: string; plan: GuardR
   if (plan.target !== undefined) lines.push('Target: ' + plan.target)
   lines.push(...capableContextLines(plan, handoff))
   if (handoff !== undefined) lines.push(handoffContextLine(handoff))
-  if (plan.target === undefined) lines.push('This is a command execution block, not a file write: do not run scripts, builds or tests at this stage; if the deliverable needs it, create/keep a follow-up task for the responsible subagent (or record the gap in your artifact).')
+  if (plan.target === undefined) lines.push('This is a command execution block, not a file write: do not run python/node/deno/tsx interpreters, scripts, builds or tests at this stage; inspect/edit JSON and docs with read/jq/grep/sed or write/edit inside your scopes. If the deliverable needs code or verification, create/keep a follow-up task for the responsible subagent (or record the gap in your artifact).')
   lines.push('Continue your own deliverable, stay inside your allowed write scopes and do not run blocked commands. Repeating the same violation is stopped by loop protection.')
   return lines.join('\n')
 }

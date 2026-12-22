@@ -23,6 +23,8 @@ await test('design guard allows temp data files in /tmp for JSON validation (red
     "sed -i '' 's/a/b/' /tmp/fu.json",
     'rm -f /tmp/fu.json',
     'cp docs/plans/PLAN-publish-readiness.md /tmp/plan.json 2>/dev/null',
+    'cp ~/.dsh/orchestrator/runs/run-6bb3f7a1/run.json /tmp/plancheck-6bb3f7a1/run.json',
+    "diff <(jq -r '.tasks[].key' /tmp/plancheck-6bb3f7a1/run.json) docs/plans/PLAN-publish-readiness.md",
   ]) assert.equal(bashViolation(command, scopes), undefined, command)
 })
 

@@ -14,8 +14,9 @@ import { awkViolation, findViolation } from './execution-find.ts'
 import { readOnlyNodeEval } from './bash-command-intent.ts'
 import { ghReadOnlyViolation } from './gh-readonly.ts'
 import { isScratchDataFile } from './scratch-data.ts'
+import { resolveVarArg, shellVars, toolCallParts } from './execution-vars.ts'
 import { gitReadOnlyViolation } from './git-readonly.ts'
-import { commandSegments, extractSubstitutions, maskSubstitutions, readRedirectTarget, shellTokens, stripFdDuplications, stripHeredocBodies, stripShellComments, stripSingleQuoted } from './execution-shell.ts'
+import { commandSegments, extractProcessSubstitutions, extractSubstitutions, maskProcessSubstitutions, maskSubstitutions, readRedirectTarget, stripFdDuplications, stripHeredocBodies, stripShellComments } from './execution-shell.ts'
 const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'cd', '<', 'ls', 'cat', 'head', 'tail', 'grep', 'rg', 'find', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'diff', 'stat',
   'file', 'pwd', 'echo', 'printf', 'test', '[', 'true', 'false', 'date', 'tree', 'du', 'df', 'basename', 'dirname',
@@ -27,11 +28,6 @@ const VERSION_PROBE_BASES: ReadonlySet<string> = new Set(['node', 'npm', 'pnpm',
 const RUN_CODE_TOOLS: ReadonlySet<string> = new Set(['run_code', 'run_js', 'execute_code'])
 
 
-function stripEnvPrefixes(segment: string): string {
-  let rest = segment.trim()
-  while (/^[A-Za-z_][A-Za-z0-9_]*=\S*\s+/.test(rest)) rest = rest.replace(/^[A-Za-z_][A-Za-z0-9_]*=\S*\s+/, '')
-  return rest
-}
 
 function cleanTarget(raw: string): string {
   return raw.trim().replace(/^['"]|['"]$/g, '').replace(/^\.\//, '').replace(/\/+$/, '')
@@ -48,26 +44,8 @@ function isScratchDirTarget(target: string): boolean {
   return clean === '/tmp' || clean.startsWith('/tmp/') || clean === '/private/tmp' || clean.startsWith('/private/tmp/')
 }
 
-function resolveVarArg(value: string, vars: ReadonlyMap<string, string>): string {
-  const match = /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$/.exec(value)
-  if (match === null) return value
-  return vars.get(match[1] ?? match[2] ?? '') ?? value
-}
 
 /** Simple VAR=value assignments in the command; used only to resolve direct $VAR path operands for scoped checks. */
-function shellVars(command: string): Map<string, string> {
-  const vars = new Map<string, string>()
-  const pattern = /(?:^|[;\n&|])\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;|&]+)/g
-  for (const match of command.matchAll(pattern)) {
-    const name = match[1]
-    const raw = match[2]
-    if (name === undefined || raw === undefined) continue
-    const value = raw.replace(/^['"]|['"]$/g, '')
-    if (value === '' || value.includes('$(') || value.includes('`') || value.startsWith('$')) continue
-    vars.set(name, value)
-  }
-  return vars
-}
 
 function isInsideAllowedScope(target: string, scopes: readonly string[]): boolean {
   const clean = cleanTarget(target)
@@ -177,9 +155,7 @@ function scopedFileOpViolation(base: string, args: readonly string[], scopes: re
     if (destination === undefined) return 'cp needs a target path inside the allowed write scopes ' + scopeHint(scopes)
     if (isInsideAllowedScope(destination, scopes)) return undefined
     if (!isScratchTarget(destination)) return 'cp target "' + destination + '" is outside the allowed write scopes ' + scopeHint(scopes)
-    const sources = paths.slice(0, -1)
-    const badSource = sources.find(source => !isInsideAllowedScope(source, scopes) && !isScratchTarget(source))
-    return badSource === undefined ? undefined : 'cp source "' + badSource + '" must be inside the allowed write scopes ' + scopeHint(scopes) + ' or /tmp scratch'
+    return undefined
   }
   const bad = paths.find(path => base === 'rm' ? !isStrictlyInsideScope(path, scopes) && !isScratchDataTarget(path) : !isInsideAllowedScope(path, scopes))
   return bad === undefined ? undefined : base + ' target "' + bad + '" is outside the allowed write scopes ' + scopeHint(scopes)
@@ -238,10 +214,6 @@ function shellFlowViolation(rest: string, scopes: readonly string[], allowGhWrit
   return 'unsupported shell control structure'
 }
 
-function toolCallParts(segment: string, vars: ReadonlyMap<string, string>): { rest: string; base: string; args: string[] } {
-  const rest = stripEnvPrefixes(segment); const tokens = shellTokens(rest)
-  const token = tokens[0] ?? ''; return { rest, base: token.split('/').pop() ?? token, args: tokens.slice(1).map(arg => resolveVarArg(arg, vars)) }
-}
 
 function readOnlyToolViolation(segment: string, allowedScopes: readonly string[], allowGhWrites: boolean, vars: ReadonlyMap<string, string> = new Map()): string | undefined {
   const trimmedSegment = segment.trim()
@@ -256,17 +228,25 @@ function readOnlyToolViolation(segment: string, allowedScopes: readonly string[]
 }
 
 /** Return a violation reason when a bash command is not allowed; undefined for read-only inspection and scoped doc writes. */
-export function bashViolation(command: string, allowedScopes?: readonly string[], allowGhWrites = false): string | undefined {
-  const scopes = [...(allowedScopes ?? [])]
-  const inspectable = stripFdDuplications(stripShellComments(stripHeredocBodies(command))).trim()
-  if (inspectable === '') return 'empty bash command'
-  if (/[<>]\(/.test(stripSingleQuoted(inspectable))) return 'process substitution executes code'
+function substitutionViolation(inspectable: string, scopes: readonly string[], allowGhWrites: boolean): string | undefined {
   for (const inner of extractSubstitutions(inspectable)) {
     const problem = bashViolation(inner, scopes, allowGhWrites)
     if (problem !== undefined) return 'command substitution executes code (' + problem + ')'
   }
-  const vars = shellVars(inspectable)
-  const masked = maskSubstitutions(inspectable)
+  for (const sub of extractProcessSubstitutions(inspectable)) {
+    if (sub.write) return 'process substitution writes files: >(...) is not read-only'
+    const problem = bashViolation(sub.inner, scopes, allowGhWrites)
+    if (problem !== undefined) return 'process substitution executes code (' + problem + ')'
+  }
+  return undefined
+}
+
+export function bashViolation(command: string, allowedScopes?: readonly string[], allowGhWrites = false): string | undefined {
+  const scopes = [...(allowedScopes ?? [])]; const inspectable = stripFdDuplications(stripShellComments(stripHeredocBodies(command))).trim()
+  if (inspectable === '') return 'empty bash command'
+  const nested = substitutionViolation(inspectable, scopes, allowGhWrites)
+  if (nested !== undefined) return nested
+  const vars = shellVars(inspectable); const masked = maskSubstitutions(maskProcessSubstitutions(inspectable))
   const redirect = redirectionViolation(masked, scopes, vars)
   if (redirect !== undefined) return redirect
   for (const segment of commandSegments(masked)) {
