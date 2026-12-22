@@ -37,6 +37,7 @@ function nextPrNumber(run: Run): number {
 /** Capture the git baseline before agents write; emits delivery.enabled / delivery.skipped for live PR playbooks. */
 export async function initRunDelivery(deps: DeliveryDeps & { now: string }): Promise<void> {
   const { run, emit } = deps
+  if (run.delivery?.git?.mode === 'none') return
   const delivery = ensureDelivery(run)
   if (delivery.baseline !== undefined) return
   if (run.mode !== 'live' || !PR_PLAYBOOK_IDS.has(run.playbookId)) return

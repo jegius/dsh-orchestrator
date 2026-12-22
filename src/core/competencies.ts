@@ -8,6 +8,7 @@
  */
 import type { AgentTraceEvent } from './agent-trace.ts'
 import { humanGateLanguageBlock } from './human-gate-text.ts'
+import { GIT_CREATE_NOTE, GIT_IGNORED_EXPERT_LINE, GIT_IGNORED_REVIEW_LINE, gitObligationApplies, type GitContext } from './git-policy.ts'
 
 export interface RoleCompetence {
   roleId: string
@@ -159,7 +160,7 @@ export function stageRoleAllowed(roleId: string, stage: string): boolean {
 }
 
 /** Strict prompt block injected for every expert author, independent of editable role text. */
-export function competencePromptBlock(roleId: string, stage: string, allowedScopes: readonly string[] | undefined): string[] {
+export function competencePromptBlock(roleId: string, stage: string, allowedScopes: readonly string[] | undefined, git?: GitContext): string[] {
   const comp = competenceFor(roleId)
   const lines: string[] = ['# Competence boundary (strict — enforced)']
   if (comp === undefined) {
@@ -172,7 +173,8 @@ export function competencePromptBlock(roleId: string, stage: string, allowedScop
   }
   lines.push(...humanGateLanguageBlock())
   lines.push('Whole-application context: your work is judged in the context of the ENTIRE application, not only this task\'s diff; inspect surrounding modules/flows/contracts and avoid regressions.')
-  lines.push('Git delivery obligation: if the project uses git, task-scope changes must be committed and pushed to a branch by the host before the task is complete (PR branches for code/tests, base/current branch for docs/direct flow); keep changes inside your write scope, verify git.pushed (or explicit no-remote git.push_skipped), never claim pushed when git.push_failed; do not run git commit/push/merge yourself.')
+  const gitObligation = 'Git delivery obligation: if the project uses git, task-scope changes must be committed and pushed to a branch by the host before the task is complete (PR branches for code/tests, base/current branch for docs/direct flow); keep changes inside your write scope, verify git.pushed (or explicit no-remote git.push_skipped), never claim pushed when git.push_failed; do not run git commit/push/merge yourself.'
+  lines.push(!gitObligationApplies(git) ? GIT_IGNORED_EXPERT_LINE : git?.mode === 'create' ? GIT_CREATE_NOTE + ' ' + gitObligation : gitObligation)
   lines.push('Scratch files: for implementation/fix/testing/regression/reproduce stages, /tmp (and the OS temp dir) is allowed for temporary scripts/oracles via write/edit/bash; never write scratch outside the workspace anywhere else. Design-only stages stay read-only/scoped-docs and must not use /tmp scratch or code execution. Keep deliverables inside your task write scope.')
   if (roleId === 'tester') lines.push('QA whole-app scope: verify the new behavior AND the existing application (existing regression suite/build/typecheck, adjacent/integration flows); report app-level defects, not only task-local acceptance criteria.')
   lines.push('Stage contract (' + stage + '): ' + stageRule(stage))
@@ -189,7 +191,7 @@ export function competencePromptBlock(roleId: string, stage: string, allowedScop
 }
 
 /** Reviewer-facing boundary contract: what the owner role may and may not do. */
-export function reviewerBoundaryBlock(roleId: string, stage: string, allowedScopes: readonly string[] | undefined): string[] {
+export function reviewerBoundaryBlock(roleId: string, stage: string, allowedScopes: readonly string[] | undefined, git?: GitContext): string[] {
   const comp = competenceFor(roleId)
   const lines: string[] = ['# Role boundary and chain check (blocking)']
   lines.push('Task owner: ' + (comp?.title ?? roleId) + ' (' + roleId + ') · stage: ' + stage + '.')
@@ -201,13 +203,12 @@ export function reviewerBoundaryBlock(roleId: string, stage: string, allowedScop
   lines.push('Stage contract: ' + stageRule(stage))
   if (allowedScopes !== undefined) lines.push('Allowed write scope: ' + (allowedScopes.length === 0 ? 'read-only (no writes)' : allowedScopes.join(', ')) + '.')
   lines.push('Verify that the artifact and the changed files stay inside the owner\'s competence, stage and write scope, and that the artifact is complete enough for the next role. Doing another role\'s work, rewriting code outside the scope, or skipping the handoff is a BLOCKING finding (major/blocker), even if the output looks useful.')
-  lines.push('Git delivery verification: if the project uses git, require push evidence for tasks that changed files (PR pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote is blocking; read-only stages make no changes.')
-  lines.push('Git delivery verification: if the project uses git, require push evidence for tasks that changed files (PR pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote is blocking; read-only stages make no changes.')
+  lines.push(!gitObligationApplies(git) ? GIT_IGNORED_REVIEW_LINE : 'Git delivery verification: if the project uses git, require push evidence for tasks that changed files (PR pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote is blocking; read-only stages make no changes.')
   return lines
 }
 
 /** Reviewer-facing whole-application review contract: do not review the diff in isolation. */
-export function wholeAppReviewBlock(): string[] {
+export function wholeAppReviewBlock(git?: GitContext): string[] {
   return [
     '# Whole-application review (blocking)',
     '- Do NOT review only the task artifact or the task-local diff. Inspect the surrounding application: relevant modules, callers/dependents, shared contracts/types, configuration, existing tests and UI/API/data flows; compare against the existing architecture, conventions and patterns.',
@@ -219,7 +220,7 @@ export function wholeAppReviewBlock(): string[] {
     '- Review readability and design principles: no single-letter/cryptic variable or test-fixture names, repo indentation/formatting/import order (no mixed tabs or reformat noise); DRY for repeated knowledge (not coincidental coupling), KISS (no needless layers/patterns), SOLID pragmatically (SRP/LSP/ISP/DIP at real seams, no interface explosion), YAGNI (no speculative features/options/abstractions/dead code).',
     '- When the delivery uses microfrontends/Module Federation, Feature-Sliced Design or Backend-Driven UI (BDUI/BFF), audit their boundaries and contracts: host/remote ownership, minimal typed exposes, shared singleton React/design-system and version policy, routing/auth/fallback/CSP/remote allowlist, independent deploy and real-remote tests; FSD layer/slice/public-API/import enforcement and backend module mapping; BDUI versioned schema/component-action allowlists/capability negotiation/server-side authz/idempotency/bounded data/client-owned WCAG 2.2 AA/fallback/rollback. Missing boundary, contract, fallback, versioning or security evidence is a finding (major/blocker when it can blank the shell, break released clients or bypass authz).',
     '- Audit algorithmic time/memory complexity and design-pattern fit: compare the stated time O(...) and space O(...) with the actual code, data structures and constraints; look for hidden O(n^2), nested lookups, repeated sort/serialization, N+1/full scans, repeated render work, unbounded caches/queues/buffers and leaks; require measurement evidence (benchmark/Profiler/EXPLAIN) where performance or memory is in scope. Verify pattern choices come from real forces with a simpler alternative considered (no speculative patterns/Singleton/over-layering). Missing algorithmic/memory analysis or unverified performance/memory claims are findings (major when they violate the stated constraints); report file:line and required evidence.',
-    '- Verify git delivery: tasks that changed files have push evidence (PR branches pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote or a false pushed claim is blocking; read-only stages need no push.',
+    !gitObligationApplies(git) ? '- ' + GIT_IGNORED_REVIEW_LINE : '- Verify git delivery: tasks that changed files have push evidence (PR branches pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote or a false pushed claim is blocking; read-only stages need no push.',
     '- A task-local pass that breaks or degrades the whole app, ignores existing contracts/conventions, or lacks app-level verification evidence is a BLOCKING finding (major/blocker), even when every task acceptance criterion is met. If app-level verification could not be performed, mark it unverified/failed and do not pass when it matters.',
     '- Reviewer follow-up tasks (dependency option): if a real gap belongs to another role/stage (e.g., missing system design/analysis/decision, prerequisite work, or rework that should be its own deliverable), request it via the optional followUpTasks array in your JSON instead of overloading this task. The new task is created first and THIS task becomes its dependent: it is requeued and re-run automatically after the follow-up completes. Set verdict "revise" (never pass while follow-ups are pending); keep task-local fixes as findings. Use only for real gaps not already covered by an open/done task; max 3 per review (kind, title, description, reason; optional targetRoleId/scope/acceptanceCriteria/dependsOn). Do not edit files or create tasks directly.',
     ...humanGateLanguageBlock(),
@@ -227,7 +228,7 @@ export function wholeAppReviewBlock(): string[] {
 }
 
 /** Final-gate whole-application delivery contract: app-level quality, not only task-local criteria. */
-export function wholeAppFinalBlock(): string[] {
+export function wholeAppFinalBlock(git?: GitContext): string[] {
   return [
     '# Whole-application delivery gate (blocking)',
     '- Evaluate the whole application delivery, not only task-local acceptance criteria: cross-task integration/consistency, existing behavior and regression risk, fit with the existing architecture/conventions, security/accessibility/performance where relevant, and the quality of the solution in the app.',
@@ -238,7 +239,7 @@ export function wholeAppFinalBlock(): string[] {
     '- Require code-quality, TDD and test-automation evidence: clean-code review, tests that would fail without the change and are deterministic (unit/integration/Playwright E2E where relevant), no vacuous/skipped tests, arbitrary sleeps, over-mocking or retries hiding flake; missing test/quality evidence blocks a pass.',
     '- Require readability/principles evidence: no single-letter/cryptic names, repo formatting/indentation, DRY/KISS/SOLID/YAGNI pragmatism (no speculative abstractions/dead code or coincidental DRY); readability/formatting debt and over-engineering are findings.',
     '- Plain-language summary: write the review summary in the SYSTEM DEFAULT LANGUAGE in plain, non-technical words — 2–4 short sentences and at most 500 characters: outcome first, then the main problem in simple terms (if not passed), then what to do next. Keep file paths, IDs, criteria, checks and detailed evidence out of the summary; put them in findings/criteria/checks.',
-    '- Require git delivery evidence: every task that changed files is pushed (PR branches pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote, an unpushed required change or a false pushed claim blocks a pass; read-only tasks need no push.',
+    !gitObligationApplies(git) ? '- ' + GIT_IGNORED_REVIEW_LINE : '- Require git delivery evidence: every task that changed files is pushed (PR branches pushedAt/git.pushed, docs/direct git.pushed, or explicit no-remote git.push_skipped); missing push with a configured remote, an unpushed required change or a false pushed claim blocks a pass; read-only tasks need no push.',
     '- A task-local pass that leaves the app broken, degraded or inconsistent must not pass the final gate; record app-level findings and criteria with evidence.',
     '- Final-gate follow-up tasks (dependency option): if delivery needs new work by another owner (missing system design/analysis/implementation/tests) and the run should continue automatically, add followUpTasks to your JSON and set verdict "revise": the host creates those tasks, reopens the run, and re-runs the final gate after they complete. Use only for real gaps not already covered by done tasks; max 3 per gate. Small fixes stay findings; never pass while follow-ups are needed.',
     ...humanGateLanguageBlock(),

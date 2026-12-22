@@ -53,6 +53,14 @@ export async function gitRepoInfo(cwd: string | undefined): Promise<GitRepoInfo>
   return { root: top.stdout.trim() }
 }
 
+
+/** Initialize a fresh git repository at cwd for an explicit create-repository request (main branch when supported). */
+export async function initGitRepository(cwd: string): Promise<GitCommandResult> {
+  if (cwd.trim() === '') return { ok: false, stdout: '', stderr: 'no working directory' }
+  const main = await runGit(cwd, ['init', '-b', 'main'])
+  return main.ok ? main : await runGit(cwd, ['init'])
+}
+
 export async function originUrl(root: string): Promise<string | undefined> {
   const result = await runGit(root, ['remote', 'get-url', 'origin'])
   const url = result.ok ? result.stdout.trim() : ''

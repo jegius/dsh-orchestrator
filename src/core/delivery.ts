@@ -7,6 +7,7 @@
  * for merge; after all reviews/tests the human gate approves and merges them (or auto-merges when humanGate is off).
  */
 import type { Run, Task } from './types.ts'
+import type { GitContext } from './git-policy.ts'
 import { SMALL_PR_LIMITS, prLimitsLine, prListLines } from './pr-docs.ts'
 
 export { SMALL_PR_LIMITS, prDiffFence, prDocPath, prLimitsLine, prListLines, prPushStatus, prSummaryLines, renderPrMarkdown } from './pr-docs.ts'
@@ -72,6 +73,8 @@ export interface GitBaseline {
 
 export interface RunDelivery {
   humanGate: boolean
+  /** Git usage policy for this run: repo/create require delivery; none ignores git work. */
+  git?: GitContext
   baseline?: GitBaseline
   prs: PullRequest[]
   humanGateStatus?: HumanGateStatus
@@ -182,11 +185,15 @@ function prSkippedBlock(reason: string): string[] {
   return ['# Small PR delivery (git)', 'Small PR delivery is skipped for this run: ' + reason + '. Work directly in the workspace; no PRs and no human gate are created.']
 }
 
+function prAuthorActive(run: Run): boolean {
+  return run.mode === 'live' && isPrPlaybook(run.playbookId) && run.delivery !== undefined && run.delivery.git?.mode !== 'none'
+}
+
 export function prAuthorBlock(run: Run, task: Task): string[] {
-  if (run.mode !== 'live' || !isPrPlaybook(run.playbookId) || run.delivery === undefined) return []
+  if (!prAuthorActive(run)) return []
   const kind = prAuthorKind(task)
   if (kind === undefined) return []
-  const baseline = run.delivery.baseline
+  const baseline = run.delivery?.baseline
   if (baseline !== undefined && !baseline.eligible) return prSkippedBlock(baseline.reason ?? 'git repository is not eligible')
   if (kind === 'lead') return prLeadReviewBlock(run)
   if (kind === 'tester') return prTesterBlock(run, task)

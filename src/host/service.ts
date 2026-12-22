@@ -103,6 +103,8 @@ import { createRoleGuard } from './role-guard.ts'
 import { applyTaskFollowUps } from './task-followups.ts'
 import { applyReviewerFollowUpsForTask, deferFinalForReviewerFollowUps } from './reviewer-followups.ts'
 import { deliverTaskChanges } from './git-delivery.ts'
+import { resolveRunGitContext } from './git-context.ts'
+import { applyGitPolicyToTasks } from '../core/git-policy.ts'
 import { leadFollowUpGateOptions } from '../core/followup-gate.ts'
 import { withDeadline } from './deadline.ts'
 import { initRunDelivery, onTaskPassed, prepareTaskPullRequests } from './pr-delivery.ts'
@@ -505,6 +507,8 @@ export class OrchestratorService extends Service {
     const limits = { ...settings.review }
     if (input.humanGate !== undefined && typeof input.humanGate !== 'boolean') throw badRequest('humanGate must be a boolean.')
     const now = nowIso()
+    const git = mode === 'live' ? await resolveRunGitContext(request, cwd) : undefined
+    const plannedTasks = applyGitPolicyToTasks(tasks, git)
     const runId = 'run-' + randomUUID().slice(0, 8)
     let run: Run
     try {
@@ -516,7 +520,7 @@ export class OrchestratorService extends Service {
         demo: mode === 'demo',
         playbook,
         routing: route,
-        tasks,
+        tasks: plannedTasks,
         limits,
         now,
       })
@@ -527,7 +531,7 @@ export class OrchestratorService extends Service {
     if (run.startedAt === undefined) run.startedAt = now
     run.updatedAt = now
     run.demo = mode === 'demo'
-    run.delivery = { humanGate: input.humanGate !== false, prs: [] }
+    run.delivery = { humanGate: input.humanGate !== false, prs: [], ...(git !== undefined ? { git } : {}) }
     this.emit(run, 'route.decided', 'Route: ' + route.playbookId + ' via ' + route.source + ' (' + route.roleIds.join(', ') + ')', undefined, {
       source: route.source,
       fallbackReason: route.fallbackReason ?? null,
