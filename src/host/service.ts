@@ -108,6 +108,7 @@ import { rejectIncompleteArtifact } from './artifact-guard.ts'
 import { applyTaskFollowUps } from './task-followups.ts'
 import { applyReviewerFollowUpsForTask, deferFinalForReviewerFollowUps } from './reviewer-followups.ts'
 import { deliverTaskChanges } from './git-delivery.ts'
+import { deliverDocsBeforeReview } from './pre-review.ts'
 import { resolveRunGitContext } from './git-context.ts'
 import { applyGitPolicyToTasks } from '../core/git-policy.ts'
 import { leadFollowUpGateOptions } from '../core/followup-gate.ts'
@@ -699,9 +700,7 @@ export class OrchestratorService extends Service {
       }
       guard.assertClean(before)
       const verification = await runVerificationOp(task, run.cwd, signal)
-      if (verification.evidence.length > 0) {
-        artifact.evidence = [...(artifact.evidence ?? []), ...verification.evidence]
-      }
+      if (verification.evidence.length > 0) artifact.evidence = [...(artifact.evidence ?? []), ...verification.evidence]
       if (await rejectIncompleteArtifact({ run, task, artifact, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })) return
       submitArtifact(run, taskId, artifact, nowIso())
       this.emit(run, 'task.artifact', 'Artifact ready for ' + task.key, taskId, {
@@ -716,6 +715,7 @@ export class OrchestratorService extends Service {
       const prError = await prepareTaskPullRequests({ run, task, now: nowIso(), emit: (type, message, data) => { this.emit(run, type, message, taskId, data) }, persist: () => this.persist(run) })
       if (prError !== undefined) { await this.blockTask(run, taskId, prError); return }
       await this.persist(run)
+      if (await deliverDocsBeforeReview({ run, task, cwd: run.cwd, now: nowIso(), emit: (type, message, data) => { this.emit(run, type, message, taskId, data) }, persist: () => this.persist(run) })) return
       const round = task.reviews.length + 1
       const reviewUsage = usage.review()
       let resolved: { ok: true; review: Review } | { ok: false; errors: string[] } | undefined

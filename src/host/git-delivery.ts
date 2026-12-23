@@ -12,6 +12,13 @@ export interface TaskGitDeliveryDeps {
   emit: (type: string, message: string, data?: Record<string, unknown>) => void
 }
 
+const DOC_STAGES: ReadonlySet<string> = new Set(['planning', 'analysis', 'architecture', 'documentation', 'lead_review'])
+
+/** Docs/design tasks are host-delivered BEFORE review so the reviewer can verify the push; code/test PR tasks stay post-pass. */
+export function deliversBeforeReview(task: Task): boolean {
+  return !isPrTask(task) && DOC_STAGES.has(task.stage) && task.writeScopes.length > 0
+}
+
 function short(sha: string | undefined): string {
   return sha === undefined ? '?' : sha.slice(0, 10)
 }
@@ -44,9 +51,9 @@ function recordPushResult(deps: TaskGitDeliveryDeps, task: Task, result: Awaited
 }
 
 /**
- * Commit+push task-scope changes after a task passes review. PR-managed code/test tasks are handled by
- * the small-PR flow (branch pushed there); docs/analysis/architecture/lead-review and direct-flow tasks
- * are committed+pushed here. Returns a block reason when a configured remote rejects the push.
+ * Commit+push task-scope changes. PR-managed code/test tasks are handled by the small-PR flow (branch pushed
+ * there); docs/design tasks are delivered before review (deliverDocsBeforeReview) and other direct-flow tasks
+ * after pass. Returns a block reason when a configured remote rejects the push.
  */
 function eligibleCwd(run: Run, task: Task, cwd: string | undefined): string | undefined {
   if (run.mode !== 'live' || cwd === undefined || cwd.trim() === '') return undefined
@@ -57,7 +64,7 @@ function eligibleCwd(run: Run, task: Task, cwd: string | undefined): string | un
 
 export async function deliverTaskChanges(deps: TaskGitDeliveryDeps): Promise<string | undefined> {
   const { run, task } = deps
-  if (task.status !== 'done') return undefined
+  if (task.status !== 'done' && task.status !== 'in_review') return undefined
   if (run.delivery?.git?.mode === 'none') return undefined
   const cwd = eligibleCwd(run, task, deps.cwd)
   if (cwd === undefined) return undefined
