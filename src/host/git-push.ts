@@ -74,10 +74,11 @@ export async function currentBranch(root: string): Promise<string | undefined> {
 }
 
 /** Push one branch to origin; no remote -> skipped (no-remote), failure -> error. */
-export async function pushBranchToOrigin(root: string, branch: string): Promise<GitPushOutcome> {
+export async function pushBranchToOrigin(root: string, branch: string, options?: { force?: boolean }): Promise<GitPushOutcome> {
   const remote = await originUrl(root)
   if (remote === undefined) return { remote: false, pushed: false, skipped: 'no-remote', branch }
-  const result = await runGit(root, ['push', 'origin', branch])
+  const args = options?.force === true ? ['push', '--force', 'origin', branch] : ['push', 'origin', branch]
+  const result = await runGit(root, args)
   return result.ok ? { remote: true, pushed: true, branch } : { remote: true, pushed: false, branch, error: cleanError(result) }
 }
 

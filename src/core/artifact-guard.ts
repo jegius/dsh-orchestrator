@@ -1,7 +1,8 @@
 /** Pre-submit artifact completeness guard: reject monologue/progress-note artifacts before review (no revision budget burn). */
 const DESIGN_STAGES: ReadonlySet<string> = new Set(['planning', 'analysis', 'architecture', 'rootcause', 'documentation', 'lead_review'])
 const MIN_DESIGN_CHARS = 300
-const MIN_OTHER_CHARS = 60
+const MIN_OTHER_CHARS = 120
+const PROGRESS_NOTE = /^(?:Начинаю|Сейчас|Проверю|Проверяю|Изучу|Сначала\s|I(?:'ll| will| am going to|’ll)|Let me|First,? I|Working on|Starting\s)/i
 const SHRINK_RATIO = 0.25
 const SHRINK_FLOOR = 1000
 
@@ -13,6 +14,7 @@ export interface ArtifactLike {
 export function artifactCompletenessProblem(input: { stage: string; previous: ArtifactLike | undefined; next: ArtifactLike }): string | undefined {
   const content = (input.next.content ?? '').trim()
   if (content.length === 0) return 'artifact content is empty'
+  if (PROGRESS_NOTE.test(content)) return 'artifact content is a progress note (first-step/intention statement), not the deliverable'
   const min = DESIGN_STAGES.has(input.stage) ? MIN_DESIGN_CHARS : MIN_OTHER_CHARS
   if (content.length < min) {
     return 'artifact content is only ' + String(content.length) + ' chars (minimum ' + String(min) + ' for stage ' + input.stage + '); it looks like a progress note, not the deliverable'

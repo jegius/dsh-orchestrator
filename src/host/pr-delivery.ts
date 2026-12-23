@@ -7,6 +7,7 @@ import { humanGateCopy } from '../core/human-gate-text.ts'
 import { prDocPath, prSummaryLines, SMALL_PR_LIMITS, splitPrFileChunks, validatePrFiles, type PullRequest, type PullRequestStatus, type GitBaseline, type RunDelivery } from '../core/delivery.ts'
 import { captureGitBaseline, collectTaskChanges, createPrBranch, deletePrBranches, validateCollectedFiles, withRunLock } from './pr-git.ts'
 import { pushBranchToOrigin } from './git-push.ts'
+import { filterLimitErrors } from '../core/pr-limits.ts'
 
 export type DeliveryEmit = (type: string, message: string, data?: Record<string, unknown>) => void
 
@@ -81,7 +82,7 @@ function blockReason(problems: readonly string[]): string {
 }
 
 async function pushPrBranch(context: PartContext, branch: string): Promise<{ pushedAt?: string; pushError?: string; remote?: string; block?: string }> {
-  const push = await pushBranchToOrigin(context.baseline.root, branch)
+  const push = await pushBranchToOrigin(context.baseline.root, branch, { force: true })
   const data = { taskKey: context.task.key, branch, remote: push.remote }
   if (push.pushed) {
     context.emit('git.pushed', 'Git pushed PR branch ' + branch + ' → origin (task ' + context.task.key + ')', data)
@@ -99,7 +100,7 @@ async function pushPrBranch(context: PartContext, branch: string): Promise<{ pus
 async function createPart(context: PartContext, index: number, number: number): Promise<string | undefined> {
   const files = context.chunks[index]
   if (files === undefined) return undefined
-  const problems = validatePrFiles(files)
+  const problems = filterLimitErrors(files, validatePrFiles(files))
   if (problems.length > 0) {
     const reason = blockReason(problems)
     context.emit('pr.blocked', reason, { taskKey: context.task.key, errors: problems })
@@ -137,7 +138,7 @@ function eligibleBaseline(run: Run, task: Task): GitBaseline | undefined {
 async function createTaskPrs(context: { run: Run; task: Task; baseline: GitBaseline; emit: DeliveryEmit; now: string }): Promise<string | undefined> {
   const { run, task, baseline, emit, now } = context
   const collected = await collectTaskChanges({ cwd: baseline.root, baseline, scopes: task.writeScopes })
-  const limitErrors = validateCollectedFiles(collected.files)
+  const limitErrors = filterLimitErrors(collected.files, validateCollectedFiles(collected.files))
   if (limitErrors.length > 0) {
     const reason = blockReason(limitErrors)
     emit('pr.blocked', reason, { taskKey: task.key, errors: limitErrors })

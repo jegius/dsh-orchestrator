@@ -18,7 +18,9 @@ function failureLines(task: Task): string[] {
     ? '# Guard redirect from previous attempt (you cannot perform the blocked action; use the listed capable subagents / handoff)'
     : context.startsWith('[artifact-rejected]')
       ? '# Incomplete artifact from previous attempt (you returned a progress note/monologue; continue working and submit the FULL deliverable)'
-      : '# Previous attempt failure (avoid repeating it; use supported tools)'
+      : context.startsWith('[auto-retry]')
+        ? '# Automatic retry after block (diagnose and fix the cause; fresh budgets apply)'
+        : '# Previous attempt failure (avoid repeating it; use supported tools)'
   return [header, context]
 }
 

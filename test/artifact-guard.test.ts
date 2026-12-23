@@ -32,13 +32,15 @@ function guardDeps(overrides: Partial<ArtifactGuardDeps> = {}): { deps: Artifact
 }
 
 await test('artifactCompletenessProblem: rejects monologue/short design artifact and drastic shrink; accepts substantive content', () => {
-  assert.match(artifactCompletenessProblem({ stage: 'planning', previous: { content: LONG }, next: { content: 'Начинаю с проверки...' } }) ?? '', /only 21 chars \(minimum 300 for stage planning\)/)
+  assert.match(artifactCompletenessProblem({ stage: 'planning', previous: { content: LONG }, next: { content: 'Начинаю с проверки...' } }) ?? '', /progress note/)
   assert.match(artifactCompletenessProblem({ stage: 'analysis', previous: undefined, next: { content: 'short' } }) ?? '', /progress note/)
   assert.equal(artifactCompletenessProblem({ stage: 'planning', previous: undefined, next: { content: PLAN_TEXT } }), undefined)
   assert.match(artifactCompletenessProblem({ stage: 'planning', previous: { content: LONG }, next: { content: PLAN_TEXT } }) ?? '', /shrank from 30000 to 799 chars/)
   assert.equal(artifactCompletenessProblem({ stage: 'planning', previous: { content: LONG }, next: { content: LONG } }), undefined)
-  assert.equal(artifactCompletenessProblem({ stage: 'implementation', previous: undefined, next: { content: 'Implemented and tested the fix; evidence is recorded in test-results/ and the commit message.' } }), undefined)
+  assert.equal(artifactCompletenessProblem({ stage: 'implementation', previous: undefined, next: { content: 'Implemented and tested the fix; evidence is recorded in test-results/, the commit message and command output covering the changed files and regression checks.' } }), undefined)
   assert.equal(artifactCompletenessProblem({ stage: 'planning', previous: { content: LONG }, next: { content: '' } }), 'artifact content is empty')
+  assert.match(artifactCompletenessProblem({ stage: 'testing', previous: undefined, next: { content: 'Начинаю работу. ' + 'x'.repeat(200) } }) ?? '', /progress note/)
+  assert.match(artifactCompletenessProblem({ stage: 'testing', previous: undefined, next: { content: 'Начинаю работу. Сначала изучу контекст.' } }) ?? '', /progress note/)
   assert.match(buildArtifactRejectContext({ stage: 'planning', problem: 'p', previousChars: 30000, nextChars: 126, rejects: 1, maxRejects: 2 }), /\[artifact-rejected\]/)
 })
 

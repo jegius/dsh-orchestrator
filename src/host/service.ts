@@ -109,6 +109,7 @@ import { applyTaskFollowUps } from './task-followups.ts'
 import { applyReviewerFollowUpsForTask, deferFinalForReviewerFollowUps } from './reviewer-followups.ts'
 import { deliverTaskChanges } from './git-delivery.ts'
 import { deliverDocsBeforeReview } from './pre-review.ts'
+import { autoRetryBlockedTask } from './auto-retry.ts'
 import { resolveRunGitContext } from './git-context.ts'
 import { applyGitPolicyToTasks } from '../core/git-policy.ts'
 import { leadFollowUpGateOptions } from '../core/followup-gate.ts'
@@ -837,11 +838,10 @@ export class OrchestratorService extends Service {
     return { ok: false, errors: [raw.error ?? 'reviewer returned no verdict'] }
   }
   private async finalizeRun(run: Run, signal: AbortSignal): Promise<boolean> {
-    const copy = humanGateCopy()
-    if (!isActive(run.status)) return false
+    const copy = humanGateCopy(); if (!isActive(run.status)) return false
     if (hasPendingInputRequest(run)) { await delay(100); return true }
-    const blocked = run.tasks.filter(task => task.status === 'blocked' || task.status === 'failed')
-    const unfinished = run.tasks.filter(task => task.status !== 'done')
+    if (await autoRetryBlockedTask({ run, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })) return true
+    const blocked = run.tasks.filter(task => task.status === 'blocked' || task.status === 'failed'); const unfinished = run.tasks.filter(task => task.status !== 'done')
     if (blocked.length > 0 || unfinished.length > 0) {
       run.status = 'needs_human'
       run.statusReason = blocked.length > 0
