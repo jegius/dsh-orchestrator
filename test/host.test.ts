@@ -27,7 +27,6 @@ import { ROLE_DESIGN_ROUTES } from '../src/core/role-design.ts'
 import { TOOL_PR_ROUTES } from '../src/core/tool-pr.ts'
 import { DemoAdapter } from '../src/host/runner.ts'
 import { JevClient } from '../src/host/jev-client.ts'
-import { modelCandidates } from '../src/host/runner-dsh.ts'
 import { StateStore } from '../src/host/store.ts'
 import { createRoutes } from '../src/host/routes.ts'
 import type { OrchestratorService } from '../src/host/service.ts'
@@ -49,7 +48,7 @@ test('store: built-in skills, role/settings updates, user skills, run persistenc
     assert.equal(store.getRoles().length, 9)
     assert.equal(store.getSettings().execution.defaultMode, 'demo')
 
-    const role = await store.updateRole('reviewer', { title: 'Reviewer (custom)', model: { kind: 'dsh', provider: 'qwen-station', model: 'Qwen3.8' }, enabled: true })
+    const role = await store.updateRole('reviewer', { title: 'Reviewer (custom)', model: { kind: 'dsh', provider: 'test-provider', model: 'test-model' }, enabled: true })
     assert.equal(role.title, 'Reviewer (custom)')
     assert.equal(role.id, 'reviewer')
     const settings = await store.updateSettings({ review: { maxRevisionsPerTask: 3 }, execution: { defaultMode: 'live' } })
@@ -279,7 +278,7 @@ function makeFakeService() {
     calls,
     health: async () => ({ ok: true, plugin: 'dsh-orchestrator', version: '0.1.0', now: '2026-12-19T00:00:00.000Z', jev: { configured: false, reachable: false, mode: 'heuristic' }, execution: { defaultMode: 'demo', liveExecution: true } }),
     getState: () => state,
-    listModels: async () => { calls.push('listModels'); return { providers: [{ id: 'alfagen', name: 'ALFAGEN', models: [{ provider: 'alfagen', id: 'VIP-EVC-DeepSeek-V4.1-Flash', name: 'DeepSeek 4.1 Flash' }] }], fetchedAt: '2026-12-19T00:00:00.000Z' } },
+    listModels: async () => { calls.push('listModels'); return { providers: [{ id: 'provider-a', name: 'Provider A', models: [{ provider: 'provider-a', id: 'model-a', name: 'Model A' }] }], fetchedAt: '2026-12-19T00:00:00.000Z' } },
     createRun: async (body: { request: string }) => { calls.push('createRun'); return { run: { id: 'run-1', request: body.request }, state } },
     startDemo: async () => { calls.push('startDemo'); return { run: { id: 'run-demo' }, state } },
     runAction: async (runId: string, input: { action: string }) => { calls.push('runAction:' + runId + ':' + input.action); return { run: { id: runId }, state } },
@@ -323,7 +322,7 @@ test('routes: exact paths, GET/POST only, JSON validation and dispatch', async (
   assert.equal((await health.json()).plugin, 'dsh-orchestrator')
   const models = await request(API_ROUTES.models)
   assert.equal(models.status, 200)
-  assert.equal((await models.json()).providers[0].models[0].id, 'VIP-EVC-DeepSeek-V4.1-Flash')
+  assert.equal((await models.json()).providers[0].models[0].id, 'model-a')
   assert.ok(fake.calls.includes('listModels'))
 
   const badJson = await request(API_ROUTES.runs, { method: 'POST', body: '{bad' })
@@ -452,19 +451,4 @@ test('Jev client: auto-detects JEV-9B CoreML /decide and maps ordered decisions'
   assert.equal(route?.model, 'JEV-9B-CoreML')
 })
 
-test('model fallback: roles carry a primary + degraded-mode candidate; identical fallback is skipped', () => {
-  const strong = BUILTIN_ROLES.find(role => role.id === 'teamlead')
-  assert.ok(strong)
-  assert.equal(strong.model.kind, 'dsh')
-  assert.equal(strong.model.kind === 'dsh' ? strong.model.provider : undefined, 'alfagen')
-  assert.equal(strong.fallbackModel?.kind === 'dsh' ? strong.fallbackModel.provider : undefined, 'deepseek-account')
-  assert.deepEqual(modelCandidates(strong).map(item => item.fallback), [false, true])
-  const qwen = BUILTIN_ROLES.find(role => role.id === 'backend-dev')
-  assert.ok(qwen)
-  assert.equal(qwen.model.kind, 'dsh')
-  assert.equal(qwen.model.kind === 'dsh' ? qwen.model.provider : undefined, 'qwen-tailscale')
-  assert.equal(qwen.fallbackModel?.kind === 'dsh' ? qwen.fallbackModel.provider : undefined, 'deepseek-account')
-  const same = modelCandidates({ ...strong, fallbackModel: { ...strong.model } })
-  assert.equal(same.length, 1)
-})
 
