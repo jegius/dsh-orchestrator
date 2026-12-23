@@ -1,7 +1,0 @@
-# Bundle patch for dsh-orchestrator-hello.
-# The row's `name` MUST equal the npm package name: dsh-client-modules resolves
-# the package manifest (and dsh.client declaration) through the Loader row that
-# mounts the host half, and the browser bundle registers under the same id.
-- insert:
-    - id: orchestrator-hello
-      name: dsh-orchestrator-hello
