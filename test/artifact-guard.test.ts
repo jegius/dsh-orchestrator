@@ -1,7 +1,10 @@
 /** Pre-submit artifact guard: reject monologue/progress-note artifacts, retry without burning revision budget, loop-protect. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { artifactCompletenessProblem, buildArtifactRejectContext } from '../src/core/artifact-guard.ts'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { artifactCompletenessProblem, buildArtifactRejectContext, referencedScopedFiles } from '../src/core/artifact-guard.ts'
 import { submitArtifact } from '../src/core/run.ts'
 import { taskContextBlock } from '../src/core/task-context.ts'
 import { eventTone } from '../src/client/model/reviews.ts'
@@ -90,4 +93,51 @@ await test('submitArtifact resets artifactRejects and clears artifact-rejected r
   assert.equal(task.artifactRejects, 0)
   assert.equal(task.retryContext, undefined)
   assert.equal(task.artifact?.content, PLAN_TEXT)
+})
+
+await test('referencedScopedFiles extracts canonical doc paths inside write scopes only', () => {
+  const text = 'Updated [docs/analysis/ANALYSIS-publish-readiness.md](docs/analysis/ANALYSIS-publish-readiness.md); see also README.md and notes/x.md and src/app.ts'
+  assert.deepEqual(referencedScopedFiles(text, ['docs/analysis/', 'notes/']).sort(), ['docs/analysis/ANALYSIS-publish-readiness.md', 'notes/x.md'])
+  assert.deepEqual(referencedScopedFiles(text, ['README.md']), ['README.md'])
+  assert.deepEqual(referencedScopedFiles('no paths here', ['docs/analysis/']), [])
+})
+
+await test('concise analysis artifact referencing a substantive canonical scoped doc is accepted (attempt 11/13 case); short progress note still rejected', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsh-artifact-canon-'))
+  try {
+    await mkdir(path.join(dir, 'docs/analysis'), { recursive: true })
+    await writeFile(path.join(dir, 'docs/analysis/ANALYSIS-publish-readiness.md'), 'A'.repeat(6000))
+    const run = codingRun(dir)
+    const analysis = taskOf(run, 'analysis')
+    analysis.status = 'in_progress'
+    analysis.artifact = { summary: 'Full analysis', content: 'x'.repeat(43_611) }
+    const summary = 'Updated full analysis: [docs/analysis/ANALYSIS-publish-readiness.md](docs/analysis/ANALYSIS-publish-readiness.md). ' + 'Summary '.repeat(60)
+    const ok = guardDeps({ run, task: analysis, cwd: dir, artifact: { summary: 'Concise', content: summary } })
+    assert.equal(await rejectIncompleteArtifact(ok.deps), false, 'canonical file backs the concise artifact')
+    assert.equal(ok.task.status, 'in_progress')
+    assert.equal(ok.events.length, 0)
+    assert.equal(ok.task.artifactRejects, undefined)
+    const short = guardDeps({ run, task: analysis, cwd: dir, artifact: { summary: 'Progress', content: 'Начинаю с проверки docs/analysis/ANALYSIS-publish-readiness.md' } })
+    assert.equal(await rejectIncompleteArtifact(short.deps), true)
+    assert.equal(short.events[0]?.type, 'task.artifact_incomplete')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('planning keeps strict inline-artifact semantics: summary-only artifact is rejected even when canonical plan file is substantive', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsh-artifact-plan-'))
+  try {
+    await mkdir(path.join(dir, 'docs/plans'), { recursive: true })
+    await writeFile(path.join(dir, 'docs/plans/PLAN-x.md'), 'P'.repeat(6000))
+    const run = codingRun(dir)
+    const task = taskOf(run, 'plan')
+    task.status = 'in_progress'
+    task.artifact = { summary: 'Plan', content: 'P'.repeat(43_611) }
+    const plan = guardDeps({ run, task, cwd: dir, artifact: { summary: 'Plan summary', content: 'Plan updated: docs/plans/PLAN-x.md ' + 'P'.repeat(400) } })
+    assert.equal(await rejectIncompleteArtifact(plan.deps), true, 'planning still rejects a summary-only artifact')
+    assert.match(plan.task.retryContext ?? '', /\[artifact-rejected\]/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

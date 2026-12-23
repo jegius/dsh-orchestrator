@@ -701,7 +701,7 @@ export class OrchestratorService extends Service {
       guard.assertClean(before)
       const verification = await runVerificationOp(task, run.cwd, signal)
       if (verification.evidence.length > 0) artifact.evidence = [...(artifact.evidence ?? []), ...verification.evidence]
-      if (await rejectIncompleteArtifact({ run, task, artifact, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })) return
+      if (await rejectIncompleteArtifact({ run, task, artifact, cwd: run.cwd, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })) return
       submitArtifact(run, taskId, artifact, nowIso())
       this.emit(run, 'task.artifact', 'Artifact ready for ' + task.key, taskId, {
         files: artifact.files ?? [],
