@@ -3,9 +3,9 @@
 > **ВНУТРЕННИЙ ДОКУМЕНТ.** Файл содержит описание незакрытого security-гэпа и границы раскрытия. Его нельзя оставлять в публичном дереве репозитория / npm-пакете после перевода репозитория в public: он сам нарушает политику «не раскрывать детали». До public visibility он должен быть исключён из публикуемого состава либо перенесён в приватный трекер (см. OQ-2). Это не отменяет его роли как артефакта run.
 
 - Run: `run-6bb3f7a1`
-- Задача: `fu-analys-systema-security-md-disc` (analysis, attempt 3)
+- Задача: `fu-analys-systema-security-md-disc` (analysis, attempt 7; ревизия после ревью attempt 6)
 - Роль: system-analyst; стадия только анализ, код/тесты/gh-операции не выполнялись.
-- Ветка/HEAD: `main`, `a72a97c`; в рабочем дереве присутствуют незакоммиченные правки параллельных задач (`LICENSE`, `package.json`, `src/**`). Они не являются предметом этого анализа.
+- Ветка/HEAD: `main`, `c3774cf` (ред. attempt 4 в HEAD); правки этой ревизии — в рабочем дереве, коммит/пуш выполняет хост. В рабочем дереве присутствуют незакоммиченные правки параллельных задач (`LICENSE`, `package.json`, `.gitignore`, `src/**`, `tsconfig*.json`, очистка `spikes/`). Они не являются предметом этого анализа.
 - Каноническая копия: этот файл.
 
 ## 0. Интент и границы
@@ -87,10 +87,10 @@ README внутри пакета должен иметь работающую с
 | ID | Приоритет | Требование (наблюдаемое) |
 |---|---|---|
 | R1 | MUST | Создан `SECURITY.md` на английском в одном каноническом месте; README содержит раздел `Security`, ссылающийся на него. Рекомендуемое место — корень `SECURITY.md` (по плану run и write scope `release-and-docs-root`); ADR §7 упоминает `.github/SECURITY.md` — выбрать **одно** место, дублей не создавать (OQ-1). |
-| R2 | MUST | `SECURITY.md` содержит приватный канал: GitHub private vulnerability reporting (URL/репозиторий → Security → Report a vulnerability) и явный запрет открывать публичный issue/PR/discussion для suspected vulnerability. Если форма недоступна — минимальный публичный запрос приватного канала **без** деталей. Email не изобретать. |
+| R2 | MUST | `SECURITY.md` содержит приватный канал: GitHub private vulnerability reporting (URL/репозиторий → Security → Report a vulnerability) и явное правило: детали suspected vulnerability **не** публикуются в issue/PR/discussion. Если форма недоступна — допускается только минимальный публичный запрос приватного канала **без** деталей (это запрос канала, не отчёт). Email не изобретать. |
 | R3 | MUST | Публичный security-текст содержит только категорийную формулировку «SSRF hardening in progress» и не содержит запрещённых сведений из §3 (перечень — AC-3). |
 | R4 | MUST | `SECURITY.md` и README-секция ссылаются на один и тот же открытый публичный hardening-issue; issue санитизирован по §6.3 и не содержит деталей, запрещённых §3. |
-| R5 | MUST | README-секция `Security` содержит канал/указание на SECURITY.md, статус hardening и предупреждение «not a security boundary until complete»; формулировка согласована с SECURITY.md. |
+| R5 | MUST | README-секция `Security` содержит канал/указание на SECURITY.md, статус hardening и предупреждение «not a security boundary while this work is ongoing»; формулировка согласована с SECURITY.md. |
 | R6 | MUST | SECURITY.md содержит: supported versions, scope (in/out), что включить в отчёт, требование редактировать секреты/PII, policy expectations. |
 | R7 | MUST | Ожидания честные: best-effort, без SLA; coordinated disclosure; credit — по согласованию/анонимно. Не обещать сроки, не изобретать email/контакт. |
 | R8 | MUST | Ссылки работают и в GitHub, и в README внутри npm-пакета: абсолютные URL на SECURITY.md и issue. Относительная ссылка на `.github/SECURITY.md`/`SECURITY.md` для npm-README не годится (файлы не входят в `files`). |
@@ -115,6 +115,8 @@ README внутри пакета должен иметь работающую с
 ## 6. Точные формулировки (EN, готовы к копированию)
 
 > Обозначение `<ISSUE>` — номер открытого sanitized issue, созданного в задаче `release-and-docs-root`. В публикуемом файле placeholder запрещён; без реального номера ссылку не публиковать (см. AC-5). Все URL — абсолютные (NFR8/R8).
+>
+> **Область grep-проверки.** Запретные термины (AC-3) и заявления о завершённости (AC-4) проверяются по трём **копируемым** блокам этого документа: §6.1 (fenced `markdown`), §6.2 (fenced `markdown`) и §6.3 (Title, Labels и fenced Body). Внутренние ремарки этого анализа (в т.ч. слово `DNS-pinning` в запрете под §6.3) в публикуемые блоки не входят и при проверке исключаются; иначе проверка ложно ловит сам анализ. После правки AC-4/текстов (attempt 7) по этим блокам: 0 совпадений по AC-3 и 0 заявлений о завершённости; токен `SSRF` в категорийной фразе разрешён. Проверка выполнена read-only командой `sed -n '123,237p' docs/analysis/ANALYSIS-security-disclosure.md | grep -inE '<список AC-3>'` — пусто (exit 1); аналогично по шаблонам AC-4 — пусто (exit 1).
 
 ### 6.1 `SECURITY.md` (предлагаемый текст)
 
@@ -128,16 +130,19 @@ version only; older releases do not receive security backports.
 
 ## Reporting a vulnerability
 
-Please report suspected vulnerabilities privately. Do **not** open a public
-issue, pull request, or discussion for a suspected vulnerability.
+Please report suspected vulnerabilities privately. Do **not** include
+vulnerability details in a public issue, pull request, or discussion.
 
 **Preferred channel:** GitHub private vulnerability reporting —
 https://github.com/jegius/dsh-orchestrator/security/advisories/new
 (repository **Security** tab → **Report a vulnerability**).
 
-If private reporting is not available to you, open a minimal public issue
-asking the maintainer for a private channel. Do not include vulnerability
-details, reproduction steps, or affected URLs in that issue.
+If the private reporting form is not available to you, open a minimal public
+issue asking the maintainer to enable or provide a private channel. That issue
+is a request for a private channel, not a vulnerability report: it must not
+include vulnerability details, reproduction steps, affected URLs, or other
+sensitive information. Wait for the maintainer to move the conversation to a
+private channel.
 
 Include, where possible:
 
@@ -171,9 +176,9 @@ third-party dependencies. Please report those to their maintainers.
 
 We are actively hardening the outbound URL-fetching path against server-side
 request forgery (SSRF). Progress is tracked in issue #<ISSUE>:
-https://github.com/jegius/dsh-orchestrator/issues/<ISSUE>. Until this work is
-complete, treat outbound URL fetching as a best-effort capability and not as a
-security boundary.
+https://github.com/jegius/dsh-orchestrator/issues/<ISSUE>. Outbound URL
+fetching remains a best-effort capability, not a security boundary, while this
+work is ongoing.
 
 Please report suspected issues in this area through the private channel above,
 not in the tracking issue.
@@ -191,19 +196,19 @@ and only then discussed publicly.
 
 Report suspected vulnerabilities privately as described in
 [SECURITY.md](https://github.com/jegius/dsh-orchestrator/blob/main/SECURITY.md).
-Do not open a public issue for a suspected vulnerability.
+Do not include vulnerability details in a public issue.
 
 Security hardening for outbound URL fetching (SSRF) is in progress and tracked
 in [issue #<ISSUE>](https://github.com/jegius/dsh-orchestrator/issues/<ISSUE>).
-Until that work is complete, outbound URL fetching is a best-effort capability,
-not a security boundary.
+Outbound URL fetching remains a best-effort capability, not a security
+boundary, while this work is ongoing.
 ```
 
 ### 6.3 Санитизированный публичный hardening-issue
 
 **Title:** `Security hardening: outbound URL fetching`
 
-**Labels:** `security`, `roadmap-P2` (если label существует).
+**Labels:** `security` — **обязателен** (если label отсутствует, его создаёт `release-and-docs-root`/владелец до/при создании issue; при `gh` 401 это часть документированного блокера); `roadmap-P2` — опционально, только если label существует.
 
 **Body:**
 
@@ -240,7 +245,7 @@ vulnerabilities privately using the process in
 | Private vulnerability reporting выключен | Ссылка/кнопка недоступна; публиковать SECURITY.md с мёртвым каналом нельзя. Включить (owner/gh) или явно указать заблокированность; до этого public visibility — gate. |
 | `gh` 401 / нет номера issue | Не публиковать `<ISSUE>`, не выдумывать номер, не заменять ссылку на несуществующий issue. SECURITY.md может быть создан без ссылки, но приёмка R4 остаётся невыполненной (блокер уровня run). |
 | Репозиторий ещё private | Ссылки на PVR/issue не проверяются анонимно; до public visibility проверяет owner/gh с валидным токеном. |
-| Пользователь не может воспользоваться PVR | Минимальный публичный issue без деталей; после ответа — приватный канал. |
+| Пользователь не может воспользоваться PVR | Минимальный публичный issue — только запрос приватного канала, без деталей; после ответа — приватный канал. Это согласуется с основным правилом: детали suspected vulnerability не публикуются. |
 | В отчёте секреты/PII | Политика запрещает их присылать; при получении — не копировать в public issue/комментарии. |
 | Дубли/несколько репортов | Координировать в одном приватном advisory; не раскрывать до фикса. |
 | Анонимность/credit | Кредит по умолчанию, анонимность по запросу. |
@@ -268,7 +273,7 @@ vulnerabilities privately using the process in
 | ID | Вопрос | Дефолт, если не решено |
 |---|---|---|
 | OQ-1 | Где канонический `SECURITY.md`: корень (план) или `.github/` (ADR §7)? | Корень; один файл; README-ссылка абсолютная. Архитектор/teamlead фиксируют отклонение от ADR. |
-| OQ-2 | Что делать с существующими публичными docs, раскрывающими partial-hardening (ADR-publish-readiness §4.3/§7/§10, DESIGN, STATUS, M0-REVIEW, README-ограничения, план, этот анализ)? | До public visibility: исключить внутренние docs из публичного состава или санитизировать; решение владельца/teamlead с записью. Риск явно принять нельзя без владельца. |
+| OQ-2 | Что делать с существующими публичными docs, раскрывающими partial-hardening (ADR-publish-readiness §4.3/§7/§10, DESIGN, STATUS, M0-REVIEW, README-ограничения, план, этот анализ)? | **Дефолт жёсткий:** до public visibility внутренние docs с деталями (в первую очередь этот файл) исключаются из публичного дерева и npm-тарбола; санитизация — альтернатива только по явному решению владельца. Пока файл лежит в `docs/` и `docs` входит в `files`, критерий AC-12 не выполнен и visibility не переключается. Риск явно принять нельзя без владельца. |
 | OQ-3 | Может ли публичный backlog-issue называть конкретный незакрытый класс (ADR §7 «DNS-pinning in guardedFetch»)? | Нет. Создаётся санитизированный umbrella-issue (§6.3); детали — в приватном advisory. Требуется согласие архитектора/teamlead на корректировку ADR §7. |
 | OQ-4 | Кто включит GitHub private vulnerability reporting и будет его мониторить? | Владелец `jegius`; включить до public visibility; мониторинг — на владельце. |
 | OQ-5 | Подтверждение response/credit политики (нет SLA, coordinated, credit/анонимность)? | Как в §6.1; владелец подтверждает или корректирует. |
@@ -296,16 +301,17 @@ vulnerabilities privately using the process in
 | ID | Трасса | Критерий |
 |---|---|---|
 | AC-1 | R1 | `SECURITY.md` существует в одном каноническом месте; текст на английском; README содержит раздел `Security` со ссылкой. Дубля в двух местах нет. |
-| AC-2 | R2 | В SECURITY.md есть URL GitHub private vulnerability reporting и фраза, запрещающая публичный issue/PR/discussion для suspected vulnerability. Документально подтверждено, что Private vulnerability reporting включён (GitHub Security UI/настройка), либо явно зафиксирован блокер. |
+| AC-2 | R2 | В SECURITY.md есть URL GitHub private vulnerability reporting и явное правило не публиковать детали suspected vulnerability в issue/PR/discussion; fallback описан как минимальный публичный запрос приватного канала без деталей (не как отчёт) и не противоречит основному запрету. Документально подтверждено, что Private vulnerability reporting включён (GitHub Security UI/настройка), либо явно зафиксирован блокер. |
 | AC-3 | R3 | Case-insensitive grep по SECURITY.md, README-секции `Security` и body issue не находит запрещённых деталей: **DNS, rebind, pinning, TOCTOU, denylist/deny-list, 169.254, metadata.google, localhost, loopback, redirect, private_target_blocked, scheme_not_allowed, userinfo_blocked, port_blocked, guardedFetch, `/api/`, `src/host/`**. При этом слово `SSRF` в категорийной фразе допустимо. |
-| AC-4 | R3/R5 | Позитивно: присутствуют «hardening» + «in progress» (или эквивалент «actively hardening») и «not a security boundary»; отсутствуют «fully protected», «SSRF-safe», «complete», обещания защиты. |
-| AC-5 | R4 | Issue #N существует, публичен и открыт (`gh issue view N --json state,title,body,labels`), его title/body проходят AC-3, имеет label `security`; SECURITY.md и README ссылаются на один и тот же N. Placeholder `<ISSUE>` в публикуемых файлах отсутствует. Если gh 401 не позволил — критерий `not_met/blocked`, не «выполнено». |
+| AC-4 | R3/R5 | Позитивно: в §6.1 и §6.2 присутствуют «hardening» + «in progress» (или эквивалент «actively hardening») и «not a security boundary». Негативно: нет **заявлений о завершённости/полной защите** — `hardening is complete`, `fully protected`, `SSRF-safe`, `protected against SSRF`, `security boundary complete`, `complete protection`, обещаний защиты или сроков. Отдельный литерал `complete` запретом **не** является: текст сконструирован без него («while this work is ongoing»), поэтому literal grep `-inE 'complete'` по §6.1–§6.3 даёт 0, а критерий проверяет смысл (список выше), а не слово. Токен `finished` в формулировке не используется. |
+| AC-5 | R4 | Issue #N существует, публичен и открыт (`gh issue view N --json state,title,body,labels`), его title/body проходят AC-3, label `security` присутствует (создаётся `release-and-docs-root`/владельцем, если отсутствует); SECURITY.md и README ссылаются на один и тот же N. Placeholder `<ISSUE>` в публикуемых файлах отсутствует. Если gh 401 не позволил — критерий `not_met/blocked`, не «выполнено». |
 | AC-6 | R5/R8 | README-ссылка на SECURITY.md абсолютная (github.com/jegius/dsh-orchestrator/blob/main/SECURITY.md) и резолвится; ссылка на issue абсолютная и резолвится. Относительных ссылок на `.github/SECURITY.md`/`SECURITY.md` в npm-README нет. |
 | AC-7 | R6 | SECURITY.md содержит supported versions, in/out scope, что включить в отчёт, требование редакции секретов/PII. |
 | AC-8 | R7/R9 | Присутствуют best-effort/no SLA, coordinated disclosure, credit/анонимность; нет выдуманного email/SLA; есть прямой запрет присылать секреты/PII. |
 | AC-9 | R8 | `npm pack --dry-run` / просмотр состава: README в пакете содержит рабочие абсолютные Security-ссылки; `.github/` и корневой SECURITY.md не обязаны входить в пакет; `files` не изменён. |
 | AC-10 | R10 | Текст содержит план обновления после фикса? (SHOULD; проверяется как наличие формулировки/процесса, не как обязательный блок). |
 | AC-11 | R11 | Зафиксировано решение владельца/teamlead по OQ-2 и OQ-3 (документ/запись в run): судьба существующих docs с деталями и санитизация backlog-issue. Без решения public visibility не считается готовой; AC — `not_met`/blocked. |
+| AC-12 | R11/AC-11 | **До public visibility** этот файл (`docs/analysis/ANALYSIS-security-disclosure.md`) и иные docs с деталями незакрытого hardening (список — R11/§1) отсутствуют в публичном git-дереве и в составе npm-тарбола. Проверка: `git ls-files` в публичной ветке + `npm pack --dry-run` не содержат этих путей. Пока файл остаётся в `docs/` (а `docs` входит в `files`), AC-12 = `not_met`; способ (перенос в приватный трекер/удаление из публичного дерева/иное) выбирает владелец, но результат обязателен и проверяется до переключения visibility. |
 
 ## 12. Трассировка к критериям задачи
 
@@ -315,15 +321,29 @@ vulnerabilities privately using the process in
 
 ## 13. Handoff
 
-- **release-and-docs-root:** скопировать §6.1, §6.2 в `SECURITY.md`/README; создать/использовать sanitized issue по §6.3; подставить реальный номер; абсолютные ссылки; не публиковать placeholder; включить/зафиксировать PVR; после этого передать на проверку AC.
-- **solution-architect / teamlead:** решить OQ-1…OQ-3; при необходимости скорректировать ADR §7 (путь SECURITY.md, санитизация backlog-issue); зафиксировать R11-решение до public visibility.
-- **Владелец:** включить private vulnerability reporting; подтвердить канал, supported versions, response/credit policy; предоставить валидный gh-токен (сейчас 401).
-- **QA:** проверить AC-1…AC-9, AC-11; особенно grep (AC-3), реальное существование/открытость issue (AC-5), разрешение абсолютных ссылок (AC-6), npm-состав (AC-9). До public visibility дополнительно проверить, что запрещённые детали не попали в публичные поверхности.
+- **release-and-docs-root:** скопировать §6.1, §6.2 в `SECURITY.md`/README; создать/использовать sanitized issue по §6.3; создать label `security`, если его нет; подставить реальный номер; абсолютные ссылки; не публиковать placeholder; включить/зафиксировать PVR; **до public visibility исключить этот файл (AC-12) и согласованные OQ-2 docs из публичного дерева/npm-состава**; после этого передать на проверку AC.
+- **solution-architect / teamlead:** решить OQ-1…OQ-3; при необходимости скорректировать ADR §7 (путь SECURITY.md, санитизация backlog-issue); зафиксировать R11-решение и проверить AC-12 до public visibility.
+- **Владелец:** включить private vulnerability reporting; подтвердить канал, supported versions, response/credit policy; предоставить валидный gh-токен (сейчас 401); принять решение по OQ-2 (по умолчанию — исключение внутренних docs).
+- **QA:** проверить AC-1…AC-12; особенно grep (AC-3), AC-4 по смыслу (не по слову `complete`), реальное существование/открытость issue и label `security` (AC-5), разрешение абсолютных ссылок (AC-6), npm-состав (AC-9), отсутствие внутренних docs в публичном дереве/npm (AC-12). До public visibility дополнительно проверить, что запрещённые детали не попали в публичные поверхности.
 - **Не делать в этой задаче:** код, тесты, gh-операции, изменение ADR/README/SECURITY.md; всё перечисленное — handoff.
 
-## 14. Результат
+## 14. Правки по ревью (attempt 7)
+
+Ревью предыдущей редакции выявило одно блокирующее замечание (несоответствие AC-4 рекомендованным текстам) и четыре мелочи; продуктовый анализ по двум критериям задачи был признан выполненным. Внесено:
+
+| Находка ревью | Правка | Проверка |
+|---|---|---|
+| AC-4 запрещал литерал `complete`, который был в §6.1/§6.2 | Тексты §6.1/§6.2 переписаны без `complete` («while this work is ongoing»); AC-4 теперь запрещает **заявления о завершённости/полной защите** (список шаблонов), а не слово `complete` | grep `-inE 'complete'` по §6.1–§6.3 → пусто (exit 1); позитивные «hardening/in progress» и «not a security boundary» присутствуют |
+| Label `security` условный в §6.3, безусловный в AC-5 | §6.3: `security` **обязателен**, создаёт `release-and-docs-root`/владелец, если label отсутствует; `roadmap-P2` — опционально | согласованы §6.3, AC-5, handoff, §14-правка |
+| Текст SECURITY.md запрещал и предписывал публичный issue | Основное правило сужено до «не включайте детали в публичный issue/PR/discussion»; fallback явно назван «запросом приватного канала, не отчётом» и не содержит деталей | R2, AC-2, SECURITY.md §6.1, §7 — согласованы |
+| Сам анализ с деталями попадает в публикуемое `docs`/npm | Добавлен AC-12 (файл и иные docs с деталями отсутствуют в публичном дереве и npm-составе до visibility); OQ-2 получил жёсткий дефолт «исключить»; handoff возложен на `release-and-docs-root` | AC-12 добавлен в QA-handoff; проверка — `git ls-files` + `npm pack --dry-run` (QA/release) |
+| Утверждение «0 совпадений» было неточным из-за внутренней ремарки | Область grep явно ограничена копируемыми блоками §6.1–§6.3; внутренние ремарки исключены | повторный grep по диапазону строк копируемых блоков → 0 (exit 1) |
+
+Приёмка после правок: AC-4 внутренне согласован с текстами; новых противоречий между R/AC/текстами не выявлено.
+
+## 15. Результат
 
 - Создан этот анализ; код, тесты, README/SECURITY.md, issues и настройки репозитория не изменялись.
-- Сформулированы: граница disclosure (§3), точный `SECURITY.md` (§6.1), README-абзац (§6.2), санитизированный issue (§6.3), требования R1–R11, NFR, edge cases, допущения, OQ-1…OQ-8, риски и AC-1…AC-11.
+- Сформулированы: граница disclosure (§3), точный `SECURITY.md` (§6.1), README-абзац (§6.2), санитизированный issue (§6.3), требования R1–R11, NFR, edge cases, допущения, OQ-1…OQ-8, риски и AC-1…AC-12.
 - Главные выводы: (1) канал — GitHub private vulnerability reporting; email не выдумывать; (2) публично — только категорийное «SSRF hardening in progress» + sanitized issue, без деталей незакрытого класса; (3) README-ссылки должны быть абсолютными, т.к. SECURITY.md/`.github` не входят в npm `files`; (4) ADR §7 требует публичный backlog с названием незакрытого класса — это противоречит R-4/OQ-5 и требует решения; (5) существующие docs и этот анализ раскрывают детали при public visibility — блокирующий риск R11/OQ-2; (6) gh 401 не позволяет создать issue/включить PVR — это честный блокер, placeholder публиковать нельзя.
-- Проверки не запускались (стадия analysis); empirical validation (grep/AC, gh, npm pack) — за QA/release.
+- Код, тесты, сборка и gh-операции не запускались (стадия analysis). Выполнена только read-only проверка текста этого документа grep'ом (AC-3/AC-4, exit 1 = пусто); эмпирическая валидация продукта (AC на реальных файлах, gh, npm pack) — за QA/release.
