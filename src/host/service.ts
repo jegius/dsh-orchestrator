@@ -956,13 +956,13 @@ export class OrchestratorService extends Service {
     if (this.dshAdapter) void this.dshAdapter.releaseRun(runId).catch(() => undefined)
   }
   private async blockTask(run: Run, taskId: TaskId, reason: string): Promise<void> {
-    const task = run.tasks.find(candidate => candidate.id === taskId)
-    if (!task) return
-    if (reason.includes('role boundary violation') && await redirectGuardViolation({ run, task, reason, roles: this.store.getRoles(), now: nowIso(), jev: this.jevClient, emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })) return
-    const at = nowIso()
-    task.status = 'blocked'; task.blockedReason = reason; task.error = reason; task.updatedAt = at; Object.assign(run, { updatedAt: at })
-    this.emit(run, 'task.blocked', reason, taskId)
-    await this.persist(run)
+    const task = run.tasks.find(candidate => candidate.id === taskId); if (!task) return
+    if (reason.includes('role boundary violation') && await redirectGuardViolation({ run, task, reason, roles: this.store.getRoles(), now: nowIso(), jev: this.jevClient, emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })) {
+      await autoRetryBlockedTask({ run, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) }); return
+    }
+    const at = nowIso(); task.status = 'blocked'; task.blockedReason = reason; task.error = reason; task.updatedAt = at; Object.assign(run, { updatedAt: at })
+    this.emit(run, 'task.blocked', reason, taskId); await this.persist(run)
+    await autoRetryBlockedTask({ run, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })
   }
   // ---------------------------------------------------------------------
   // Waiting and actions

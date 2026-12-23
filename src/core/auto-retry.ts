@@ -21,13 +21,13 @@ export function totalAutoRetries(run: Run): number {
 }
 
 const SKIP_PATTERNS: readonly { pattern: RegExp; why: string }[] = [
-  { pattern: /guard redirect loop protection/i, why: 'guard loop protection' },
   { pattern: /reviewer rejected the approach|reviewer rejected|invalid reviewer verdict/i, why: 'reviewer reject' },
   { pattern: /no reviewer role|role not found or disabled/i, why: 'configuration' },
   { pattern: /no code\/test changes found/i, why: 'no changes' },
 ]
 
 function hintFor(reason: string): string {
+  if (/guard redirect loop protection/i.test(reason)) return 'you hit guard loop protection on a forbidden action/target: do NOT attempt that action again. Complete the deliverable inside your write scope; if the blocked target is genuinely required, record it as a follow-up/handoff in your artifact instead of trying to write it.'
   if (/Small PR limit|exceeds .*per file|binary files are not reviewable/i.test(reason)) {
     return 'reduce changed lines below 300 per non-exempt file or split the work; lockfiles (pnpm-lock.yaml etc.) and deleted files are exempt, but added/modified source files are capped; avoid binary changes.'
   }

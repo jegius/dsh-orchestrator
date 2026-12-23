@@ -100,6 +100,16 @@ export interface ScopedCommit {
   error?: string
 }
 
+function stagedDeletionPaths(statusOutput: string): Set<string> {
+  const out = new Set<string>()
+  for (const line of statusOutput.split('\n')) {
+    if (!line.startsWith('D  ')) continue
+    const raw = line.slice(3).trim().replace(/^"|"$/g, '')
+    if (raw !== '') out.add(raw)
+  }
+  return out
+}
+
 /** Stage and commit only files inside the task scopes (never other agents' dirty files). */
 export async function commitScopedChanges(root: string, scopes: readonly string[], message: string): Promise<ScopedCommit> {
   if (scopes.length === 0) return { changed: [] }
@@ -107,8 +117,12 @@ export async function commitScopedChanges(root: string, scopes: readonly string[
   if (!status.ok) return { changed: [], error: cleanError(status) }
   const changed = changedScopedPaths(status.stdout, scopes)
   if (changed.length === 0) return { changed: [], ...(await branchAndHead(root)) }
-  const add = await runGit(root, ['add', '-A', '--', ...changed])
-  if (!add.ok) return { changed, error: cleanError(add) }
+  const stagedDeletions = stagedDeletionPaths(status.stdout)
+  const toAdd = changed.filter(path => !stagedDeletions.has(path))
+  if (toAdd.length > 0) {
+    const add = await runGit(root, ['add', '-A', '-f', '--', ...toAdd])
+    if (!add.ok) return { changed, error: cleanError(add) }
+  }
   const commit = await runGit(root, ['commit', '-m', message, '--no-gpg-sign', '--', ...changed])
   if (!commit.ok) return { changed, error: cleanError(commit) }
   return { changed, ...(await branchAndHead(root)) }

@@ -40,7 +40,9 @@ await test('autoRetryVerdict: recoverable blocks retry with targeted hints; loop
   assert.equal(autoRetryVerdict(run, review).retry, true)
   const gate = blocked(run, 'analysis', 'verdict says pass but the gate found unresolved issues: criterion unverified: Git delivery; revision budget exhausted (task 2/2, run 8/12)')
   assert.match(autoRetryVerdict(run, gate).hint ?? '', /address every reviewer finding/)
-  assert.equal(autoRetryVerdict(run, blocked(run, 'plan', 'Guard redirect loop protection: task plan reached 3 guard redirects')).retry, false)
+  const guardLoop = autoRetryVerdict(run, blocked(run, 'plan', 'Guard redirect loop protection: task plan reached 3 guard redirects'))
+  assert.equal(guardLoop.retry, true, 'guard loop gets a bounded auto-retry with a do-not-repeat hint')
+  assert.match(guardLoop.hint ?? '', /do NOT attempt that action again/)
   assert.equal(autoRetryVerdict(run, blocked(run, 'plan', 'reviewer rejected the approach/artifact; escalate to the team lead or human')).retry, false)
   assert.equal(autoRetryVerdict(run, blocked(run, 'plan', 'Role not found or disabled: x')).retry, false)
   assert.equal(autoRetryVerdict(run, blocked(run, 'plan', '')).retry, false)
@@ -88,7 +90,7 @@ await test('applyTaskAutoRetry: resets budgets/guard/artifact counters, keeps re
 
 await test('autoRetryBlockedTask: requeues the first eligible blocked task, emits task.auto_retry once and persists; skips loops/rejects and returns false when nothing eligible', async () => {
   const run = codingRun('/tmp/auto-retry-run')
-  blocked(run, 'plan', 'Guard redirect loop protection: reached 3')
+  blocked(run, 'plan', 'reviewer rejected the approach/artifact; escalate to the team lead or human')
   const stuck = blocked(run, 'tests', 'Small PR limit: test/a.ts: 301 changed lines exceeds 300 per file')
   const { deps: d, events, persisted } = deps(run)
   assert.equal(await autoRetryBlockedTask(d), true)
@@ -98,7 +100,7 @@ await test('autoRetryBlockedTask: requeues the first eligible blocked task, emit
   assert.equal(events[0]?.data?.['attempt'], 1)
   assert.equal(events[0]?.data?.['max'], 3)
   assert.equal(persisted(), 1)
-  assert.equal(taskOf(run, 'plan').status, 'blocked', 'loop-protection block is not auto-retried')
+  assert.equal(taskOf(run, 'plan').status, 'blocked', 'reviewer-reject block is not auto-retried')
   const second = deps(run)
   assert.equal(await autoRetryBlockedTask(second.deps), false, 'no eligible blocked task remains')
   assert.equal(second.events.length, 0)

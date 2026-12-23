@@ -201,7 +201,7 @@ async function materializeFiles(worktree: string, files: readonly PullRequestFil
   return files.map(file => file.path)
 }
 async function commitWorktree(worktree: string, title: string, taskKey: string, paths: readonly string[]): Promise<string> {
-  const stage = await gitRun(worktree, ['add', '-A', '--', ...paths])
+  const stage = await gitRun(worktree, ['add', '-A', '-f', '--', ...paths])
   if (!stage.ok) throw gitFailure(['add'], stage)
   const commit = await gitRun(worktree, ['commit', '-m', title + ' [' + taskKey + ']', '--no-gpg-sign'])
   if (!commit.ok) throw gitFailure(['commit'], commit)
@@ -232,11 +232,15 @@ export async function createPrBranch(input: { cwd: string; baseline: GitBaseline
 export async function deletePrBranches(cwd: string, branches: readonly string[]): Promise<void> {
   await Promise.all(branches.map(branch => gitRun(cwd, ['branch', '-D', '--', branch])))
 }
-async function resetPathToBase(cwd: string, baseCommit: string, rel: string): Promise<void> {
-  const inBase = await gitRun(cwd, ['cat-file', '-e', baseCommit + ':' + rel])
-  if (inBase.ok) { await gitRun(cwd, ['checkout', baseCommit, '--', rel]); return }
-  await gitRun(cwd, ['rm', '--cached', '--ignore-unmatch', '--', rel])
-  await unlink(path.join(cwd, rel)).catch(() => undefined)
+async function resetPathsToBase(cwd: string, baseCommit: string, paths: readonly string[]): Promise<void> {
+  const checks = await Promise.all(paths.map(async rel => { const found = await gitRun(cwd, ['cat-file', '-e', baseCommit + ':' + rel]); return { rel, inBase: found.ok } }))
+  const inBase = checks.filter(item => item.inBase).map(item => item.rel)
+  const absent = checks.filter(item => !item.inBase).map(item => item.rel)
+  if (inBase.length > 0) await gitRun(cwd, ['checkout', baseCommit, '--', ...inBase])
+  if (absent.length > 0) {
+    await gitRun(cwd, ['rm', '--cached', '--ignore-unmatch', '--', ...absent])
+    await Promise.all(absent.map(async rel => { await unlink(path.join(cwd, rel)).catch(() => undefined) }))
+  }
 }
 export interface MergeFailure {
   branch: string
@@ -264,7 +268,7 @@ export async function mergePrBranches(input: { cwd: string; baseBranch: string; 
   const currentName = current.ok ? current.stdout.trim() : ''
   if (currentName !== baseBranch) return { merged: [], failed: { branch: baseBranch, error: 'workspace is on ' + (currentName || 'detached HEAD') + '; expected base branch ' + baseBranch } }
   const paths = [...new Set(prs.flatMap(pr => pr.files.map(file => file.path)))]
-  await Promise.all(paths.map(async rel => { await resetPathToBase(cwd, baseCommit, rel) }))
+  await resetPathsToBase(cwd, baseCommit, paths)
   return await mergeSequential(cwd, prs, [])
 }
 /** Validate the collected files; returns actionable errors for oversized/unsupported PRs. */
