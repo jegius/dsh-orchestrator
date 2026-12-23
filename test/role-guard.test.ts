@@ -202,7 +202,7 @@ await test('role guard: architect heredoc doc write inside docs is allowed; here
 await test('role guard: /tmp scratch writes are allowed for implementation stages (macOS /tmp is outside os.tmpdir) but not for design-only stages', async () => {
   const root = await workspace()
   try {
-    const scratchPath = '/tmp/dsh-role-guard-scratch-' + String(process.pid) + '.txt'
+    const scratchPath = '/tmp/dsh-role-guard-scratch-' + String(process.pid) + '.js'
     const backend = createRoleGuard({ roleId: 'backend-dev', stage: 'implementation', taskScopes: ['server/'], hasQa: true, cwd: root, enabled: true })
     backend.onTrace({ kind: 'tool_call', toolName: 'write', arguments: JSON.stringify({ file_path: scratchPath }) })
     assert.equal(backend.signal.aborted, false, '/tmp scratch must be allowed for implementation stages')

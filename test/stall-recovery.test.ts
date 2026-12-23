@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { retryTask } from '../src/core/index.ts'
 import { BUILTIN_ROLES } from '../src/core/roles.ts'
-import type { RoleConfig, Run, Task } from '../src/core/types.ts'
+import type { ModelBinding, RoleConfig, Run, Task } from '../src/core/types.ts'
 import { eventTone } from '../src/client/model/reviews.ts'
 import { bindingLabel } from '../src/host/runner-utils.ts'
 import { applyStallRecovery, effectiveRoleForTask, isStallError, markStallFallback, planStallRecovery, recoverStalledTask, resumeStalledOnBoot } from '../src/host/stall-recovery.ts'
@@ -11,10 +11,13 @@ import { codingRun, taskOf } from './pr-test-helpers.ts'
 
 const STALL = new Error('stalled: no activity for 181s (last: step 3, tool read; 115 steps, 4.07M tokens)')
 
+const PRIMARY: ModelBinding = { kind: 'dsh', provider: 'provider-a', model: 'model-a' }
+const FALLBACK: ModelBinding = { kind: 'dsh', provider: 'provider-b', model: 'model-b' }
+
 function roleOf(id: string): RoleConfig {
   const found = BUILTIN_ROLES.find(role => role.id === id)
   if (found === undefined) throw new Error('missing role ' + id)
-  return found
+  return found.modelAuto === true ? { ...found, model: PRIMARY, fallbackModel: FALLBACK, modelAuto: false } : found
 }
 
 function stalledTask(): { run: Run; task: Task } {
@@ -39,8 +42,8 @@ await test('stall plan: retry once on the role fallback model; no retry after fa
   const plan = planStallRecovery(task, architect, STALL)
   assert.equal(plan.retry, true)
   assert.equal(plan.fallback, true)
-  assert.match(plan.message, /Agent stalled on qwen-tailscale\/Qwen3\.8-Flash-Next-ML-Serve-iQ-MLX-4\.7bpw/)
-  assert.match(plan.message, /fallback model deepseek-account\/deepseek-flash/)
+  assert.match(plan.message, /Agent stalled on provider-a\/model-a/)
+  assert.match(plan.message, /fallback model provider-b\/model-b/)
   assert.match(plan.message, /attempt 15/)
   assert.equal(planStallRecovery(task, architect, new Error('other failure')).retry, false)
   task.forceFallbackModel = true
@@ -69,7 +72,7 @@ await test('stall apply: requeues task, preserves feedback/budget and marks fall
   assert.deepEqual(effective.model, architect.fallbackModel)
   assert.equal(effective.fallbackModel, undefined)
   assert.equal(effective.id, 'solution-architect')
-  assert.equal(bindingLabel(architect.model), 'qwen-tailscale/Qwen3.8-Flash-Next-ML-Serve-iQ-MLX-4.7bpw')
+  assert.equal(bindingLabel(architect.model), 'provider-a/model-a')
   const primary = effectiveRoleForTask(architect, { ...task, forceFallbackModel: false })
   assert.deepEqual(primary.model, architect.model)
   const noFallback: RoleConfig = { ...architect }
