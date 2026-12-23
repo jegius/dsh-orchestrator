@@ -16,7 +16,9 @@ function failureLines(task: Task): string[] {
   if (context === undefined || context.trim() === '') return []
   const header = context.startsWith('[guard-redirect]')
     ? '# Guard redirect from previous attempt (you cannot perform the blocked action; use the listed capable subagents / handoff)'
-    : '# Previous attempt failure (avoid repeating it; use supported tools)'
+    : context.startsWith('[artifact-rejected]')
+      ? '# Incomplete artifact from previous attempt (you returned a progress note/monologue; continue working and submit the FULL deliverable)'
+      : '# Previous attempt failure (avoid repeating it; use supported tools)'
   return [header, context]
 }
 

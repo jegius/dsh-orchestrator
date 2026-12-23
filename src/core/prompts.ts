@@ -230,6 +230,7 @@ export function buildReviewerPrompt(input: {
   lines.push('- Return ONLY one JSON object matching the schema below. No markdown fences, no prose outside JSON.')
   lines.push('- Pass is valid only when: verdict is "pass"; there are no blocker or major findings; EVERY passed check has non-empty evidence; every required check has status "passed" with non-empty evidence; EVERY criterion is "met" or "n/a" with non-empty evidence; and every prior blocker finding is addressed or explicitly referenced.')
   lines.push('- A failed check, a required check that is skipped/unverified, an unverified factual claim, a missing acceptance criterion or a test that cannot fail blocks a pass.')
+  lines.push('- Criteria traceability: copy EVERY acceptance criterion above VERBATIM (same text and language as listed) into your criteria list and mark it met/n/a with evidence; paraphrased, translated or omitted criteria fail the host gate even when the artifact is good.')
   lines.push('- Any check with status "failed" blocks a pass. Mark required=true for checks that the gate depends on.')
   lines.push('- Use "revise" for fixable defects/gaps (the same expert gets another attempt within budget). Use "reject" when the approach is wrong or cannot be fixed within the task scope; explain why.')
   lines.push('- Every finding needs severity (blocker|major|minor|nit), category, title and concrete evidence (file:line, command output, quote or URL). blocker/major findings require requiredFix.')

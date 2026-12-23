@@ -104,6 +104,7 @@ import { systemLanguage } from './system-language.ts'
 import { humanGateCopy } from '../core/human-gate-text.ts'
 import { createRoleGuard } from './role-guard.ts'
 import { redirectGuardViolation } from './guard-redirect.ts'
+import { rejectIncompleteArtifact } from './artifact-guard.ts'
 import { applyTaskFollowUps } from './task-followups.ts'
 import { applyReviewerFollowUpsForTask, deferFinalForReviewerFollowUps } from './reviewer-followups.ts'
 import { deliverTaskChanges } from './git-delivery.ts'
@@ -701,6 +702,7 @@ export class OrchestratorService extends Service {
       if (verification.evidence.length > 0) {
         artifact.evidence = [...(artifact.evidence ?? []), ...verification.evidence]
       }
+      if (await rejectIncompleteArtifact({ run, task, artifact, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })) return
       submitArtifact(run, taskId, artifact, nowIso())
       this.emit(run, 'task.artifact', 'Artifact ready for ' + task.key, taskId, {
         files: artifact.files ?? [],

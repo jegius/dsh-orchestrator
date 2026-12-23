@@ -320,6 +320,8 @@ export interface Task {
   guardRedirects?: number | undefined
   /** Signature of each guard violation already redirected for this task (same signature twice = loop). */
   guardSignatures?: string[] | undefined
+  /** Incomplete/monologue artifact rejections in the current attempt cycle (loop protection; reset on accepted artifact). */
+  artifactRejects?: number | undefined
   /** Lease metadata reserved for remote workers; unused in local M0/M1. */
   lease?: TaskLease
   /** Model tokens/activity spent on this task (author attempts + task reviews). */
