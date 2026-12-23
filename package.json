@@ -28,8 +28,8 @@
     "AGENTS.md",
     "CONTRIBUTING.md"
   ],
-  "private": true,
-  "license": "UNLICENSED",
+  "private": false,
+  "license": "MIT",
   "engines": {
     "node": ">=22.19.0 || >=24",
     "dsh": ">=0.2.2-rc.3 <0.3.0-0"

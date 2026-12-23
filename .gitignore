@@ -10,7 +10,6 @@ preview/dist/
 dist/
 .orchestrator/
 *.tsbuildinfo
-spikes/hello-plugin/node_modules/
-spikes/hello-plugin/lib/
+spikes/
 
 .idea/
