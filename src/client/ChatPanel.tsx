@@ -36,14 +36,15 @@ export function ChatPanel({ state, client, t, lang, onSnapshot, notify, onOpenRu
       <ChatSessionBar state={state} client={client} t={t} lang={lang} onSnapshot={onSnapshot} notify={notify} onSessionSwitched={controller.resetDraft} onRunLinked={onChatRunLinked} />
       <div className="orch-chat-scroll" ref={scrollRef} onScroll={scroll.onScroll}>
         <ChatThread
-          state={state} run={overview.run} request={overview.request} comments={overview.comments} draft={overview.draft}
+          state={state} run={overview.run} request={overview.request} comments={overview.comments} requests={overview.requests} draft={overview.draft}
           leadTitle={overview.leadTitle} existingRun={overview.existingRun} t={t} lang={lang}
+          sending={controller.sending} onAnswer={answer => { void controller.answer(answer) }}
           onSuggestion={key => { controller.setInput(t(key)); controller.focusInput() }} onOpenRun={onOpenRun} onOpenArtifact={onOpenArtifact}
         />
       </div>
       <ChatComposer
         t={t} input={controller.input} mode={controller.mode} sending={controller.sending}
-        commentMode={overview.run !== undefined} commentRunning={overview.busy} error={controller.error}
+        commentMode={overview.run !== undefined} commentRunning={overview.busy} waitingInput={overview.waitingInput} error={controller.error}
         inputRef={element => { inputRef.current = element }}
         onInputChange={controller.setInput} onModeChange={controller.setMode} onSubmit={() => { void controller.submit() }}
       />

@@ -86,14 +86,15 @@ export interface LeadProgressProps {
   stats: ChatLeadView['stats']
   currentTask: Task | undefined
   isRevisionView: boolean
+  waitingInput: boolean
   t: Translate
 }
 
-export function LeadProgress({ viewRun, stats, currentTask, isRevisionView, t }: LeadProgressProps): ReactElement {
+export function LeadProgress({ viewRun, stats, currentTask, isRevisionView, waitingInput, t }: LeadProgressProps): ReactElement {
   return (
     <div className="orch-chat-progress">
       <div className="orch-chat-progress-head">
-        <span className="orch-chat-progress-title"><Icon name="rotate" size={13} className="orch-spin" />{isRevisionView ? t('chat.runningRevision') : t('chat.runningTitle')}</span>
+        <span className="orch-chat-progress-title"><Icon name={waitingInput ? 'message' : 'rotate'} size={13} className={waitingInput ? undefined : 'orch-spin'} />{waitingInput ? t('chat.waitingUserTitle') : isRevisionView ? t('chat.runningRevision') : t('chat.runningTitle')}</span>
         <span className="orch-chat-progress-count">{t('chat.progress', { done: stats.done, total: stats.total })}</span>
       </div>
       <div className="orch-chat-bar" aria-hidden="true">

@@ -25,6 +25,7 @@ export interface ChatController {
   setInput: (value: string) => void
   setMode: (mode: RunMode) => void
   submit: () => Promise<void>
+  answer: (message: string) => Promise<void>
   resetDraft: () => void
   focusInput: () => void
 }
@@ -48,9 +49,9 @@ export function useChatController({ state, client, t, lang, onSnapshot, notify, 
     focusInput()
   }, [focusInput])
 
-  const submit = useCallback((): Promise<void> => {
+  const sendMessage = useCallback((raw: string, clearInput: boolean): Promise<void> => {
     if (sendingRef.current) return Promise.resolve()
-    const message = input.trim()
+    const message = raw.trim()
     if (message === '') {
       setError(t('chat.messageRequired'))
       focusInput()
@@ -62,7 +63,7 @@ export function useChatController({ state, client, t, lang, onSnapshot, notify, 
     return client.sendChatMessage({ message, mode })
       .then(result => {
         onSnapshot(result.state)
-        setInputValue('')
+        if (clearInput) setInputValue('')
         onRunLinked?.(result.run.id)
       })
       .catch((caught: unknown) => {
@@ -74,7 +75,9 @@ export function useChatController({ state, client, t, lang, onSnapshot, notify, 
         sendingRef.current = false
         setSending(false)
       })
-  }, [client, focusInput, input, mode, notify, onSnapshot, onRunLinked, t])
+  }, [client, focusInput, mode, notify, onSnapshot, onRunLinked, t])
+  const submit = useCallback((): Promise<void> => sendMessage(input, true), [input, sendMessage])
+  const answer = useCallback((message: string): Promise<void> => sendMessage(message, false), [sendMessage])
 
-  return { input, mode, sending, error, overview, setInput, setMode, submit, resetDraft, focusInput }
+  return { input, mode, sending, error, overview, setInput, setMode, submit, answer, resetDraft, focusInput }
 }
