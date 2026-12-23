@@ -44,13 +44,23 @@ await test('bashViolation allows read-only inspection commands', () => {
     'git diff --stat',
     'git log --oneline -3',
     'pwd',
+    'node -e "console.log(1)"',
+    'node -e "const fs=require(\'fs\'); console.log(fs.readdirSync(\'docs\').length)"',
+    'node --eval="console.log(1)"', 'node --experimental-strip-types -e "console.log(1)"',
+    'node --version && node -e 1',
+    'echo $(node -e 1)',
+    'dsh --version', 'ps aux | grep node',
   ]
   for (const command of allowed) assert.equal(bashViolation(command), undefined, command)
 })
 
 await test('bashViolation blocks code execution, prototypes, oracles, tests and shell writes', () => {
   const blocked: [string, RegExp][] = [
-    ['node -e "console.log(1)"', /node/],
+    ['node -e "require(\'fs\').writeFileSync(\'/tmp/probe\', \'1\')"', /node/],
+    ['node -e "require(\'child_process\').execSync(\'ls\')"', /node/],
+    ['node -e "require(\'./src/app.js\')"', /node/],
+    ['node -e "import(\'fs\')"', /node/],
+    ['node -e "fetch(\'https://example.com\')"', /node/],
     ['node /tmp/probe.js', /node/],
     ['python3 - <<PY\nprint(1)\nPY', /python3/],
     ['npx tsx scratch.ts', /npx/],
@@ -67,7 +77,7 @@ await test('bashViolation blocks code execution, prototypes, oracles, tests and 
     ['curl https://example.com', /curl/],
     ['find . -exec node {} ;', /find -exec may only run read-only inspection commands/],
     ['awk "BEGIN{system(\"node -e 1\")}"', /awk/],
-    ['echo $(node -e 1)', /command substitution/],
+    ['echo $(node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')")', /command substitution/],
   ]
   for (const [command, expected] of blocked) {
     const problem = bashViolation(command)
@@ -84,18 +94,19 @@ await test('bashViolation: mkdir/touch inside allowed scopes and read-only awk a
     'touch docs/design/DESIGN.md',
     "awk '{ if (length($0) > 100) print }' docs/plan.md",
     "awk '{print}' docs/analysis/x.md",
+    'mkdir -p docs/design && node -e 1', 'mkdir -p /tmp/x',
   ]
   for (const command of allowed) assert.equal(bashViolation(command, scopes), undefined, command)
   const blocked: [string, RegExp, readonly string[] | undefined][] = [
     ['mkdir -p src', /outside the allowed write scopes/, scopes],
     ['mkdir -p docs/../src', /outside the allowed write scopes/, scopes],
-    ['mkdir -p /tmp/x', /outside the allowed write scopes/, scopes],
+    ['mkdir -p /etc/x', /outside the allowed write scopes/, scopes],
     ['mkdir', /needs a target path/, scopes],
     ['touch src/app.js', /outside the allowed write scopes/, scopes],
     ['awk \'BEGIN{system("node -e 1")}\'', /awk program is not read-only/, scopes],
     ['awk \'{print > "/tmp/x"}\' docs/plan.md', /awk program is not read-only/, scopes],
     ['awk -f script.awk docs/plan.md', /awk program is not read-only/, scopes],
-    ['mkdir -p docs/design && node -e 1', /not in the read-only allowlist/, scopes],
+    ['mkdir -p docs/design && python3 -c 1', /not in the read-only allowlist/, scopes],
     ['mkdir -p docs/design', /none configured/, undefined],
   ]
   for (const [command, expected, allowedScopes] of blocked) {
@@ -121,6 +132,9 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     'mv docs/design/a.md docs/design/b.md',
     'rm docs/design/old.md',
     'cp -r docs/design/a docs/design/b',
+    'cp docs/design/a.md /tmp/plan.backup 2>/dev/null',
+    'cp docs/design/a.md /tmp/plan.backup 2>/dev/null && ls /tmp/plan.backup',
+    'cp -r docs/design/a /tmp/design-backup 2>/dev/null',
     'find docs/design docs/architecture -type f -exec ls -la {} \\; ; echo ---; ls docs',
     'find docs -name "*.md" -exec wc -l {} +',
     'find docs -type f -exec grep -n "draft" {} \\;',
@@ -141,12 +155,13 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
   for (const command of allowed) assert.equal(bashViolation(command, scopes), undefined, command)
   const blocked: [string, RegExp][] = [
     ["cat > src/x.js <<'EOF'\nconst x = 1\nEOF", /redirection writes outside/],
-    ['echo x > /tmp/x.md', /redirection writes outside/],
-    ['printf x | tee /tmp/x.md', /redirection\/tee writes outside/],
+    ['echo x > /tmp/x.js', /redirection writes outside/],
+    ['printf x | tee /tmp/x.js', /redirection\/tee writes outside/],
     ['sed -i "" "s/a/b/" src/x.js', /sed -i needs a doc path/],
-    ['sed -i "" "s/a/b/" /tmp/x.md', /sed -i target .*outside the allowed write scopes/],
-    ["cat > docs/design/x.md <<'EOF'\nEOF\n$(node -e 1)", /command substitution/],
+    ['sed -i "" "s/a/b/" /tmp/x.js', /sed -i target .*outside the allowed write scopes/],
+    ["cat > docs/design/x.md <<'EOF'\nEOF\n$(node -e \"require('fs').writeFileSync('/tmp/x','1')\")", /command substitution/],
     ['cp docs/design/a.md src/a.md', /cp target .*outside the allowed write scopes/],
+    ['cp src/app.ts /etc/x.js 2>/dev/null', /cp target .*outside the allowed write scopes/],
     ['mv leetcode-2060/DESIGN.md docs/design/x.md', /mv target .*outside the allowed write scopes/],
     ['rm src/x.js', /rm target .*outside the allowed write scopes/],
     ['rm docs', /rm target .*outside the allowed write scopes/],
@@ -155,16 +170,16 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
     ['find . -exec sh -c "node -e 1" {} \\;', /find -exec may only run read-only inspection commands/],
     ['find docs -delete', /find -delete writes files/],
     ['find docs -exec awk \'BEGIN{system(\"x\")}\' {} \\;', /awk program is not read-only/],
-    ['node -e "console.log(1)"', /command "node" is not in the read-only allowlist/],
+    ['node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"', /command "node" is not in the read-only allowlist/],
     ['node server/server.js', /command "node" is not in the read-only allowlist/],
     ['npm test', /command "npm" is not in the read-only allowlist/],
-    ['node --version && node -e 1', /command "node" is not in the read-only allowlist/],
-    ['for f in docs; do node -e 1; done', /command "node" is not in the read-only allowlist/],
-    ['d=$(node -e 1); echo "$d"', /command substitution executes code/],
-    ['echo `node -e 1`', /command substitution executes code/],
+    ['dsh run --help', /command "dsh" is not in the read-only allowlist/],
+    ['for f in docs; do node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"; done', /command "node" is not in the read-only allowlist/],
+    ['d=$(node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"); echo "$d"', /command substitution executes code/],
+    ['echo \`node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"\`', /command substitution executes code/],
     ['while read -r p; do sh -c "node -e 1"; done', /command "sh" is not in the read-only allowlist/],
-    ['if node -e 1; then echo ok; fi', /command "node" is not in the read-only allowlist/],
-    ['cat <(node -e 1)', /process substitution executes code/],
+    ['if node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"; then echo ok; fi', /command "node" is not in the read-only allowlist/],
+    ['cat <(node /tmp/probe.js)', /process substitution executes code/], ['cat >(tee /tmp/probe.js)', /process substitution writes files/],
     ['for f in docs; do echo $(python3 -c 1); done', /command substitution executes code/],
   ]
   for (const [command, expected] of blocked) {
@@ -177,7 +192,8 @@ await test('bashViolation: scoped heredoc/redirection/tee/sed -i doc writes are 
 await test('executionViolation applies only to design-only stages and blocks run_code/bash there', () => {
   for (const stage of ['planning', 'analysis', 'architecture', 'lead_review']) {
     assert.match(executionViolation(runCodeEvent(), stage) ?? '', /run_code/, stage)
-    assert.match(executionViolation(bashEvent('node -e "console.log(1)"'), stage) ?? '', /not allowed/, stage)
+    assert.match(executionViolation(bashEvent('node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"'), stage) ?? '', /not allowed/, stage)
+    assert.equal(executionViolation(bashEvent('node -e "console.log(1)"'), stage), undefined, stage + ' read-only inline node')
     assert.equal(executionViolation(bashEvent('grep -n "node" docs/x.md'), stage), undefined, stage + ' read-only grep')
   }
   for (const stage of ['implementation', 'fix', 'testing', 'regression', 'rootcause', 'answer']) {
@@ -203,8 +219,8 @@ await test('role guard: architect/analyst bash execution or run_code aborts imme
   const root = await workspace()
   try {
     const architect = guardFor('solution-architect', 'architecture', ['docs/architecture/'], root)
-    architect.onTrace(bashEvent('node -e "solve()"'))
-    assert.equal(architect.signal.aborted, true, 'architect node -e is aborted')
+    architect.onTrace(bashEvent('node -e "require(\'fs\').writeFileSync(\'/tmp/out\', \'1\')"'))
+    assert.equal(architect.signal.aborted, true, 'architect node write script is aborted')
     const reason: unknown = architect.signal.reason
     assert.ok(reason instanceof Error)
     assert.match(reason.message, /role boundary violation: solution-architect at stage architecture — bash was not allowed \(command "node" is not in the read-only allowlist/)
