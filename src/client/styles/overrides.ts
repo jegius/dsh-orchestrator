@@ -253,10 +253,12 @@ export const OVERRIDES_CSS = `
 .orch-chat-comments { margin-top: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--orch-line); background: var(--orch-surface-2); display: flex; flex-direction: column; gap: 4px; }
 .orch-chat-comments-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
 .orch-chat-comment-text { font-size: 11.5px; line-height: 1.5; color: var(--orch-ink); white-space: pre-wrap; }
-.orch-chat-comment { flex-direction: column; align-items: flex-start; gap: 4px; }
-.orch-chat-comment .orch-chat-bubble-user { max-width: 86%; }
-.orch-chat-comment-note { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; color: var(--orch-ink-3); padding-left: 2px; }
-.orch-chat-comment-note .orch-icon { color: var(--orch-accent-strong); }
+.orch-chat-comment { flex-direction: column; align-items: stretch; gap: 4px; }
+.orch-chat-comment .orch-chat-msg { width: 100%; }
+.orch-chat-comment .orch-chat-bubble-user { max-width: min(660px, 86%); }
+.orch-chat-comment-note { align-self: flex-end; display: inline-flex; align-items: flex-start; gap: 5px; max-width: min(660px, 86%); font-size: 10px; line-height: 1.4; color: var(--orch-ink-3); padding-left: 0; padding-right: 2px; text-align: right; flex-wrap: wrap; }
+.orch-chat-comment-note span { min-width: 0; overflow-wrap: anywhere; }
+.orch-chat-comment-note .orch-icon { color: var(--orch-accent-strong); flex: none; margin-top: 1px; }
 .orch-banner-team { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 6px; font-size: 10px; color: var(--orch-ink-3); }
 .orch-banner-team-label { font-size: 9px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
 .orch-board-draft { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 36px 18px; text-align: center; color: var(--orch-ink-2); }

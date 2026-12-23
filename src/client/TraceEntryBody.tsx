@@ -8,6 +8,7 @@ import { TraceMarkdown } from './TraceMarkdown.tsx'
 import { TraceTerminalCommand, TraceTerminalOutput } from './TraceTerminal.tsx'
 import { isJson, prettyJson } from './trace-highlight.ts'
 import { looksLikeMarkdown } from './trace-markdown.ts'
+import { LookupTraceCard } from './LookupTraceCard.tsx'
 
 function DocumentView({ text, path, copy }: { text: string; path?: string; copy: AgentTraceCopy }): ReactElement {
   return (
@@ -81,9 +82,20 @@ function GenericResult({ text, toolName, copy }: { text: string; toolName: strin
   )
 }
 
+function LookupResultFallback({ entry, copy }: { entry: AgentTraceEntry; copy: AgentTraceCopy }): ReactElement {
+  // Not the lookup contract (legacy/corrupt records): honest generic fallback instead of a fake card.
+  const text = entry.text ?? ''
+  if (text === '') return <div className="orch-hint">{copy.toolOutputEmpty}</div>
+  return <TraceCodeBlock text={text} language="text" copy={copy} />
+}
+
 function ToolResultBody({ entry, copy }: { entry: AgentTraceEntry; copy: AgentTraceCopy }): ReactElement {
   const text = entry.text ?? ''
   const toolName = entry.toolName ?? ''
+  if (toolName === 'lookup_info') {
+    // lookup_info renders a rich card; LookupTraceCard returns a fallback element for anything that is not the contract JSON.
+    return <LookupTraceCard entry={entry} copy={copy} fallback={<LookupResultFallback entry={entry} copy={copy} />} />
+  }
   if (text === '') return <div className="orch-hint">{copy.toolOutputEmpty}</div>
   if (toolName === 'bash') return <TraceTerminalOutput output={text} error={entry.ok === false} copy={copy} toolName="bash" />
   if (toolName === 'read') return <ReadToolResult text={text} copy={copy} />

@@ -73,6 +73,7 @@ export const CHAT_CSS = `
 }
 .orch-chat-bubble-lead { flex: 1 1 auto; border-bottom-left-radius: 5px; }
 .orch-chat-bubble-user {
+  min-width: 0;
   max-width: min(660px, 84%);
   background: linear-gradient(135deg, var(--orch-accent), var(--orch-accent-strong));
   border-color: transparent;
@@ -83,8 +84,11 @@ export const CHAT_CSS = `
 .orch-chat-user-text { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; }
 .orch-chat-user-meta {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 4px 8px;
+  min-width: 0;
   margin-top: 4px;
   font-size: 10.5px;
   opacity: 0.9;
