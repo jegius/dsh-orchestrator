@@ -82,7 +82,7 @@ export function isInside(parent: string, child: string): boolean {
   return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel))
 }
 
-export function changedPaths(before: WorkspaceSnapshot, after: WorkspaceSnapshot): string[] {
+function changedPaths(before: WorkspaceSnapshot, after: WorkspaceSnapshot): string[] {
   const changed: string[] = []
   for (const [file, stamp] of after) {
     const prev = before.get(file)

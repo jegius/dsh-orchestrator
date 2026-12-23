@@ -11,7 +11,6 @@
  * Writes are atomic (temp file + rename). Reads are forgiving: a corrupt run
  * file is skipped with a warning instead of failing plugin startup.
  */
-import { createHash } from 'node:crypto'
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type {
@@ -332,9 +331,9 @@ export class StateStore {
   private uniqueSkillId(name: string): string {
     const base = slugifySkillId(name)
     let candidate = base
-    let n = 2
+    let duplicateSuffix = 2
     while (this.builtinSkills.has(candidate) || this.userSkills.has(candidate)) {
-      candidate = `${base}-${n++}`
+      candidate = `${base}-${duplicateSuffix++}`
     }
     return candidate
   }
@@ -395,8 +394,4 @@ export class StateStore {
       ...(this.activeRunId !== undefined ? { activeRunId: this.activeRunId } : {}),
     }
   }
-}
-/** Helper to build a deterministic sample skill id for tests. */
-export function testSkillId(name: string): string {
-  return createHash('sha1').update(name).digest('hex').slice(0, 8)
 }
