@@ -40,8 +40,8 @@ const skills: SkillRecord[] = [
 
 const catalog: ModelCatalogResponse = {
   providers: [
-    { id: 'qwen-tailscale', name: 'Qwen', models: [{ provider: 'qwen-tailscale', id: 'Qwen3.8-Flash-Next', name: 'Qwen 3.8' }] },
-    { id: 'alfagen', name: 'ALFAGEN', models: [{ provider: 'alfagen', id: 'VIP-EVC-DeepSeek-V4.1-Flash', name: 'DeepSeek 4.1 Flash' }] },
+    { id: 'provider-a', name: 'Provider A', models: [{ provider: 'provider-a', id: 'model-a', name: 'Model A' }] },
+    { id: 'provider-b', name: 'Provider B', models: [{ provider: 'provider-b', id: 'model-b', name: 'Model B' }] },
   ],
   fetchedAt: '2026-12-19T21:00:00.000Z',
 }
@@ -55,8 +55,8 @@ const draft = {
   competencies: ['Dimensional modelling', 'Idempotent ETL', 'Data quality checks'],
   skillIds: ['backend', 'testing'],
   reviewSkillIds: [],
-  model: { provider: 'qwen-tailscale', model: 'Qwen3.8-Flash-Next' },
-  fallbackModel: { provider: 'alfagen', model: 'VIP-EVC-DeepSeek-V4.1-Flash' },
+  model: { provider: 'provider-a', model: 'model-a' },
+  fallbackModel: { provider: 'provider-b', model: 'model-b' },
   accent: 'cyan',
 }
 
@@ -159,7 +159,7 @@ await test('createCustomRole validates manual input and rejects builtin ids, unk
   assert.equal(result.role.title, 'Data engineer')
   assert.equal(created.length, 1)
   assert.deepEqual(created[0]?.competencies, draft.competencies)
-  assert.equal(created[0]?.model.provider, 'qwen-tailscale')
+  assert.equal(created[0]?.model.provider, 'provider-a')
   assert.equal(created[0]?.originRunId, undefined, 'manual roles have no origin run')
   await assert.rejects(createCustomRole(service, { ...manual, title: '' }), /title/i)
   await assert.rejects(createCustomRole(service, { ...manual, description: '  ' }), /description/i)
@@ -188,7 +188,7 @@ await test('startRoleDesign starts a role_design run through teamlead+reviewer a
   assert.match(request.request, /^Role design for a new team member: /)
   assert.match(request.request, /"id":"backend"/)
   assert.doesNotMatch(request.request, /imported-quarantine/)
-  assert.match(request.request, /"provider":"qwen-tailscale"/)
+  assert.match(request.request, /"provider":"provider-a"/)
   await assert.rejects(startRoleDesign(service, { description: '   ' }), /description/i)
   await assert.rejects(startRoleDesign(service, { description: 'x'.repeat(4000) }), /description/i)
 })
@@ -203,8 +203,8 @@ await test('applyRoleDesignRun applies a completed pass draft once, idempotently
   assert.ok(input)
   assert.equal(input.originRunId, run.id)
   assert.deepEqual(input.skillIds, ['backend', 'testing'])
-  assert.equal(input.model.provider, 'qwen-tailscale')
-  assert.equal(input.fallbackModel?.provider, 'alfagen')
+  assert.equal(input.model.provider, 'provider-a')
+  assert.equal(input.fallbackModel?.provider, 'provider-b')
   assert.deepEqual(input.competencies, draft.competencies)
   const again = await applyRoleDesignRun(fixture.service, run.id)
   assert.equal(again, undefined, 'a run never creates two roles')
@@ -241,7 +241,7 @@ await test('applyRoleDesignRun rejects drafts with quarantined skills or unavail
   assert.equal(await applyRoleDesignRun(e.service, badModel.id), undefined)
   assert.equal(e.created.length, 0)
 
-  const badFallback = designRun(JSON.stringify({ ...draft, fallbackModel: { provider: 'qwen-tailscale', model: 'ghost' } }))
+  const badFallback = designRun(JSON.stringify({ ...draft, fallbackModel: { provider: 'provider-a', model: 'ghost' } }))
   const f = makeService([badFallback])
   assert.equal(await applyRoleDesignRun(f.service, badFallback.id), undefined)
   assert.equal(f.created.length, 0)
