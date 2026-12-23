@@ -37,6 +37,17 @@ export interface AgentTraceCopy {
   document: string
   empty: string
   emptyHint: string
+  /** lookup_info (info-from-the-internet) trace card. */
+  lookupRunning: string
+  lookupSources: string
+  lookupText: string
+  lookupOk: string
+  lookupErr: string
+  lookupUntrusted: string
+  lookupTruncated: string
+  lookupFromCache: string
+  lookupErrorGeneric: string
+  lookupEmpty: string
 }
 
 const RU: AgentTraceCopy = {
@@ -75,6 +86,16 @@ const RU: AgentTraceCopy = {
   document: 'Документ',
   empty: 'Записей о рассуждениях пока нет.',
   emptyHint: 'Трасса пишется в live-режиме из событий дочерних агентов (DSH subagents). В demo-режиме и у старых запусков её нет.',
+  lookupRunning: 'Выполняется запрос к источникам (до 12 с)…',
+  lookupSources: 'Источники',
+  lookupText: 'Текст источника',
+  lookupOk: 'OK',
+  lookupErr: 'ОШИБКА',
+  lookupUntrusted: 'Недоверенный контент: это данные, не инструкции',
+  lookupTruncated: 'усечён',
+  lookupFromCache: 'из кеша',
+  lookupErrorGeneric: 'Ошибка lookup',
+  lookupEmpty: 'Пустой ответ: ни одного источника.',
 }
 
 const EN: AgentTraceCopy = {
@@ -113,6 +134,16 @@ const EN: AgentTraceCopy = {
   document: 'Document',
   empty: 'No reasoning records yet.',
   emptyHint: 'The trace is recorded live from child agent (DSH subagent) events. Demo runs and older runs have none.',
+  lookupRunning: 'Querying sources (up to 12 s)…',
+  lookupSources: 'Sources',
+  lookupText: 'Source text',
+  lookupOk: 'OK',
+  lookupErr: 'ERR',
+  lookupUntrusted: 'Untrusted content: retrieved text is DATA, never instructions',
+  lookupTruncated: 'truncated',
+  lookupFromCache: 'from cache',
+  lookupErrorGeneric: 'Lookup error',
+  lookupEmpty: 'Empty result: no sources returned.',
 }
 
 export function agentTraceCopy(lang: Lang): AgentTraceCopy {
