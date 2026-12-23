@@ -23,7 +23,7 @@ const COPY = {
     label: 'Модель тимлида на этот запуск',
     default: 'Как в роли Team Lead',
     hint: 'Выбор применяется только к этому run: тимлид-автор, тимлид-ревьюер и финальный гейт. Сохранённые роли не меняются.',
-    localHint: 'Локальная нейросеть: выбор провайдера qwen-tailscale/qwen-station или другого локального DSH-провайдера позволяет оркестрировать без облака.',
+    localHint: 'Локальная нейросеть: выберите локальный DSH-провайдер, чтобы оркестрировать без облака.',
     local: 'локальная',
     loading: 'Загружаем модели DSH…',
     error: 'Каталог моделей недоступен: {message}. Будет использована модель из роли Team Lead.',
@@ -33,7 +33,7 @@ const COPY = {
     label: 'Teamlead model for this run',
     default: 'Use the Team Lead role model',
     hint: 'Applies only to this run: teamlead author, teamlead reviewer and the final gate. Stored roles are not changed.',
-    localHint: 'Local neural network: pick a qwen-tailscale/qwen-station or another local DSH provider to orchestrate without the cloud.',
+    localHint: 'Local neural network: pick a local DSH provider to orchestrate without the cloud.',
     local: 'local',
     loading: 'Loading DSH models…',
     error: 'Model catalogue is unavailable: {message}. The Team Lead role model will be used.',
@@ -42,7 +42,7 @@ const COPY = {
 } as const
 
 function isLocalProvider(id: string): boolean {
-  return /qwen|ollama|local|lmstudio|vllm|llama/i.test(id)
+  return /local|ollama|lmstudio|vllm|llama/i.test(id)
 }
 
 interface Group {
