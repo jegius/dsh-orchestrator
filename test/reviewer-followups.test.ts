@@ -11,6 +11,7 @@ import { promoteReadyTasks, recordReview } from '../src/core/run.ts'
 import { countReviewerFollowUps, planReviewerFollowUps, parseReviewerFollowUps } from '../src/core/reviewer-followups.ts'
 import type { Review, RoleConfig, Run, Task } from '../src/core/types.ts'
 import { applyReviewerFollowUpsForTask, deferFinalForReviewerFollowUps } from '../src/host/reviewer-followups.ts'
+import { repairTaskGraph } from '../src/core/task-graph-repair.ts'
 import { ReviewBody } from '../src/client/ui-review.tsx'
 import { createTranslator } from '../src/client/strings.ts'
 import { buildInitialState } from '../preview/mock-data.ts'
@@ -119,7 +120,6 @@ await test('planner: missing analysis/design becomes a new task; upstream deps c
   assert.ok(badOwner.errors.some(error => error.includes('targetRoleId backend-dev cannot own')))
   const badDep = planner(impl, [followUp({ kind: 'analysis', title: 'Missing dep', description: 'x', dependsOn: ['no-such-task'] })])
   assert.ok(badDep.errors.some(error => error.includes('not an existing task')))
-
 })
 
 await test('planner: an existing open task with a similar title is linked as a dependency instead of duplicated', () => {
@@ -131,6 +131,7 @@ await test('planner: an existing open task with a similar title is linked as a d
   assert.equal(plan.items.length, 0)
   assert.equal(plan.existing[0]?.key, open.key)
   assert.deepEqual(plan.dependencies, [open.key])
+  assert.equal(plan.existing.length, 1)
   assert.ok(plan.skipped.some(item => item.reason.includes('linked as dependency')))
 })
 
@@ -264,6 +265,30 @@ await test('planner: reviewer follow-up limit per run (8) skips excess requests 
   const plan = planReviewerFollowUps({ run, roles: BUILTIN_ROLES, requests: [followUp({ kind: 'architecture', title: 'Design memory contract', description: 'x' }) as never], sourceTask: impl, reviewerRoleId: 'reviewer', requestedBy: 'reviewer' })
   assert.equal(plan.items.length, 0)
   assert.ok(plan.skipped.some(item => item.reason.includes('reviewer follow-up limit 8 per run reached')))
+})
+
+await test('graph repair: a follow-up cycle is broken and the reviewer-requested dependency edge survives repair', () => {
+  const run = codingRun('/tmp/review-fu-repair')
+  const impl = taskOf(run, 'impl-backend')
+  const architecture = taskOf(run, 'architecture')
+  const testsTask = taskOf(run, 'tests')
+  architecture.status = 'done'
+  // Adversarial state left by earlier revisions: impl was reviewed, a follow-up was added under impl,
+  // and both the follow-up and tests accumulated edges that close a cycle impl ↔ fu ↔ tests.
+  const followUpTask: Task = { ...architecture, id: 't-fu-cycle', key: 'fu-impl-backend-memory-contract', status: 'backlog', dependsOn: [architecture.id, testsTask.id], attempts: 0, reviews: [] }
+  run.tasks.push(followUpTask)
+  impl.dependsOn = [architecture.id, followUpTask.id, testsTask.id]
+  impl.status = 'backlog'
+  testsTask.dependsOn = [impl.id]
+  testsTask.status = 'ready'
+  // The reviewer dependency edge impl → fu recorded by the app; repair must keep it.
+  run.events.push({ seq: 1, runId: run.id, at: NOW, type: 'task.added', message: 'Reviewer follow-up', taskId: followUpTask.id, data: { followup: true, reviewerFollowup: true, from: impl.key, dependencyOf: impl.key } })
+  const repair = repairTaskGraph(run)
+  assert.ok(repair.removed.length > 0, 'repair drops the cycle edges instead of hanging the run')
+  assert.ok(impl.dependsOn.includes(followUpTask.id), 'the reviewer-requested dependency edge survives repair')
+  assert.equal(repair.demoted.includes('tests'), true, 'ready task blocked by unfinished deps is demoted')
+  assert.equal(testsTask.status, 'backlog')
+  assert.equal(repairTaskGraph(run).removed.length, 0, 'second repair is a no-op — the graph is acyclic')
 })
 
 await test('review UI: reviewer-requested dependency tasks are listed in the review body', () => {
