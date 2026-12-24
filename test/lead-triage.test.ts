@@ -93,14 +93,17 @@ await test('triage follow-up dependencies: safe = done/independent; unsafe = sou
   const blockText = '```json\n' + JSON.stringify({ followUpTasks: [
     { key: 'fix-batch', title: 'Fix batch', description: 'Do batch', roleId: 'backend-dev', stage: 'implementation', dependsOn: [source.key, 'lead-review', 'plan'], writeScopes: ['src/core/'], acceptanceCriteria: ['Fixed'], producesCode: true },
     { key: 'sync-arch-debt-baselines', title: 'Sync arch baselines', description: 'Duplicate open docs handoff', roleId: 'solution-architect', stage: 'documentation', dependsOn: ['plan'], writeScopes: ['docs/architecture/'], acceptanceCriteria: ['Synced'] },
+    { key: 'follow-b', title: 'Follow B', description: 'Depends on follow-up A', roleId: 'backend-dev', stage: 'implementation', dependsOn: ['fix-batch', source.key], writeScopes: ['src/host/'], acceptanceCriteria: ['B done'], producesCode: true },
   ] }) + '\n```'
   triage.artifact = { summary: 'Triage', content: 'TRIAGE_ACTION: supersede\nGuidance for source: verify.\n' + blockText }
   assert.equal(sanitizeTriageFollowUps(run, triage), true)
   const content = triage.artifact.content ?? ''
   const cleaned = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(content)?.[1] ?? '{}') as { followUpTasks: { key?: string; dependsOn: string[] }[] }
-  assert.equal(cleaned.followUpTasks.length, 1, 'follow-up duplicating an existing open task scope is dropped')
+  assert.equal(cleaned.followUpTasks.length, 2, 'duplicate open-scope docs follow-up is dropped; implementation chain remains')
   assert.equal(cleaned.followUpTasks[0]?.key, 'fix-batch')
   assert.deepEqual(cleaned.followUpTasks[0]?.dependsOn, ['plan'])
+  assert.equal(cleaned.followUpTasks[1]?.key, 'follow-b')
+  assert.deepEqual(cleaned.followUpTasks[1]?.dependsOn, ['fix-batch'], 'dependency on another new follow-up is kept; unsafe source dep is stripped')
   assert.match(content, /Guidance for source: verify/)
 })
 

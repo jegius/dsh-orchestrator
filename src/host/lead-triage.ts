@@ -75,6 +75,7 @@ function duplicatesOpenTask(run: Run, triageTask: Task, source: Task, item: Tria
   if (run.tasks.some(task => task.id !== triageTask.id && task.key === key)) return true
   const scopes = Array.isArray(item.writeScopes) ? item.writeScopes.filter((scope): scope is string => typeof scope === 'string') : []
   if (scopes.length === 0) return false
+  if (item.stage === 'implementation' || item.stage === 'fix') return false
   return run.tasks.some(task => task.id !== triageTask.id && task.id !== source.id && !isLeadTriageTask(task) && task.status !== 'done' && task.status !== 'cancelled'
     && task.roleId === item.roleId && task.stage === item.stage && task.writeScopes.length > 0 && task.writeScopes.every(scope => scopes.some(outer => scopeWithin(outer, scope))))
 }
@@ -95,12 +96,14 @@ function dropDuplicateFollowUps(run: Run, triageTask: Task, source: Task, parsed
   return true
 }
 
-function stripUnsafeDeps(parsed: TriageBlock, safe: ReadonlySet<string>): boolean {
+function stripUnsafeDeps(parsed: TriageBlock, existingSafe: ReadonlySet<string>): boolean {
   if (!Array.isArray(parsed.followUpTasks)) return false
+  const newKeys = new Set(parsed.followUpTasks.map(item => (typeof item.key === 'string' ? item.key : '')).filter(key => key !== ''))
+  const safe = new Set([...existingSafe, ...newKeys])
   let changed = false
   for (const item of parsed.followUpTasks) {
     if (!Array.isArray(item.dependsOn)) continue
-    const filtered = item.dependsOn.filter(dep => typeof dep === 'string' && safe.has(dep))
+    const filtered = item.dependsOn.filter(dep => typeof dep === 'string' && dep !== item.key && safe.has(dep))
     if (filtered.length === item.dependsOn.length) continue
     item.dependsOn = filtered
     changed = true

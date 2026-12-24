@@ -98,7 +98,7 @@ export function buildTriageDescription(input: { run: Run; source: Task; reason: 
     '3) If no new task is needed: write "No follow-up tasks are needed" and put TRIAGE_ACTION: retry; give concrete guidance for the retry.',
     'Existing open tasks (do NOT add a follow-up that duplicates their scope; existing tasks already cover those files — omit that scope or explain why it is a real gap): ' + existingOpenSummary(run, source) + '.',
     'Safe dependsOn keys (done/independent tasks; use ONLY these, [] if none): ' + (triageDependencyPolicy(run, source).safe.join(', ') || '(none — use [])') + '. FORBIDDEN dependsOn keys (source and everything that depends on it): ' + triageDependencyPolicy(run, source).unsafe.join(', ') + '.',
-    'Follow-up rules: max 8 tasks; valid stage for the role; dependsOn, writeScopes and acceptanceCriteria are required; depending on any forbidden key or creating duplicate/overlapping tasks makes the reviewer reject the triage; when adding tasks append exactly ONE fenced json block with key followUpTasks and never promise follow-ups in prose without the block.',
+    'Follow-up rules: max 8 tasks; valid stage for the role; dependsOn, writeScopes and acceptanceCriteria are required; you may depend on earlier follow-up keys from your own block to order the chain, but never on a forbidden key; do not add implementation follow-ups overlapping open tasks unless the task explicitly replaces them; when adding tasks append exactly ONE fenced json block with key followUpTasks and never promise follow-ups in prose without the block.',
     'Do NOT write code, tests, architecture or analysis yourself; this triage/decomposition artifact is the deliverable. Put retry guidance in a "Guidance for source:" paragraph.',
   ].join('\n')
 }
