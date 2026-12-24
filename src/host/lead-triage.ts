@@ -1,5 +1,5 @@
 /** Lead triage host flow: create a teamlead decomposition task for a stuck task; apply retry/supersede when it passes. */
-import { buildTriageDescription, buildTriageRetryContext, isLeadTriageTask, LEAD_VERIFY_MARKER, triageAction, triageGuidance, triageRoundsOf, triageSourceId, type TriageMode } from '../core/lead-triage.ts'
+import { buildTriageDescription, buildTriageRetryContext, isLeadTriageTask, LEAD_VERIFY_MARKER, triageAction, triageDependencyPolicy, triageGuidance, triageRoundsOf, triageSourceId, type TriageMode } from '../core/lead-triage.ts'
 import { promoteReadyTasks } from '../core/run.ts'
 import type { Run, Task, TaskId } from '../core/types.ts'
 import { deleteRemoteBranches } from './git-push.ts'
@@ -47,6 +47,51 @@ function buildTriageTask(input: { run: Run; source: Task; reason: string; now: s
     writeScopes: [], review: { required: true, depth: run.routing.reviewDepth ?? 'strict', reviewerRoleId: 'reviewer', skillIds: ['review-core', 'review-architecture'], maxRevisions: run.limits.maxRevisionsPerTask },
     attempts: 0, reviewRound: 0, reviews: [], createdAt: now, updatedAt: now,
   }
+}
+
+
+const JSON_FENCE = /(```json\s*)([\s\S]*?)(\s*```)/i
+
+interface TriageBlock {
+  followUpTasks?: { dependsOn?: unknown }[]
+}
+
+function stripUnsafeDeps(parsed: TriageBlock, safe: ReadonlySet<string>): boolean {
+  if (!Array.isArray(parsed.followUpTasks)) return false
+  let changed = false
+  for (const item of parsed.followUpTasks) {
+    if (!Array.isArray(item.dependsOn)) continue
+    const filtered = item.dependsOn.filter(dep => typeof dep === 'string' && safe.has(dep))
+    if (filtered.length === item.dependsOn.length) continue
+    item.dependsOn = filtered
+    changed = true
+  }
+  return changed
+}
+
+function sanitizeBlock(input: { run: Run; triageTask: Task; source: Task; content: string; match: RegExpExecArray }): boolean {
+  const { run, triageTask, source, content, match } = input
+  try {
+    const parsed = JSON.parse(match[2] ?? '') as TriageBlock
+    if (!stripUnsafeDeps(parsed, new Set(triageDependencyPolicy(run, source).safe))) return false
+    const serialized = JSON.stringify(parsed)
+    const artifact = triageTask.artifact
+    if (artifact === undefined) return false
+    triageTask.artifact = { ...artifact, content: content.slice(0, match.index) + (match[1] ?? '') + serialized + (match[3] ?? '') + content.slice(match.index + match[0].length) }
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Strip unsafe dependsOn keys from a triage followUpTasks block before the lead-gate validation (cycles with source/dependents). */
+export function sanitizeTriageFollowUps(run: Run, triageTask: Task): boolean {
+  if (!isLeadTriageTask(triageTask) || triageTask.artifact === undefined) return false
+  const source = sourceOfTriage(run, triageTask)
+  const content = triageTask.artifact.content ?? ''
+  const match = source === undefined ? null : JSON_FENCE.exec(content)
+  if (source === undefined || match === null) return false
+  return sanitizeBlock({ run, triageTask, source, content, match })
 }
 
 /** Create a teamlead triage task and pause the stuck source behind it; the source becomes runnable after triage (+ follow-ups). */

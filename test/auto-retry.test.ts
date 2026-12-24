@@ -45,7 +45,18 @@ await test('autoRetryVerdict: recoverable blocks retry with targeted hints; loop
   assert.match(guardLoop.hint ?? '', /do NOT attempt that action again/)
   assert.equal(autoRetryVerdict(run, blocked(run, 'plan', 'reviewer rejected the approach/artifact; escalate to the team lead or human')).retry, false)
   assert.equal(autoRetryVerdict(run, blocked(run, 'plan', 'Role not found or disabled: x')).retry, false)
+
   assert.equal(autoRetryVerdict(run, blocked(run, 'plan', '')).retry, false)
+})
+
+await test('autoRetryVerdict: a reviewer-rejected triage task is retried with a followUpTasks-fix hint instead of staying blocked', () => {
+  const run = codingRun('/tmp/auto-retry-triage'); const triage = taskOf(run, 'analysis')
+  triage.description = '[lead-triage] source=t4 key=analysis\nTriage task'; triage.status = 'blocked'
+  triage.error = 'blocking findings: followUpTasks invalid: dependency cycle; reviewer rejected the approach/artifact; escalate to the team lead or human'
+  triage.blockedReason = triage.error
+  const verdict = autoRetryVerdict(run, triage)
+  assert.equal(verdict.retry, true)
+  assert.match(verdict.hint ?? '', /fix followUpTasks/)
 })
 
 await test('autoRetryVerdict: per-task and per-run budgets stop runaway retries', () => {

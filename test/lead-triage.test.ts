@@ -1,10 +1,10 @@
 /** Lead triage: stuck tasks ask the teamlead; teamlead decomposes (retry or supersede), dependents continue; boot auto-resume. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildTriageDescription, buildTriageRetryContext, triageAction, triageEligible, triageGuidance, triageSourceId, type TriageTaskState } from '../src/core/lead-triage.ts'
+import { buildTriageDescription, buildTriageRetryContext, triageAction, triageDependencyPolicy, triageEligible, triageGuidance, triageSourceId, type TriageTaskState } from '../src/core/lead-triage.ts'
 import { taskContextBlock } from '../src/core/task-context.ts'
 import { eventTone } from '../src/client/model/reviews.ts'
-import { applyLeadTriage, finalizeLeadTriage } from '../src/host/lead-triage.ts'
+import { applyLeadTriage, finalizeLeadTriage, sanitizeTriageFollowUps } from '../src/host/lead-triage.ts'
 import { canRecoverBlockedTask, recoverBlockedTask } from '../src/host/blocked-recovery.ts'
 import { recoverRunsOnBoot } from '../src/host/boot-recovery.ts'
 import { applyTaskFollowUps } from '../src/host/task-followups.ts'
@@ -77,6 +77,24 @@ await test('applyLeadTriage: creates a teamlead decomposition task, pauses sourc
   assert.equal(r.events.some(e => e.type === 'task.lead_triage'), true)
   assert.equal(r.persisted(), 1)
   assert.match(buildTriageDescription({ run, source, reason: LOOP }), /TRIAGE_ACTION: supersede/)
+})
+
+await test('triage follow-up dependencies: safe = done/independent; unsafe = source + downstream; sanitize strips unsafe deps before the lead gate', async () => {
+  const run = codingRun('/tmp/triage-deps'); const source = block(run, 'impl-backend', LOOP)
+  for (const key of ['plan', 'analysis', 'architecture']) taskOf(run, key).status = 'done'
+  const downstream = taskOf(run, 'lead-review'); downstream.status = 'backlog'; downstream.dependsOn = [source.id]
+  const r = rec(); const triage = await applyLeadTriage({ run, now: NOW, emit: r.emit, persist: r.persist }, source, LOOP)
+  const policy = triageDependencyPolicy(run, source)
+  assert.ok(policy.unsafe.includes(source.key)); assert.ok(policy.unsafe.includes('lead-review'))
+  assert.ok(policy.safe.includes('architecture')); assert.ok(policy.safe.includes('plan'))
+  assert.equal(policy.safe.includes('lead-review'), false)
+  const blockText = '```json\n' + JSON.stringify({ followUpTasks: [{ key: 'fix-batch', title: 'Fix batch', description: 'Do batch', roleId: 'backend-dev', stage: 'implementation', dependsOn: [source.key, 'lead-review', 'plan'], writeScopes: ['src/core/'], acceptanceCriteria: ['Fixed'], producesCode: true }] }) + '\n```'
+  triage.artifact = { summary: 'Triage', content: 'TRIAGE_ACTION: supersede\nGuidance for source: verify.\n' + blockText }
+  assert.equal(sanitizeTriageFollowUps(run, triage), true)
+  const content = triage.artifact.content ?? ''
+  const cleaned = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(content)?.[1] ?? '{}') as { followUpTasks: { dependsOn: string[] }[] }
+  assert.deepEqual(cleaned.followUpTasks[0]?.dependsOn, ['plan'])
+  assert.match(content, /Guidance for source: verify/)
 })
 
 await test('finalizeLeadTriage retry: follow-ups run first, source retries with guidance and fresh budgets; follow-ups cannot depend on source', async () => {
@@ -152,7 +170,7 @@ await test('boot auto-resume: needs_human with recoverable blocked task resumes;
 })
 
 await test('triage task pass runs applyTaskFollowUps hook: lead follow-up tasks are appended and source rewired; ensureDelivery defaults to auto-merge', async () => {
-  const run = codingRun('/tmp/triage-hook'); const source = block(run, 'impl-backend', LOOP); const r = rec()
+  const run = codingRun('/tmp/triage-hook'); const source = block(run, 'impl-backend', LOOP); taskOf(run, 'plan').status = 'done'; const r = rec()
   const triage = await applyLeadTriage({ run, now: NOW, emit: r.emit, persist: r.persist }, source, LOOP)
   triage.status = 'done'
   triage.artifact = { summary: 'Triage', content: 'TRIAGE_ACTION: retry\nNo follow-up tasks are needed' }

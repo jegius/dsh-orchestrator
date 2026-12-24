@@ -5,7 +5,7 @@ import { buildFollowUpTaskItem, duplicateForOwner } from '../core/followup-owner
 import { buildFollowUpJevPayload, routeFollowUpAnswers, type FollowUpRouteResult } from '../core/followup-jev.ts'
 import { applyLeadFollowUps, type LeadFollowUpDeps } from './lead-additions.ts'
 import { isLeadTriageTask } from '../core/lead-triage.ts'
-import { finalizeLeadTriage } from './lead-triage.ts'
+import { finalizeLeadTriage, sanitizeTriageFollowUps } from './lead-triage.ts'
 import type { JevClient } from './jev-client.ts'
 import type { Run, Task } from '../core/types.ts'
 
@@ -150,6 +150,7 @@ async function applyExpertFollowUps(deps: TaskFollowUpDeps): Promise<boolean> {
 export async function applyTaskFollowUps(deps: TaskFollowUpDeps): Promise<boolean> {
   if (deps.task.status !== 'done') return false
   const before = new Set(deps.run.tasks.map(task => task.id))
+  if (isLeadTriageTask(deps.task) && sanitizeTriageFollowUps(deps.run, deps.task)) deps.emit('task.triage_sanitized', 'Triage follow-up dependencies on the source/dependents were stripped before validation', deps.task.id)
   const applied = deps.task.roleId === 'teamlead'
     ? (deps.task.stage === 'planning' || deps.task.stage === 'lead_review' ? await applyLeadFollowUps(deps) : false)
     : await applyExpertFollowUps(deps)

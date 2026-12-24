@@ -26,7 +26,8 @@ const SKIP_PATTERNS: readonly { pattern: RegExp; why: string }[] = [
   { pattern: /no code\/test changes found/i, why: 'no changes' },
 ]
 
-function hintFor(reason: string): string {
+function hintFor(reason: string, triage: boolean): string {
+  if (triage) return 'Your triage decomposition was rejected. Address every reviewer finding: fix followUpTasks (depend ONLY on safe done/independent keys listed in the triage prompt; never on the source task or tasks that depend on it; remove duplicate/overlapping tasks; valid role/stage pairs, writeScopes, acceptanceCriteria; max 8) and keep TRIAGE_ACTION plus the single fenced json block valid so the lead follow-up gate passes.'
   if (/guard redirect loop protection/i.test(reason)) return 'you hit guard loop protection on a forbidden action/target: do NOT attempt that action again. Complete the deliverable inside your write scope; if the blocked target is genuinely required, record it as a follow-up/handoff in your artifact instead of trying to write it.'
   if (/Small PR limit|exceeds .*per file|binary files are not reviewable/i.test(reason)) {
     return 'reduce changed lines below 300 per non-exempt file or split the work; lockfiles (pnpm-lock.yaml etc.) and deleted files are exempt, but added/modified source files are capped; avoid binary changes.'
@@ -51,9 +52,10 @@ export function autoRetryVerdict(run: Run, task: Task): AutoRetryVerdict {
   if (reason === '') return { retry: false, skip: 'no block reason' }
   if (retriesOf(task) >= MAX_AUTO_RETRIES_PER_TASK) return { retry: false, skip: 'task auto-retry budget exhausted' }
   if (totalAutoRetries(run) >= MAX_AUTO_RETRIES_PER_RUN) return { retry: false, skip: 'run auto-retry budget exhausted' }
-  const skip = SKIP_PATTERNS.find(item => item.pattern.test(reason))
+  const triage = task.description.startsWith('[lead-triage] source=')
+  const skip = SKIP_PATTERNS.find(item => item.pattern.test(reason) && !(triage && item.why === 'reviewer reject'))
   if (skip !== undefined) return { retry: false, skip: skip.why }
-  return { retry: true, hint: hintFor(reason) }
+  return { retry: true, hint: hintFor(reason, triage) }
 }
 
 export function buildAutoRetryContext(input: { taskKey: string; reason: string; attempt: number; max: number; hint: string }): string {
