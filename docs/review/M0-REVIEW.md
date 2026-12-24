@@ -910,3 +910,10 @@ run-a8533bb2 COMPLETED: final gate PASS on deepseek-account/deepseek-flash fallb
 - Reviewer reject on fu-lookup-core-html: raw-text close swallowed on '<', hidden O(n²) entities, RangeError on malformed numeric refs, recursion on deep template, extra dropped elements + unclosed head, budget exhausted.
 - Fixed src/core/lookup-html.ts (300 lines): raw-text close scanning with delimiters, iterative template scanner, bounded entity scan (32 name / 8 dec / 6 hex), malformed numeric literal + U+FFFD for zero/surrogate/out-of-range, DROPPED_ELEMENTS = script/style/template only, tag-open requires ASCII letter; added test/lookup-html.test.ts (6 tests).
 - Clean verify PASS 571/571, lint 0 new, arch PASS, 10 artifact checks (6c0e3eb); run/task budgets reset and t37 retried with fixed working tree; old PR-66 replaced by retry PR.
+
+## Lead addendum 90 (2026-12-24 12:40 MSK): HMR-safe verify — plugin UI no longer resets on agent builds
+
+- Reported: plugin periodically closes and chat opens while user is in the plugin.
+- Root cause: DSH client HMR reloads the plugin when built lib/ changes. pnpm verify included pnpm build; task DoD/acceptance (t30) made agents run verify/build in the live linked repo (lib mtimes 12:32:19, right before report); our manual cordis.patch HMR markers during deployments did the same. Not a crash; run/chat state persist.
+- Fix: scripts/verify-build.mjs builds host+client into temp (symlink node_modules), runs verify.mjs with ORCHESTRATOR_LIB_DIR, cleans; package.json verify = verify-build + typecheck/lint/arch/test (no live lib write); pnpm build remains deploy-only; AGENTS.md/DEVELOPMENT_RULES/prompts forbid rebuilding live lib during runs; no more manual HMR markers.
+- Verified: pnpm verify on clean worktree snapshot PASS 571/571 + 10 artifact checks and leaves no lib/ in worktree; scripts check/lint clean; clean verify from commit PASS 571/571.

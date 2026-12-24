@@ -5,15 +5,16 @@
  * client closure-factory envelope, external module requests, and the built-in
  * skill library. Functional core/service tests live in test/*.test.ts.
  *
- * Run after 'pnpm build':  node scripts/verify.mjs
+ * Standalone: run after 'pnpm build' (checks live lib/), or via scripts/verify-build.mjs (ORCHESTRATOR_LIB_DIR=temp build).
  */
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const libDir = resolve(root, process.env.ORCHESTRATOR_LIB_DIR ?? 'lib')
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
 const checks = []
 
@@ -28,8 +29,8 @@ await check('package identity and exports are present', () => {
   assert.equal(pkg.name, 'dsh-orchestrator')
   assert.equal(pkg.type, 'module')
   assert.equal(pkg.main, 'lib/index.js')
-  assert.ok(existsSync(resolve(root, 'lib/index.js')), 'lib/index.js is missing; run pnpm build first')
-  assert.ok(existsSync(resolve(root, 'lib/types/index.d.ts')), 'lib/types/index.d.ts is missing')
+  assert.ok(existsSync(resolve(libDir, 'index.js')), 'lib/index.js is missing; run pnpm build first')
+  assert.ok(existsSync(resolve(libDir, 'types/index.d.ts')), 'lib/types/index.d.ts is missing')
 })
 await check('dsh.bundle.patch points to the bundle patch with the package row', () => {
   assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml')
@@ -52,8 +53,8 @@ await check('client export resolves to a built bundle', () => {
   const entry = pkg.exports['./client']
   const rel = typeof entry === 'string' ? entry : entry?.default
   assert.equal(rel, './lib/client.js')
-  assert.ok(existsSync(resolve(root, rel)))
-  assert.ok(statSync(resolve(root, rel)).size > 1000, 'client bundle is suspiciously small')
+  assert.ok(existsSync(resolve(libDir, 'client.js')))
+  assert.ok(statSync(resolve(libDir, 'client.js')).size > 1000, 'client bundle is suspiciously small')
 })
 await check('built-in skill library contains the 15 required skills', () => {
   const skillsDir = resolve(root, 'skills')
@@ -65,7 +66,7 @@ await check('built-in skill library contains the 15 required skills', () => {
 
 console.log('client bundle envelope')
 await check('registers window.__ModuleLoader__.load({ id, factory }) under the package name', () => {
-  const code = readFileSync(resolve(root, 'lib/client.js'), 'utf8')
+  const code = readFileSync(resolve(libDir, 'client.js'), 'utf8')
   let registration
   const window = { __ModuleLoader__: { load(value) { registration = value } } }
   new Function('window', code)(window)
@@ -75,7 +76,7 @@ await check('registers window.__ModuleLoader__.load({ id, factory }) under the p
   assert.equal(registration.chunk, undefined)
 })
 await check('factory exports apply/inject and only requires platform-baseline modules', () => {
-  const code = readFileSync(resolve(root, 'lib/client.js'), 'utf8')
+  const code = readFileSync(resolve(libDir, 'client.js'), 'utf8')
   let registration
   const window = { __ModuleLoader__: { load(value) { registration = value } } }
   new Function('window', code)(window)
@@ -98,14 +99,14 @@ await check('factory exports apply/inject and only requires platform-baseline mo
   assert.equal(exports.name, undefined, 'client bundle should not export a plugin name; the boot row provides it')
 })
 await check('bundle does not reference host or node built-ins', () => {
-  const code = readFileSync(resolve(root, 'lib/client.js'), 'utf8')
+  const code = readFileSync(resolve(libDir, 'client.js'), 'utf8')
   assert.doesNotMatch(code, /node:fs|node:crypto|node:child_process/)
   assert.doesNotMatch(code, /@deepseek-ai\/dsh-client-connection/)
 })
 
 console.log('host bundle')
 await check('host entry exports the OrchestratorService default and version', async () => {
-  const mod = await import('../lib/index.js')
+  const mod = await import(pathToFileURL(resolve(libDir, 'index.js')).href)
   assert.equal(typeof mod.default, 'function')
   assert.equal(mod.ORCHESTRATOR_VERSION, pkg.version)
 })

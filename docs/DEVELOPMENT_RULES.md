@@ -99,7 +99,7 @@
 
 Перед merge/сдачей:
 - [ ] Тест(ы) написаны первыми и падали по правильной причине (red→green evidence).
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm arch`, `pnpm test`, `pnpm build`, `pnpm verify` — зелёные.
+- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm arch`, `pnpm test`, `pnpm verify` — зелёные (`pnpm verify` HMR-safe: build в temp, live `lib/` не трогает). `pnpm build` — только для деплоя/в isolated worktree, не в живом linked-плагине (иначе DSH HMR закроет UI плагина и откроет чат).
 - [ ] Новые/изменённые файлы чисты по `lint:strict`; baseline не вырос; файлы ≤300 (или декомпозированы).
 - [ ] Архитектура: слои/импорты/контракты соблюдены; новые зависимости — ADR.
 - [ ] Производительность: сложность/бюджеты проверены; нет O(n²)/неограниченных коллекций; замер при риске.

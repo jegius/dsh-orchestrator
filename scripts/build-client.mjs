@@ -6,11 +6,14 @@
  * The browser is not a Node environment: no node built-ins may leak in.
  */
 import { build } from 'esbuild'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const outIndex = process.argv.indexOf('--outfile')
+const outfile = outIndex !== -1 && process.argv[outIndex + 1] !== undefined ? resolve(root, process.argv[outIndex + 1]) : resolve(root, 'lib/client.js')
+await mkdir(dirname(outfile), { recursive: true })
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
 
 /** Platform seed modules DSH provides through the module loader (0.2.2-rc.3). */
@@ -30,7 +33,7 @@ const PLATFORM_MODULES = [
 
 await build({
   entryPoints: [resolve(root, 'src/client/index.tsx')],
-  outfile: resolve(root, 'lib/client.js'),
+  outfile,
   bundle: true,
   format: 'cjs',
   platform: 'browser',

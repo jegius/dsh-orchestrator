@@ -21,7 +21,7 @@
 6. **Сложность и производительность — приоритет №1.** Бюджеты: цикломатическая сложность ≤10, вложенность ≤4, функция ≤80 строк / ≤25 statements / ≤4 параметров, ≤3 вложенных callback. Горячие пути (state poll, route, board, chat progress) — O(n) и без лишних аллокаций; коллекции ограничены (runs 24, events 1000, chat 200, artifact 300KB); независимый I/O — параллельно (не `await` в цикле); никаких неограниченных циклов/очередей. Подробности — `docs/PERFORMANCE.md`.
 7. **Никаких новых зависимостей без ADR.** Новая зависимость допустима только при доказанной выгоде, проверке размера/лицензии/безопасности/производительности; фиксируется в `package.json` и `docs/ARCHITECTURE.md` (ADR). Предпочитайте стандартную библиотеку и существующие модули.
 8. **Безопасность по умолчанию.** Валидация на границе; owner-only маршруты DSH; id только в body; пути артефактов строго внутри `run.cwd`; никаких секретов в коде/логах/state; никакого `eval`/`new Function`/небезопасного HTML; внешние URL проверяются.
-9. **Definition of Done.** Красный тест → зелёный; `pnpm typecheck`, `pnpm lint`, `pnpm arch`, `pnpm test`, `pnpm build`, `pnpm verify` зелёные; новые/изменённые файлы ≤300 строк; нет новых lint-находок (baseline не растёт); документация/ADR обновлены; ревью пройдено. Для UI — скриншот/Playwright-проверка ключевых состояний.
+9. **Definition of Done.** Красный тест → зелёный; `pnpm typecheck`, `pnpm lint`, `pnpm arch`, `pnpm test`, `pnpm verify` зелёные (`pnpm verify` теперь HMR-safe: build идёт в temp, live `lib/` не трогается); `pnpm build` — только для деплоя/в isolated worktree, **не** в живом linked-репо (запись `lib/` вызывает DSH HMR: UI плагина закрывается и открывается чат); новые/изменённые файлы ≤300 строк; нет новых lint-находок (baseline не растёт); документация/ADR обновлены; ревью пройдено. Для UI — скриншот/Playwright-проверка ключевых состояний.
 10. **Долг не растёт.** Baseline — только для существующего legacy. Нельзя добавлять файл в baseline, увеличивать лимит, отключать правило или скрывать ошибку. Уменьшение долга приветствуется: декомпозируй файл/исправляй правило и обновляй baseline командой (`pnpm arch:baseline`, `pnpm lint:baseline`) в том же PR.
 11. **Работа в команде.** У каждого агента — непересекающийся write-scope; общие файлы (`package.json`, `tsconfig*`, `eslint.config.mjs`, `docs/ARCHITECTURE.md`, baseline) меняет только владелец задачи. После параллельных правок — интеграция и полный прогон проверок.
 12. **IDE.** Корневой `tsconfig.json` — единый solution-конфиг для IDE (все `src`, `preview`, `test`; DOM + JSX + strictest). Если IDE показывает старые ошибки — перезапустите TypeScript service / переоткройте проект; не добавляйте `@ts-ignore` и не исключайте файлы из проверки. Все ошибки IDE должны быть реальными ошибками кода.
@@ -48,8 +48,8 @@
     pnpm lint              # строгий ESLint с burn-down baseline
     pnpm lint:strict       # сырой строгий ESLint (показывает весь долг)
     pnpm arch              # 300 строк, слои, запреты подавлений
-    pnpm build             # host + client bundle
-    pnpm verify            # build + typecheck + lint + arch + test + verify.mjs
+    pnpm build             # live host + client bundle; ТОЛЬКО deploy/isolated worktree (в живом linked-плагине HMR закроет UI/откроет чат)
+    pnpm verify            # HMR-safe: build в temp + verify.mjs + typecheck/lint/arch/test; live lib/ не трогает
     pnpm preview:build && pnpm preview:serve
     pnpm arch:baseline     # ТОЛЬКО после декомпозиции/исправления
     pnpm lint:baseline     # ТОЛЬКО после исправления долга
