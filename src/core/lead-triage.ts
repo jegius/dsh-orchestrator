@@ -61,6 +61,7 @@ export function buildTriageDescription(input: { run: Run; source: Task; reason: 
     'Block reason: ' + reason.slice(0, 900),
     'Source write scope: [' + source.writeScopes.join(', ') + ']. Source acceptance: ' + source.acceptanceCriteria.map(item => item.slice(0, 160)).join(' | ').slice(0, 700),
     'Task graph: ' + graph.slice(0, 1500),
+    'Be fast: do NOT inspect the whole repository or every diff; rely on the task graph, block reason, source scope/acceptance. Aim to finish within 10-15 tool calls. Do not run node/python interpreters or complex git pipelines (guard blocks them); a quick read of source scope is enough to decompose.',
     'Decide how to continue without a human:',
     '1) If the task is too large/overloaded or the approach is wrong: DECOMPOSE it into smaller follow-up tasks (roles/stages/writeScopes/acceptanceCriteria/producesCode) that together cover the source work, and put TRIAGE_ACTION: supersede on its own line. The source task becomes a tester verification task that runs after your follow-ups; its stale PRs are removed.',
     '2) If a clarification/decision or a specific gap is enough: add follow-up task(s) for the analyst/architect/other team member and put TRIAGE_ACTION: retry on its own line; the source task retries with your guidance after the follow-ups complete.',
