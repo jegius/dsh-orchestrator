@@ -12,33 +12,45 @@ export interface StallRecoveryPlan {
 
 const NO_RECOVERY: StallRecoveryPlan = { retry: false, fallback: false, message: '' }
 
+/** Stall retries alternate primary↔fallback; bounded so a broken provider cannot loop forever. */
+export const MAX_STALL_RETRIES = 4
+
+type StallTaskState = Task & { stallRetries?: number | undefined }
+
+function stallRetriesOf(task: Task): number {
+  return (task as StallTaskState).stallRetries ?? 0
+}
+
 export function isStallError(error: unknown): boolean {
-  return error instanceof Error && error.message.startsWith('stalled:')
+  return error instanceof Error && /^(?:Execution failed:\s*)?stalled:/i.test(error.message.trim())
 }
 
 export function isStallBlockedReason(reason: string | undefined): boolean {
   return reason?.startsWith('Execution failed: stalled:') === true
 }
 
-/** Plan automatic recovery for a watchdog stall: retry once on the role's documented fallback model. */
+/** Plan automatic recovery for a watchdog stall: alternate primary↔fallback (bounded), switching model on every stall. */
 export function planStallRecovery(task: Task, role: RoleConfig, error: unknown): StallRecoveryPlan {
-  if (!isStallError(error) || task.forceFallbackModel === true || role.fallbackModel === undefined) return NO_RECOVERY
-  const fallback = role.fallbackModel
-  return {
-    retry: true,
-    fallback: true,
-    message: 'Agent stalled on ' + bindingLabel(role.model) + '; retrying ' + task.key + ' on fallback model ' + bindingLabel(fallback) + ' (attempt ' + String(task.attempts + 1) + ')',
+  if (!isStallError(error)) return NO_RECOVERY
+  const used = stallRetriesOf(task)
+  if (used >= MAX_STALL_RETRIES) return NO_RECOVERY
+  const suffix = ' (attempt ' + String(task.attempts + 1) + ', stall retry ' + String(used + 1) + '/' + String(MAX_STALL_RETRIES) + ')'
+  if (task.forceFallbackModel === true) {
+    return { retry: true, fallback: false, message: 'Agent stalled on fallback model ' + bindingLabel(role.fallbackModel ?? role.model) + '; retrying ' + task.key + ' on primary model ' + bindingLabel(role.model) + suffix }
   }
+  if (role.fallbackModel === undefined) return NO_RECOVERY
+  return { retry: true, fallback: true, message: 'Agent stalled on ' + bindingLabel(role.model) + '; retrying ' + task.key + ' on fallback model ' + bindingLabel(role.fallbackModel) + suffix }
 }
 
-/** Requeue the stalled task; revisionFeedback, reviewRound and attempts are preserved. */
+/** Requeue the stalled task; revisionFeedback, reviewRound and attempts are preserved; the next model alternates. */
 export function applyStallRecovery(task: Task, plan: StallRecoveryPlan, now: string): void {
   task.status = 'ready'
   task.blockedReason = undefined
   task.error = undefined
   task.finishedAt = undefined
   task.updatedAt = now
-  if (plan.fallback) task.forceFallbackModel = true
+  task.forceFallbackModel = plan.fallback
+  ;(task as StallTaskState).stallRetries = stallRetriesOf(task) + 1
 }
 
 /** Use the documented fallback model when the task was switched to degraded mode after a stall. */
@@ -71,7 +83,9 @@ export async function recoverStalledTask(ctx: StallRecoveryContext): Promise<boo
 
 /** Manual retry after a watchdog stall starts on the fallback model instead of the stalling primary. */
 export function markStallFallback(task: Task): void {
-  if (isStallBlockedReason(task.blockedReason)) task.forceFallbackModel = true
+  if (!isStallBlockedReason(task.blockedReason) && !isStallBlockedReason(task.error)) return
+  task.forceFallbackModel = true
+  ;(task as StallTaskState).stallRetries = 0
 }
 
 /** On boot/restart, resume tasks blocked only because the last attempt stalled (retry on the fallback model). */

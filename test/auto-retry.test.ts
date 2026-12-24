@@ -45,6 +45,11 @@ await test('autoRetryVerdict: recoverable blocks retry with targeted hints; loop
   assert.match(guardLoop.hint ?? '', /do NOT attempt that action again/)
   assert.equal(autoRetryVerdict(run, blocked(run, 'plan', 'reviewer rejected the approach/artifact; escalate to the team lead or human')).retry, false)
   assert.equal(autoRetryVerdict(run, blocked(run, 'plan', 'Role not found or disabled: x')).retry, false)
+  const stalled = blocked(run, 'plan', 'Execution failed: stalled: no activity for 184s (last: step 17, tool edit; 108 steps, 6.04M tokens)')
+  const stalledVerdict = autoRetryVerdict(run, stalled)
+  assert.equal(stalledVerdict.retry, true)
+  assert.match(stalledVerdict.hint ?? '', /stalled with no activity/)
+
 
   assert.equal(autoRetryVerdict(run, blocked(run, 'plan', '')).retry, false)
 })

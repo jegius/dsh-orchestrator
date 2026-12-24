@@ -28,6 +28,7 @@ const SKIP_PATTERNS: readonly { pattern: RegExp; why: string }[] = [
 
 function hintFor(reason: string, triage: boolean): string {
   if (triage) return 'Your triage decomposition was rejected. Address every reviewer finding: fix followUpTasks (depend ONLY on safe done/independent keys listed in the triage prompt; never on the source task or tasks that depend on it; remove duplicate/overlapping tasks; valid role/stage pairs, writeScopes, acceptanceCriteria; max 8) and keep TRIAGE_ACTION plus the single fenced json block valid so the lead follow-up gate passes.'
+  if (/^(?:Execution failed:\s*)?stalled:/i.test(reason)) return 'the agent stalled with no activity (a hung/long tool call or a provider stall). Retry with a shorter plan: split long commands, avoid huge single edits/reads, keep the deliverable complete; do not repeat the hanging operation.'
   if (/guard redirect loop protection/i.test(reason)) return 'you hit guard loop protection on a forbidden action/target: do NOT attempt that action again. Complete the deliverable inside your write scope; if the blocked target is genuinely required, record it as a follow-up/handoff in your artifact instead of trying to write it.'
   if (/Small PR limit|exceeds .*per file|binary files are not reviewable/i.test(reason)) {
     return 'reduce changed lines below 300 per non-exempt file or split the work; lockfiles (pnpm-lock.yaml etc.) and deleted files are exempt, but added/modified source files are capped; avoid binary changes.'

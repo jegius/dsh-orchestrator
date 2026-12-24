@@ -10,6 +10,7 @@ import { applyStallRecovery, effectiveRoleForTask, isStallError, markStallFallba
 import { codingRun, taskOf } from './pr-test-helpers.ts'
 
 const STALL = new Error('stalled: no activity for 181s (last: step 3, tool read; 115 steps, 4.07M tokens)')
+type StallTaskState = Task & { stallRetries?: number | undefined }
 
 const PRIMARY: ModelBinding = { kind: 'dsh', provider: 'provider-a', model: 'model-a' }
 const FALLBACK: ModelBinding = { kind: 'dsh', provider: 'provider-b', model: 'model-b' }
@@ -33,11 +34,12 @@ function stalledTask(): { run: Run; task: Task } {
   return { run, task }
 }
 
-await test('stall plan: retry once on the role fallback model; no retry after fallback was used or without fallback', () => {
+await test('stall plan: alternates primary↔fallback with bounded stall retries; wrapped errors recognized; no retry without fallback or after cap', () => {
   const architect = roleOf('solution-architect')
   assert.ok(architect.fallbackModel !== undefined, 'architect must have a documented fallback model')
   const { task } = stalledTask()
   assert.equal(isStallError(STALL), true)
+  assert.equal(isStallError(new Error('Execution failed: ' + STALL.message)), true, 'wrapped stall errors are recognized too')
   assert.equal(isStallError(new Error('boom')), false)
   const plan = planStallRecovery(task, architect, STALL)
   assert.equal(plan.retry, true)
@@ -45,9 +47,23 @@ await test('stall plan: retry once on the role fallback model; no retry after fa
   assert.match(plan.message, /Agent stalled on provider-a\/model-a/)
   assert.match(plan.message, /fallback model provider-b\/model-b/)
   assert.match(plan.message, /attempt 15/)
+  assert.match(plan.message, /stall retry 1\/4/)
   assert.equal(planStallRecovery(task, architect, new Error('other failure')).retry, false)
+})
+
+await test('stall plan: a stall on fallback alternates back to primary; retry budget is bounded; no-fallback roles do not auto-retry', () => {
+  const architect = roleOf('solution-architect')
+  const { task } = stalledTask()
   task.forceFallbackModel = true
-  assert.equal(planStallRecovery(task, architect, STALL).retry, false, 'a fallback stall must not loop automatically')
+  const back = planStallRecovery(task, architect, STALL)
+  assert.equal(back.retry, true, 'a stall on fallback alternates back to the primary model')
+  assert.equal(back.fallback, false)
+  assert.match(back.message, /fallback model provider-b\/model-b/)
+  assert.match(back.message, /primary model provider-a\/model-a/)
+  assert.match(back.message, /stall retry 1\/4/)
+  ;(task as StallTaskState).stallRetries = 4
+  assert.equal(planStallRecovery(task, architect, STALL).retry, false, 'stall retry budget is bounded')
+  delete (task as StallTaskState).stallRetries
   delete task.forceFallbackModel
   const noFallback: RoleConfig = { ...architect }
   delete noFallback.fallbackModel
@@ -64,6 +80,7 @@ await test('stall apply: requeues task, preserves feedback/budget and marks fall
   assert.equal(task.error, undefined)
   assert.equal(task.finishedAt, undefined)
   assert.equal(task.forceFallbackModel, true)
+  assert.equal((task as StallTaskState).stallRetries, 1)
   assert.equal(task.attempts, 14)
   assert.equal(task.reviewRound, 2)
   assert.equal(task.revisionFeedback, 'Reviewer: fix T1/T2/T3 and base cases')
@@ -80,20 +97,33 @@ await test('stall apply: requeues task, preserves feedback/budget and marks fall
   assert.equal(effectiveRoleForTask(noFallback, task), noFallback)
 })
 
-await test('recoverStalledTask emits task.stall_retry, persists and returns true once; false for non-stall errors', async () => {
+await test('stall apply: a second stall toggles back to the primary model and increments the stall retry counter', () => {
+  const architect = roleOf('solution-architect')
+  const { task } = stalledTask()
+  applyStallRecovery(task, planStallRecovery(task, architect, STALL), '2026-12-21T17:50:00.000Z')
+  const backPlan = planStallRecovery(task, architect, STALL)
+  assert.equal(backPlan.retry, true); assert.equal(backPlan.fallback, false)
+  applyStallRecovery(task, backPlan, '2026-12-21T17:51:00.000Z')
+  assert.equal(task.forceFallbackModel, false)
+  assert.equal((task as StallTaskState).stallRetries, 2)
+  assert.deepEqual(effectiveRoleForTask(architect, task).model, architect.model)
+})
+
+await test('recoverStalledTask alternates models up to MAX_STALL_RETRIES, recognizes wrapped errors and returns false for non-stall errors', async () => {
   const architect = roleOf('solution-architect')
   const { task } = stalledTask()
   const events: string[] = []
   let persisted = 0
   const ctx = { task, role: architect, error: STALL, now: '2026-12-21T17:50:00.000Z', emit: (type: string): void => { events.push(type) }, persist: (): Promise<void> => { persisted += 1; return Promise.resolve() } }
   assert.equal(await recoverStalledTask(ctx), true)
-  assert.deepEqual(events, ['task.stall_retry'])
-  assert.equal(persisted, 1)
-  assert.equal(task.status, 'ready')
-  assert.equal(task.forceFallbackModel, true)
-  assert.equal(await recoverStalledTask({ ...ctx, error: STALL }), false, 'second stall on fallback is not auto-retried')
-  assert.equal(events.length, 1)
-  assert.equal(persisted, 1)
+  assert.equal(task.forceFallbackModel, true); assert.equal((task as StallTaskState).stallRetries, 1)
+  assert.equal(await recoverStalledTask({ ...ctx, error: new Error('Execution failed: ' + STALL.message) }), true, 'wrapped stall error also triggers recovery')
+  assert.equal(task.forceFallbackModel, false); assert.equal((task as StallTaskState).stallRetries, 2)
+  assert.equal(await recoverStalledTask(ctx), true); assert.equal(task.forceFallbackModel, true)
+  assert.equal(await recoverStalledTask(ctx), true); assert.equal(task.forceFallbackModel, false)
+  assert.equal(await recoverStalledTask(ctx), false, 'stall retries are bounded')
+  assert.deepEqual(events, ['task.stall_retry', 'task.stall_retry', 'task.stall_retry', 'task.stall_retry'])
+  assert.equal(persisted, 4)
   const other = stalledTask().task
   assert.equal(await recoverStalledTask({ ...ctx, task: other, error: new Error('execution exploded') }), false)
   assert.equal(eventTone('task.stall_retry'), 'warn')
