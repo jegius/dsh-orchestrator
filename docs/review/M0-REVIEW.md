@@ -904,3 +904,9 @@ run-a8533bb2 COMPLETED: final gate PASS on deepseek-account/deepseek-flash fallb
 - UI: ChatInputRequest ChoiceButton renders «Рекомендуем»/«Recommended» pill + data-recommended; CSS in styles/chat-input.ts; RU/EN strings; ask_lead schema and expert prompt instruct lead to mark the recommended option (first + recommended: true, or marker).
 - Tests: input-requests +1, input-request-ui +1 SSR; 565 tests; clean verify PASS 565/565, lint 0 new, arch PASS, 10 artifact checks.
 - Live: HMR loaded clean-lib client bundle with RU/EN strings; run recovered as needs_human because 3 ask_lead requests are pending (auto-resume intentionally skipped while input is pending); pending single-select question shows the badge on the first option via fallback, future asks use recommended: true/markers.
+
+## Lead addendum 89 (2026-12-24 11:55 MSK): lookup htmlToText review fixes (t37/PR-66)
+
+- Reviewer reject on fu-lookup-core-html: raw-text close swallowed on '<', hidden O(n²) entities, RangeError on malformed numeric refs, recursion on deep template, extra dropped elements + unclosed head, budget exhausted.
+- Fixed src/core/lookup-html.ts (300 lines): raw-text close scanning with delimiters, iterative template scanner, bounded entity scan (32 name / 8 dec / 6 hex), malformed numeric literal + U+FFFD for zero/surrogate/out-of-range, DROPPED_ELEMENTS = script/style/template only, tag-open requires ASCII letter; added test/lookup-html.test.ts (6 tests).
+- Clean verify PASS 571/571, lint 0 new, arch PASS, 10 artifact checks (6c0e3eb); run/task budgets reset and t37 retried with fixed working tree; old PR-66 replaced by retry PR.
