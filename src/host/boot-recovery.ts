@@ -1,5 +1,7 @@
 /** Boot recovery orchestration for persisted runs: interrupted active work, stalled-only blocks, pending tasks, re-evaluated final PASS. */
 import { recoverInterruptedRun } from '../core/run.ts'
+import { hasPendingInputRequest } from '../core/input-requests.ts'
+import { canRecoverBlockedTask } from './blocked-recovery.ts'
 import type { Run } from '../core/types.ts'
 import { bootResumeRun, planBootRecovery } from './stall-recovery.ts'
 
@@ -34,7 +36,26 @@ async function recoverRunOnBoot(run: Run, deps: BootRunRecoveryDeps): Promise<vo
   }
 }
 
+
+/** Auto-resume needs_human runs whose only blocker is recoverable (loop guard, retryable block, triage-able stuck task). */
+async function resumeRecoverableRuns(runs: readonly Run[], deps: BootRunRecoveryDeps): Promise<void> {
+  const resumable: { run: Run; tasks: string[] }[] = []
+  for (const run of runs) {
+    if (run.status !== 'needs_human' || hasPendingInputRequest(run)) continue
+    const blocked = run.tasks.filter(task => task.status === 'blocked')
+    if (!blocked.some(task => canRecoverBlockedTask(run, task))) continue
+    run.status = 'running'; run.finishedAt = undefined; run.statusReason = undefined
+    resumable.push({ run, tasks: blocked.map(task => task.key) })
+  }
+  await Promise.all(resumable.map(async item => {
+    deps.emit(item.run, 'run.auto_resumed', 'Boot auto-resume: recoverable blocked task(s) will be triaged/retried', { tasks: item.tasks })
+    await deps.persist(item.run)
+    deps.drive(item.run.id)
+  }))
+}
+
 /** Apply boot recovery to every persisted run (no-op for completed/cancelled/human-blocked runs without pending work). */
 export async function recoverRunsOnBoot(runs: readonly Run[], deps: BootRunRecoveryDeps): Promise<void> {
   await Promise.all(runs.map(async run => { await recoverRunOnBoot(run, deps) }))
+  await resumeRecoverableRuns(runs, deps)
 }

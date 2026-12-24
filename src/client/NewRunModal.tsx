@@ -17,7 +17,7 @@ export interface NewRunInput {
   playbookId?: PlaybookId
   cwd?: string
   leadModel?: LeadModelChoice
-  /** Human gate for small PRs (default true); demo runs ignore it. */
+  /** Human gate for small PRs (default false: PRs auto-merge after the final gate); demo runs ignore it. */
   humanGate: boolean
 }
 
@@ -37,7 +37,7 @@ export function NewRunModal({ t, playbooks, client, defaultMode, liveUnavailable
   const [playbookId, setPlaybookId] = useState('')
   const [cwd, setCwd] = useState('')
   const [leadModel, setLeadModel] = useState<LeadModelChoice | undefined>(undefined)
-  const [humanGate, setHumanGate] = useState(true)
+  const [humanGate, setHumanGate] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)

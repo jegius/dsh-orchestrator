@@ -261,16 +261,16 @@ await test('human gate card: pending approval and action errors are visible', ()
   assert.match(errorHtml, /role="alert"[^>]*>[\s\S]*?merge failed: conflict/)
 })
 
-await test('new run dialog: human gate checkbox is on by default with scope and limit hints', () => {
+await test('new run dialog: human gate checkbox is off by default (PRs auto-merge); turning it on explains the review hold', () => {
   const html = renderToStaticMarkup(createElement(NewRunModal, {
     t, playbooks: state.playbooks, client: new MockOrchestratorClient({ empty: true, delayMs: 0 }),
     defaultMode: 'live', liveUnavailable: false, onClose: () => undefined, onSubmit: () => Promise.resolve({ ok: true }),
   }))
   assert.match(html, /Human gate — проверять и подтверждать маленькие PR перед мержем/)
-  assert.match(html, /<input[^>]*type="checkbox"[^>]*checked=""/)
-  assert.match(html, /Вкл — PR ждут вашей проверки и подтверждения/)
-  assert.match(html, /до 5 файлов, до 300 изменённых строк на файл/)
-  assert.doesNotMatch(html, /Отключение в стиле full access/)
+  assert.doesNotMatch(html, /<input[^>]*type="checkbox"[^>]*checked=""/)
+  assert.match(html, /Выкл — PR смержатся автоматически \(full access\)/)
+  assert.match(html, /Отключение в стиле full access/)
+  assert.doesNotMatch(html, /Вкл — PR ждут вашей проверки и подтверждения/)
 })
 
 await test('final gate card: no-final-gate run offers manual accept without retry; completed and passed run hides the card', () => {

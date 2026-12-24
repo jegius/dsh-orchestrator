@@ -20,7 +20,9 @@ function failureLines(task: Task): string[] {
       ? '# Incomplete artifact from previous attempt (you returned a progress note/monologue; continue working and submit the FULL deliverable)'
       : context.startsWith('[auto-retry]')
         ? '# Automatic retry after block (diagnose and fix the cause; fresh budgets apply)'
-        : '# Previous attempt failure (avoid repeating it; use supported tools)'
+        : context.startsWith('[lead-triage]')
+          ? '# Lead triage completed (follow the decomposition/guidance; do not repeat the stuck behavior)'
+          : '# Previous attempt failure (avoid repeating it; use supported tools)'
   return [header, context]
 }
 

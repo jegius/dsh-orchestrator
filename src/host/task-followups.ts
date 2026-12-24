@@ -4,6 +4,8 @@ import { MAX_EXPERT_FOLLOWUPS_PER_RUN, planFollowUpRequests, type FollowUpPropos
 import { buildFollowUpTaskItem, duplicateForOwner } from '../core/followup-owners.ts'
 import { buildFollowUpJevPayload, routeFollowUpAnswers, type FollowUpRouteResult } from '../core/followup-jev.ts'
 import { applyLeadFollowUps, type LeadFollowUpDeps } from './lead-additions.ts'
+import { isLeadTriageTask } from '../core/lead-triage.ts'
+import { finalizeLeadTriage } from './lead-triage.ts'
 import type { JevClient } from './jev-client.ts'
 import type { Run, Task } from '../core/types.ts'
 
@@ -147,8 +149,12 @@ async function applyExpertFollowUps(deps: TaskFollowUpDeps): Promise<boolean> {
 /** Apply follow-ups after a task passes review: teamlead followUpTasks or expert followUpRequests (Jev/heuristic). */
 export async function applyTaskFollowUps(deps: TaskFollowUpDeps): Promise<boolean> {
   if (deps.task.status !== 'done') return false
-  if (deps.task.roleId === 'teamlead') {
-    return deps.task.stage === 'planning' || deps.task.stage === 'lead_review' ? applyLeadFollowUps(deps) : false
-  }
-  return applyExpertFollowUps(deps)
+  const before = new Set(deps.run.tasks.map(task => task.id))
+  const applied = deps.task.roleId === 'teamlead'
+    ? (deps.task.stage === 'planning' || deps.task.stage === 'lead_review' ? await applyLeadFollowUps(deps) : false)
+    : await applyExpertFollowUps(deps)
+  if (!isLeadTriageTask(deps.task)) return applied
+  const added = deps.run.tasks.filter(task => !before.has(task.id))
+  const finalized = await finalizeLeadTriage({ run: deps.run, triageTask: deps.task, added, now: deps.now, emit: deps.emit, persist: deps.persist })
+  return applied || finalized
 }

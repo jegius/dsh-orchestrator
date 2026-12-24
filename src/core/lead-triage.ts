@@ -1,0 +1,97 @@
+/** Lead triage: when an agent is stuck (loop guard, exhausted retries, rejected approach), ask the teamlead agent to decompose/re-scope and continue without a human. */
+import { autoRetryVerdict, MAX_AUTO_RETRIES_PER_TASK, type AutoRetryTask } from './auto-retry.ts'
+import type { Run, Task } from './types.ts'
+
+export const LEAD_TRIAGE_MARKER = '[lead-triage] source='
+export const LEAD_VERIFY_MARKER = '[lead-triage-verify] '
+export const MAX_TRIAGE_ROUNDS = 2
+
+export type TriageMode = 'supersede' | 'retry'
+
+export type TriageTaskState = Task & { triageRounds?: number | undefined }
+
+export function isLeadTriageTask(task: Pick<Task, 'description'>): boolean {
+  return task.description.startsWith(LEAD_TRIAGE_MARKER)
+}
+
+export function triageSourceId(task: Pick<Task, 'description'>): string | undefined {
+  if (!isLeadTriageTask(task)) return undefined
+  const match = /^\[lead-triage\] source=(\S+)/.exec(task.description)
+  return match?.[1]
+}
+
+export function triageAction(content: string): TriageMode {
+  return /TRIAGE_ACTION:\s*supersede\b/i.test(content) ? 'supersede' : 'retry'
+}
+
+export function triageRoundsOf(task: Task): number {
+  return (task as TriageTaskState).triageRounds ?? 0
+}
+
+/** True when a blocked task should be handed to the teamlead for decomposition instead of being retried/blocks. */
+export function triageEligible(run: Run, task: Task): boolean {
+  if (task.status !== 'blocked') return false
+  if (isLeadTriageTask(task)) return false
+  if (triageRoundsOf(task) >= MAX_TRIAGE_ROUNDS) return false
+  const reason = (task.error ?? task.blockedReason ?? '').trim()
+  if (reason === '') return false
+  if (isConfigBlock(reason)) return false
+  if (isImmediateTriage(reason)) return true
+  return !autoRetryVerdict(run, task).retry
+}
+
+function isConfigBlock(reason: string): boolean {
+  return /no reviewer role|role not found or disabled/i.test(reason)
+}
+
+function isImmediateTriage(reason: string): boolean {
+  return /Loop guard:/i.test(reason) || /Guard redirect loop protection/i.test(reason)
+}
+
+/** Full lead-triage prompt: diagnose, decompose into follow-ups (clarification or smaller slices), choose supersede vs retry. */
+export function buildTriageDescription(input: { run: Run; source: Task; reason: string }): string {
+  const { run, source, reason } = input
+  const graph = run.tasks
+    .filter(task => task.id !== source.id && !isLeadTriageTask(task))
+    .map(task => task.key + ' [' + task.roleId + '/' + task.stage + '] ' + task.status + (task.dependsOn.length > 0 ? ' deps=' + task.dependsOn.join(',') : ''))
+    .join('; ')
+  return [
+    LEAD_TRIAGE_MARKER + source.id + ' key=' + source.key,
+    'Lead triage requested: task ' + source.key + ' (' + source.roleId + '/' + source.stage + ') is stuck after ' + String(source.attempts) + ' attempt(s).',
+    'Block reason: ' + reason.slice(0, 900),
+    'Source write scope: [' + source.writeScopes.join(', ') + ']. Source acceptance: ' + source.acceptanceCriteria.map(item => item.slice(0, 160)).join(' | ').slice(0, 700),
+    'Task graph: ' + graph.slice(0, 1500),
+    'Decide how to continue without a human:',
+    '1) If the task is too large/overloaded or the approach is wrong: DECOMPOSE it into smaller follow-up tasks (roles/stages/writeScopes/acceptanceCriteria/producesCode) that together cover the source work, and put TRIAGE_ACTION: supersede on its own line. The source task becomes a tester verification task that runs after your follow-ups; its stale PRs are removed.',
+    '2) If a clarification/decision or a specific gap is enough: add follow-up task(s) for the analyst/architect/other team member and put TRIAGE_ACTION: retry on its own line; the source task retries with your guidance after the follow-ups complete.',
+    '3) If no new task is needed: write "No follow-up tasks are needed" and put TRIAGE_ACTION: retry; give concrete guidance for the retry.',
+    'Follow-up rules: max 8 tasks; valid stage for the role; dependsOn, writeScopes and acceptanceCriteria are required; follow-up tasks MUST NOT depend on ' + source.key + ' or on tasks that depend on it (lead-review/source are blocked on them); when adding tasks append exactly ONE fenced json block with key followUpTasks and never promise follow-ups in prose without the block.',
+    'Do NOT write code, tests, architecture or analysis yourself; this triage/decomposition artifact is the deliverable. Put retry guidance in a "Guidance for source:" paragraph.',
+  ].join('\n')
+}
+
+/** Guidance block that becomes the source task retry prompt after triage. */
+export function buildTriageRetryContext(input: { triageKey: string; mode: TriageMode; guidance: string; followUpKeys: readonly string[] }): string {
+  const lines = [
+    '[lead-triage] Teamlead triage ' + input.triageKey + ' completed with action: ' + input.mode + '.',
+    'Follow-up tasks: ' + (input.followUpKeys.length > 0 ? input.followUpKeys.join(', ') : 'none (retry with guidance)') + '.',
+    'Lead guidance: ' + input.guidance.slice(0, 1800),
+  ]
+  if (input.mode === 'supersede') {
+    lines.push('The original scope was decomposed into the follow-up tasks above; do NOT redo it. You are now the verification owner: wait for the follow-ups, verify their results/regression evidence and report concise evidence; no code changes outside integration fixes.')
+  } else {
+    lines.push('Continue the task with fresh budgets after the follow-up tasks complete; fix the blocked cause using the guidance and do not repeat the stuck behavior.')
+  }
+  return lines.join('\n')
+}
+
+/** Compact guidance extracted from the triage artifact. */
+export function triageGuidance(content: string): string {
+  const match = /Guidance for source:\s*([\s\S]*?)(?:\n##\s|\nGuidance|$)/i.exec(content)
+  const raw = match?.[1]?.trim() ?? content
+  return raw.replace(/\s+/g, ' ').slice(0, 1500)
+}
+
+export function triageAutoBudget(task: Task): number {
+  return MAX_AUTO_RETRIES_PER_TASK - ((task as AutoRetryTask).autoRetries ?? 0)
+}

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { observeChildSession, type ChildObserver } from '../src/host/child-observer.ts'
-import type { ModelUsage } from '../src/core/index.ts'
+import { DEFAULT_LOOP_LIMITS, type ModelUsage } from '../src/core/index.ts'
 
 type Handler = (session: { id?: string }, event: { type: string; data?: unknown }) => void
 
@@ -71,8 +71,8 @@ await test('observer: triggers onLoop once on repeated identical tool calls and 
 
 await test('observer: loop guard catches step exhaustion too (no tool calls)', () => {
   const { observer, loops, emit } = harness()
-  for (let index = 0; index <= 120; index += 1) emit({ type: 'step/start' })
+  for (let index = 0; index <= DEFAULT_LOOP_LIMITS.maxSteps; index += 1) emit({ type: 'step/start' })
   assert.equal(loops.length, 1)
-  assert.match(loops[0] ?? '', /exceeded 120 steps/)
+  assert.match(loops[0] ?? '', /exceeded 300 steps/)
   observer.dispose()
 })

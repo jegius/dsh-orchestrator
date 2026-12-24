@@ -153,3 +153,10 @@ export async function deliverScopedChanges(root: string, scopes: readonly string
   if (!push.pushed) return { ...base, error: push.error ?? 'git push failed' }
   return { ...base, pushed: true }
 }
+
+/** Best-effort delete of run-owned remote branches (superseded PRs); errors are ignored. */
+export async function deleteRemoteBranches(root: string, branches: readonly string[]): Promise<void> {
+  if (branches.length === 0) return
+  if ((await originUrl(root)) === undefined) return
+  await Promise.all(branches.map(async branch => { await runGit(root, ['push', 'origin', '--delete', branch]) }))
+}

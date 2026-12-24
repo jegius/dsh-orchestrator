@@ -144,9 +144,9 @@ export function reviewSourceKey(source: Review['source']): StringKey {
 
 export function eventTone(type: string): 'neutral' | 'info' | 'success' | 'warn' | 'danger' {
   if (/(failed|blocked|reject|error|cancelled|stalled)/.test(type)) return 'danger'
-  if (/(human_gate(?!_(?:approved|bypassed))|delivery\.skipped|revised|changes|needs_human|escalat|stall_retry|guard_redirect|guard_loop|artifact_incomplete|auto_retry)/.test(type)) return 'warn'
+  if (/(human_gate(?!_(?:approved|bypassed))|delivery\.skipped|revised|changes|needs_human|escalat|stall_retry|guard_redirect|guard_loop|artifact_incomplete|auto_retry|lead_triage|triage_completed|superseded)/.test(type)) return 'warn'
   if (/(done|completed|reviewed|artifact|passed|pr\.(?:reviewed|tested|ready|merged)|human_gate_(?:approved|bypassed)|approved)/.test(type)) return 'success'
-  if (/(started|created|route|check|verification|progress|delivery\.enabled|pr\.created)/.test(type)) return 'info'
+  if (/(started|created|route|check|verification|progress|delivery\.enabled|pr\.created|auto_resumed|resumed)/.test(type)) return 'info'
   return 'neutral'
 }
 

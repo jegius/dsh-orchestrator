@@ -109,7 +109,7 @@ import { applyTaskFollowUps } from './task-followups.ts'
 import { applyReviewerFollowUpsForTask, deferFinalForReviewerFollowUps } from './reviewer-followups.ts'
 import { deliverTaskChanges } from './git-delivery.ts'
 import { deliverDocsBeforeReview } from './pre-review.ts'
-import { autoRetryBlockedTask } from './auto-retry.ts'
+import { recoverBlockedTask } from './blocked-recovery.ts'
 import { resolveRunGitContext } from './git-context.ts'
 import { applyGitPolicyToTasks } from '../core/git-policy.ts'
 import { leadFollowUpGateOptions } from '../core/followup-gate.ts'
@@ -540,7 +540,7 @@ export class OrchestratorService extends Service {
     if (run.startedAt === undefined) run.startedAt = now
     run.updatedAt = now
     run.demo = mode === 'demo'
-    run.delivery = { humanGate: input.humanGate !== false, prs: [], ...(git !== undefined ? { git } : {}) }
+    run.delivery = { humanGate: input.humanGate === true, prs: [], ...(git !== undefined ? { git } : {}) }
     this.emit(run, 'route.decided', 'Route: ' + route.playbookId + ' via ' + route.source + ' (' + route.roleIds.join(', ') + ')', undefined, {
       source: route.source,
       fallbackReason: route.fallbackReason ?? null,
@@ -840,7 +840,7 @@ export class OrchestratorService extends Service {
   private async finalizeRun(run: Run, signal: AbortSignal): Promise<boolean> {
     const copy = humanGateCopy(); if (!isActive(run.status)) return false
     if (hasPendingInputRequest(run)) { await delay(100); return true }
-    if (await autoRetryBlockedTask({ run, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })) return true
+    if (await recoverBlockedTask({ run, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })) return true
     const blocked = run.tasks.filter(task => task.status === 'blocked' || task.status === 'failed'); const unfinished = run.tasks.filter(task => task.status !== 'done')
     if (blocked.length > 0 || unfinished.length > 0) {
       run.status = 'needs_human'
@@ -958,11 +958,11 @@ export class OrchestratorService extends Service {
   private async blockTask(run: Run, taskId: TaskId, reason: string): Promise<void> {
     const task = run.tasks.find(candidate => candidate.id === taskId); if (!task) return
     if (reason.includes('role boundary violation') && await redirectGuardViolation({ run, task, reason, roles: this.store.getRoles(), now: nowIso(), jev: this.jevClient, emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })) {
-      await autoRetryBlockedTask({ run, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) }); return
+      await recoverBlockedTask({ run, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) }); return
     }
     const at = nowIso(); task.status = 'blocked'; task.blockedReason = reason; task.error = reason; task.updatedAt = at; Object.assign(run, { updatedAt: at })
     this.emit(run, 'task.blocked', reason, taskId); await this.persist(run)
-    await autoRetryBlockedTask({ run, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })
+    await recoverBlockedTask({ run, now: nowIso(), emit: (type, message, id, data) => { this.emit(run, type, message, id, data) }, persist: () => this.persist(run) })
   }
   // ---------------------------------------------------------------------
   // Waiting and actions

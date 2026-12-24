@@ -118,7 +118,7 @@ await test('artifact bundle includes pull-requests/PR-*.md with diff, limits and
   }
 })
 
-await test('orchestrator_run input maps humanGate (false = full-access opt-out; omitted = default ON)', () => {
+await test('orchestrator_run input maps humanGate (false = auto-merge opt-out; omitted = service default, now auto-merge)', () => {
   const plain = buildOrchestratorRunInput({ request: 'Do the thing' })
   assert.equal('humanGate' in plain, false)
   const off = buildOrchestratorRunInput({ request: 'Do the thing', humanGate: false })

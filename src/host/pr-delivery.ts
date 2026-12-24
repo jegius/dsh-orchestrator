@@ -22,7 +22,7 @@ const PR_AUTHOR_ROLES: ReadonlySet<string> = new Set(['backend-dev', 'frontend-d
 const PR_AUTHOR_STAGES: ReadonlySet<string> = new Set(['implementation', 'fix', 'testing', 'regression', 'reproduce'])
 
 export function ensureDelivery(run: Run): RunDelivery {
-  run.delivery = run.delivery ?? { humanGate: true, prs: [] }
+  run.delivery = run.delivery ?? { humanGate: false, prs: [] }
   return run.delivery
 }
 
