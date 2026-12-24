@@ -93,7 +93,7 @@ export function App({ client: providedClient, lang: forcedLang, preview = false,
       />
       <AppToasts t={t} toasts={toasts.toasts} onDismiss={toasts.dismissToast} />
       <AppOverlays
-        state={state} selectedRun={selectedRun} client={client} t={t} lang={lang} artifactOpen={nav.artifactOpen} newRunOpen={nav.newRunOpen}
+        state={state} selectedRun={selectedRun} client={client} t={t} lang={lang} artifactOpen={nav.artifactOpen} artifactFile={nav.artifactFile} newRunOpen={nav.newRunOpen}
         onSnapshot={polling.commitSnapshot} notify={toasts.pushToast} onOpenRun={nav.openRun} onRevisionStarted={nav.onRevisionStarted}
         onCloseArtifact={nav.closeArtifact} onCloseNewRun={nav.closeNewRun} onNewRunSubmit={launcher.handleNewRunSubmit}
       />

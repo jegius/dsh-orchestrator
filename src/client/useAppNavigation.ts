@@ -16,12 +16,13 @@ export interface AppNavigation {
   tab: TabId
   newRunOpen: boolean
   artifactOpen: boolean
+  artifactFile: string | null
   tabs: TabDef[]
   setTab: (tab: TabId) => void
   onTabKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => void
   selectRun: (runId: string) => void
   openRun: (runId: string) => void
-  openArtifact: (runId: string) => void
+  openArtifact: (runId: string, file?: string) => void
   showRun: (runId: string) => void
   closeArtifact: () => void
   openNewRun: () => void
@@ -63,6 +64,7 @@ export function useAppNavigation(state: OrchestratorState | null, selection: App
   const [tab, setTab] = useState<TabId>('chat')
   const [newRunOpen, setNewRunOpen] = useState(false)
   const [artifactRunId, setArtifactRunId] = useState<string | null>(null)
+  const [artifactFile, setArtifactFile] = useState<string | null>(null)
   const { selectedRun, selectedTask, closeDetail, selectRun: selectRunInternal } = selection
 
   const tabs = useMemo(() => (state === null ? [] : buildTabs(state, selectedRun)), [state, selectedRun])
@@ -82,17 +84,20 @@ export function useAppNavigation(state: OrchestratorState | null, selection: App
   const selectRun = useCallback((runId: string): void => {
     selectRunInternal(runId)
     setArtifactRunId(null)
+    setArtifactFile(null)
     onRunSelected?.(runId)
   }, [selectRunInternal, onRunSelected])
   const openRun = useCallback((runId: string): void => {
     selectRunInternal(runId)
     setArtifactRunId(null)
+    setArtifactFile(null)
     setTab('board')
     onRunSelected?.(runId)
   }, [selectRunInternal, onRunSelected])
-  const openArtifact = useCallback((runId: string): void => {
+  const openArtifact = useCallback((runId: string, file?: string): void => {
     selectRunInternal(runId)
     setArtifactRunId(runId)
+    setArtifactFile(file ?? null)
     onRunSelected?.(runId)
   }, [selectRunInternal, onRunSelected])
   const showRun = useCallback((runId: string): void => {
@@ -112,8 +117,8 @@ export function useAppNavigation(state: OrchestratorState | null, selection: App
   }, [])
 
   return {
-    tab, newRunOpen, artifactOpen: effectiveArtifactOpen, tabs, setTab, onTabKeyDown,
-    selectRun, openRun, openArtifact, showRun, closeArtifact: () => { setArtifactRunId(null) },
+    tab, newRunOpen, artifactOpen: effectiveArtifactOpen, artifactFile, tabs, setTab, onTabKeyDown,
+    selectRun, openRun, openArtifact, showRun, closeArtifact: () => { setArtifactRunId(null); setArtifactFile(null) },
     openNewRun: () => { setNewRunOpen(true) }, closeNewRun: () => { setNewRunOpen(false) }, onRevisionStarted: showRun,
   }
 }

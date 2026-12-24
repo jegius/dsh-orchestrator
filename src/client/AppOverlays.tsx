@@ -13,6 +13,7 @@ export interface AppOverlaysProps {
   t: Translate
   lang: Lang
   artifactOpen: boolean
+  artifactFile: string | null
   newRunOpen: boolean
   onSnapshot: (state: OrchestratorState) => void
   notify: (kind: 'success' | 'error' | 'info', message: string) => void
@@ -24,12 +25,12 @@ export interface AppOverlaysProps {
 }
 
 export function AppOverlays(props: AppOverlaysProps): ReactElement {
-  const { state, selectedRun, client, t, lang, artifactOpen, newRunOpen, onSnapshot, notify, onOpenRun, onRevisionStarted, onCloseArtifact, onCloseNewRun, onNewRunSubmit } = props
+  const { state, selectedRun, client, t, lang, artifactOpen, artifactFile, newRunOpen, onSnapshot, notify, onOpenRun, onRevisionStarted, onCloseArtifact, onCloseNewRun, onNewRunSubmit } = props
   return (
     <>
       {artifactOpen && selectedRun?.artifact !== undefined ? (
         <ArtifactViewer
-          state={state} run={selectedRun} client={client} t={t} lang={lang}
+          state={state} run={selectedRun} client={client} t={t} lang={lang} initialFile={artifactFile ?? undefined}
           onClose={onCloseArtifact} onSnapshot={onSnapshot} onOpenRun={onOpenRun}
           onRevisionStarted={onRevisionStarted} notify={notify}
         />

@@ -36,6 +36,7 @@ export interface ArtifactViewerProps {
   /** Called after a revision run is created; keeps the current tab (chat stays chat). */
   onRevisionStarted: (runId: RunId) => void
   notify: (kind: 'success' | 'error' | 'info', message: string) => void
+  initialFile?: string | undefined
 }
 
 type RevisionTone = 'neutral' | 'info' | 'success' | 'warn' | 'danger'
@@ -224,7 +225,7 @@ export function ArtifactViewer(props: ArtifactViewerProps): ReactElement {
   return <ArtifactViewerDialog key={props.run.id} {...props} />
 }
 
-function ArtifactViewerDialog({ state, run, client, t, lang, onClose, onSnapshot, onOpenRun, onRevisionStarted, notify }: ArtifactViewerProps): ReactElement {
+function ArtifactViewerDialog({ state, run, client, t, lang, onClose, onSnapshot, onOpenRun, onRevisionStarted, notify, initialFile }: ArtifactViewerProps): ReactElement {
   const modalRef = useRef<HTMLDivElement>(null)
   useDialogFocus(modalRef)
   const view = useArtifactView({ state, run, client, t, lang, notify, onSnapshot, onClose, onOpenRun, onRevisionStarted })
@@ -241,14 +242,17 @@ function ArtifactViewerDialog({ state, run, client, t, lang, onClose, onSnapshot
   const { copy, read, tabs, composer, revision, editable } = view
   const files = useMemo(() => read.workspace?.files ?? [], [read.workspace])
   const kind = classifyArtifact(files, run)
-  const autoOpened = useRef(false)
+  const autoOpened = useRef(false); const requestedOpened = useRef(false)
   useEffect(() => {
-    if (autoOpened.current || files.length === 0) return
-    autoOpened.current = true
-    if (kind.mode === 'docs') return
+    if (requestedOpened.current || initialFile === undefined || files.length === 0 || !files.includes(initialFile)) return
+    requestedOpened.current = true; if (initialFile !== tabs.activeFile) tabs.openFiles([initialFile])
+  }, [files, initialFile, tabs])
+  useEffect(() => {
+    if (autoOpened.current || initialFile !== undefined || files.length === 0) return
+    autoOpened.current = true; if (kind.mode === 'docs') return
     const wanted = defaultFileFor(kind.mode, files, kind)
     if (wanted !== undefined && wanted !== tabs.activeFile) tabs.openFiles([wanted])
-  }, [files, kind, tabs])
+  }, [files, kind, initialFile, tabs])
   const playbookTitle = state.playbooks.find(playbook => playbook.id === run.playbookId)?.title ?? run.playbookId
   return (
     <div

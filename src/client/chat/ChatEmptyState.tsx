@@ -11,7 +11,7 @@ export interface ChatEmptyStateProps {
   existingRun: Run | undefined
   onSuggestion: (key: StringKey) => void
   onOpenRun: (runId: string) => void
-  onOpenArtifact: (runId: string) => void
+  onOpenArtifact: (runId: string, file?: string) => void
 }
 
 export function ChatEmptyState({ t, suggestions, existingRun, onSuggestion, onOpenRun, onOpenArtifact }: ChatEmptyStateProps): ReactElement {

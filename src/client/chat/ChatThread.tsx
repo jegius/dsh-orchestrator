@@ -23,7 +23,7 @@ export interface ChatThreadProps {
   lang: Lang
   onSuggestion: (key: StringKey) => void
   onOpenRun: (runId: string) => void
-  onOpenArtifact: (runId: string) => void
+  onOpenArtifact: (runId: string, file?: string) => void
   onAnswer?: (answer: string) => void
   sending?: boolean
 }

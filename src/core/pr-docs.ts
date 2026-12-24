@@ -9,6 +9,11 @@ export function prDocPath(pr: Pick<PullRequest, 'id' | 'taskKey'>): string {
   return 'pull-requests/' + pr.id + '-' + pr.taskKey + '.md'
 }
 
+/** Plain-text PR diff file in the bundle: line-numbered, so owner comments can anchor to diff lines. */
+export function prDiffPath(pr: Pick<PullRequest, 'id' | 'taskKey'>): string {
+  return 'pull-requests/' + pr.id + '-' + pr.taskKey + '.diff'
+}
+
 export function prLimitsLine(language: SystemLanguage = systemLanguage()): string {
   const copy = humanGateCopy(language)
   return copy.limitsLine + '. ' + (language.code === 'ru' ? 'Предпочитайте несколько маленьких PR одному большому.' : 'Prefer several small PRs over one large PR.')

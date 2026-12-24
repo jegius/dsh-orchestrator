@@ -3,10 +3,12 @@ import type { Dirent } from 'node:fs'
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { buildArtifactTree, type ArtifactTreeView } from '../core/artifact-tree.ts'
+import { taskArtifactFilePath } from '../core/artifact-paths.ts'
 import type { EvidenceItem, Run, Task } from '../core/types.ts'
 import { isPathInside } from './service-helpers.ts'
 import { collectWorkspaceFiles } from './artifact-sources.ts'
 import { prDocPath, renderPrMarkdown } from '../core/delivery.ts'
+import { prDiffPath } from '../core/pr-docs.ts'
 
 export interface ArtifactBundle extends ArtifactTreeView {
   root: string
@@ -27,15 +29,6 @@ export interface BundleFileRead {
 export type BundleFileResult = { ok: true; file: BundleFileRead } | { ok: false; reason: 'not_found' | 'outside' | 'binary' | 'invalid' }
 
 const MAX_FILE_BYTES = 300_000
-
-function pad(index: number): string {
-  return String(index + 1).padStart(2, '0')
-}
-
-function safeKey(key: string): string {
-  const cleaned = key.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
-  return cleaned === '' ? 'task' : cleaned.slice(0, 60)
-}
 
 function newline(text: string): string {
   return text.endsWith('\n') ? text : text + '\n'
@@ -161,7 +154,7 @@ export async function ensureArtifactBundle(rootDir: string, run: Run): Promise<A
   const writes: Promise<void>[] = []
   run.tasks.forEach((task, index) => {
     if (task.artifact === undefined) return
-    writes.push(writeFile(path.join(tasksDir, pad(index) + '-' + safeKey(task.key) + '.md'), taskMarkdown(task, index), 'utf8'))
+    writes.push(writeFile(path.join(root, taskArtifactFilePath(index, task.key)), taskMarkdown(task, index), 'utf8'))
   })
   await Promise.all(writes)
   const prsDir = path.join(root, 'pull-requests')
@@ -170,6 +163,7 @@ export async function ensureArtifactBundle(rootDir: string, run: Run): Promise<A
     const file = path.join(root, prDocPath(pr))
     await mkdir(path.dirname(file), { recursive: true })
     await writeFile(file, renderPrMarkdown(pr, run), 'utf8')
+    await writeFile(path.join(root, prDiffPath(pr)), pr.diff.trim() === '' ? '(empty diff)\n' : pr.diff, 'utf8')
   }))
   const sources = sourcesMarkdown(run)
   if (sources === undefined) await rm(path.join(root, 'sources.md'), { force: true })

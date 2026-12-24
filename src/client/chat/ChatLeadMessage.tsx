@@ -6,6 +6,7 @@ import { Icon } from '../icons.tsx'
 import type { Lang, Translate } from '../strings.ts'
 import { deriveChatLeadView } from './chat-selectors.ts'
 import { LeadComments, LeadHead, LeadPlan, LeadProgress, LeadResult } from './ChatLeadParts.tsx'
+import { ChatDeliverables } from './ChatDeliverables.tsx'
 
 export interface ChatLeadMessageProps {
   state: OrchestratorState
@@ -16,7 +17,7 @@ export interface ChatLeadMessageProps {
   lang: Lang
   leadTitle: string
   onOpenRun: (runId: string) => void
-  onOpenArtifact: (runId: string) => void
+  onOpenArtifact: (runId: string, file?: string) => void
 }
 
 export function ChatLeadMessage({ state, run, comments, createdAt, t, lang, leadTitle, onOpenRun, onOpenArtifact }: ChatLeadMessageProps): ReactElement {
@@ -31,6 +32,7 @@ export function ChatLeadMessage({ state, run, comments, createdAt, t, lang, lead
         {view.running ? <LeadProgress viewRun={run} stats={view.stats} currentTask={view.currentTask} isRevisionView={view.isRevisionView} waitingInput={view.waitingInput} t={t} /> : null}
         <ChatGenerating lang={lang} hasArtifact={view.artifactRun !== undefined} running={view.running && !view.waitingInput} revision={view.isRevisionView} />
         <LeadResult viewRun={run} isRevisionView={view.isRevisionView} t={t} />
+        <ChatDeliverables run={run} view={view} lang={lang} onOpenArtifact={onOpenArtifact} />
         <ChatActions
           t={t} lang={lang} mode={run.mode} viewRunId={run.id} artifactRun={view.artifactRun} running={view.running}
           isRevisionView={view.isRevisionView} revisionsCount={view.revisions.length}

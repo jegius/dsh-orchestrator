@@ -5,6 +5,7 @@ import { OrchestratorError } from './errors.ts'
 import { clipText, extractJsonObject, type RevisionPlan } from './service-helpers.ts'
 import type { ScoutLlm } from './scout.ts'
 import type { StateStore } from './store.ts'
+import { prReviewLines, reviewedPrs } from './pr-review-context.ts'
 
 export interface RevisionPlanner {
   store: StateStore
@@ -83,7 +84,7 @@ function commentLines(comment: ArtifactComment, index: number): string[] {
 /** Build the task description shown to the revision author (original request + pinpoint comments). */
 export function revisionTaskDescription(source: Run, comments: readonly ArtifactComment[], note: string | undefined, plan: RevisionPlan): string {
   const lines: string[] = []
-  lines.push('You are revising the final artifact of run ' + source.id + ' according to pinpoint owner comments.')
+  lines.push('You are revising the final artifact and/or pull request changes of run ' + source.id + ' according to pinpoint owner comments.')
   lines.push('')
   lines.push('Original request:')
   lines.push(source.request)
@@ -91,6 +92,7 @@ export function revisionTaskDescription(source: Run, comments: readonly Artifact
   lines.push('Previous final artifact summary:')
   lines.push(source.artifact?.summary ?? '(none)')
   lines.push(...artifactExcerptLines(source))
+  lines.push(...prReviewLines(source, comments))
   lines.push('')
   lines.push('Owner comments to address:')
   comments.forEach((comment, index) => {
@@ -103,7 +105,7 @@ export function revisionTaskDescription(source: Run, comments: readonly Artifact
   lines.push('')
   lines.push('Teamlead plan: role ' + plan.roleId + '; skills ' + (plan.skillIds.length > 0 ? plan.skillIds.join(', ') : '(role defaults)') + '. ' + plan.rationale)
   lines.push('')
-  lines.push('Apply every comment to the artifact, keep the accepted parts intact, and report what changed with evidence. Address each numbered comment explicitly; if a comment is rejected, explain why.')
+  lines.push('Apply every comment to the artifact and/or PR code, keep the accepted parts intact, and report what changed with evidence. Address each numbered comment explicitly (for PR doc comments, apply the fix to the referenced file/line); if a comment is rejected, explain why.')
   return lines.join('\n')
 }
 
@@ -114,6 +116,7 @@ function revisionTokens(source: Run, comments: readonly ArtifactComment[], note:
     clipText(source.artifact?.content ?? '', 4000),
     note ?? '',
     ...comments.map(comment => [comment.file ?? '', comment.line !== undefined ? String(comment.line) : '', comment.quote ?? '', comment.text].join(' ')),
+    ...reviewedPrs(source, comments).flatMap(pr => [pr.id, pr.title, pr.taskKey, pr.branch, ...pr.files.map(file => file.path), pr.diff]),
   ].join('\n').toLowerCase()
   return [...new Set(text.match(/[a-zа-яё0-9]+/gi) ?? [])].filter(token => token.length >= 3)
 }
@@ -191,6 +194,7 @@ function revisionPlannerPrompt(input: PlannerRequest): string {
     'Source playbook: ' + source.playbookId,
     'Artifact summary: ' + clipText(source.artifact?.summary ?? '', 600),
     'Artifact content excerpt: ' + clipText(source.artifact?.content ?? '', 1600),
+    ...(prReviewLines(source, comments).length > 0 ? ['PR review context: ' + clipText(prReviewLines(source, comments).join(' '), 2000)] : []),
     'Comments:',
     ...comments.map((comment, index) => String(index + 1) + '. ' + (comment.quote !== undefined ? '"' + clipText(comment.quote, 240) + '" — ' : '') + comment.text),
     ...(note !== undefined && note.trim() !== '' ? ['Owner note: ' + clipText(note.trim(), 800)] : []),

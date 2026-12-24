@@ -20,7 +20,7 @@ export interface ChatPanelProps {
   onSnapshot: (state: OrchestratorState) => void
   notify: (kind: 'success' | 'error' | 'info', message: string) => void
   onOpenRun: (runId: string) => void
-  onOpenArtifact: (runId: string) => void
+  onOpenArtifact: (runId: string, file?: string) => void
   onChatRunLinked: (runId: string | undefined) => void
 }
 

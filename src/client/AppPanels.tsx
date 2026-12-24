@@ -30,7 +30,7 @@ export interface AppPanelsProps {
   onSnapshot: (state: OrchestratorState) => void
   notify: (kind: 'success' | 'error' | 'info', message: string) => void
   onOpenRun: (runId: string) => void
-  onOpenArtifact: (runId: string) => void
+  onOpenArtifact: (runId: string, file?: string) => void
   onSelectTask: (taskId: TaskId | null) => void
   onCloseDetail: () => void
   onCancelRun: () => Promise<boolean>

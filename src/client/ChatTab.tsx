@@ -14,7 +14,7 @@ export interface ChatTabProps {
   onSnapshot: (state: OrchestratorState) => void
   notify: (kind: 'success' | 'error' | 'info', message: string) => void
   onOpenRun: (runId: string) => void
-  onOpenArtifact: (runId: string) => void
+  onOpenArtifact: (runId: string, file?: string) => void
   onOpenBoard: () => void
   onChatRunLinked: (runId: string | undefined) => void
 }
