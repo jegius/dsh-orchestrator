@@ -88,11 +88,18 @@ await test('triage follow-up dependencies: safe = done/independent; unsafe = sou
   assert.ok(policy.unsafe.includes(source.key)); assert.ok(policy.unsafe.includes('lead-review'))
   assert.ok(policy.safe.includes('architecture')); assert.ok(policy.safe.includes('plan'))
   assert.equal(policy.safe.includes('lead-review'), false)
-  const blockText = '```json\n' + JSON.stringify({ followUpTasks: [{ key: 'fix-batch', title: 'Fix batch', description: 'Do batch', roleId: 'backend-dev', stage: 'implementation', dependsOn: [source.key, 'lead-review', 'plan'], writeScopes: ['src/core/'], acceptanceCriteria: ['Fixed'], producesCode: true }] }) + '\n```'
+  taskOf(run, 'tests').writeScopes = ['docs/architecture/']
+  taskOf(run, 'tests').roleId = 'solution-architect'; taskOf(run, 'tests').stage = 'documentation'
+  const blockText = '```json\n' + JSON.stringify({ followUpTasks: [
+    { key: 'fix-batch', title: 'Fix batch', description: 'Do batch', roleId: 'backend-dev', stage: 'implementation', dependsOn: [source.key, 'lead-review', 'plan'], writeScopes: ['src/core/'], acceptanceCriteria: ['Fixed'], producesCode: true },
+    { key: 'sync-arch-debt-baselines', title: 'Sync arch baselines', description: 'Duplicate open docs handoff', roleId: 'solution-architect', stage: 'documentation', dependsOn: ['plan'], writeScopes: ['docs/architecture/'], acceptanceCriteria: ['Synced'] },
+  ] }) + '\n```'
   triage.artifact = { summary: 'Triage', content: 'TRIAGE_ACTION: supersede\nGuidance for source: verify.\n' + blockText }
   assert.equal(sanitizeTriageFollowUps(run, triage), true)
   const content = triage.artifact.content ?? ''
-  const cleaned = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(content)?.[1] ?? '{}') as { followUpTasks: { dependsOn: string[] }[] }
+  const cleaned = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(content)?.[1] ?? '{}') as { followUpTasks: { key?: string; dependsOn: string[] }[] }
+  assert.equal(cleaned.followUpTasks.length, 1, 'follow-up duplicating an existing open task scope is dropped')
+  assert.equal(cleaned.followUpTasks[0]?.key, 'fix-batch')
   assert.deepEqual(cleaned.followUpTasks[0]?.dependsOn, ['plan'])
   assert.match(content, /Guidance for source: verify/)
 })

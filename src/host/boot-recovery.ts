@@ -1,5 +1,6 @@
 /** Boot recovery orchestration for persisted runs: interrupted active work, stalled-only blocks, pending tasks, re-evaluated final PASS. */
 import { recoverInterruptedRun } from '../core/run.ts'
+import { repairTaskGraph } from '../core/task-graph-repair.ts'
 import { hasPendingInputRequest } from '../core/input-requests.ts'
 import { canRecoverBlockedTask } from './blocked-recovery.ts'
 import type { Run } from '../core/types.ts'
@@ -14,6 +15,10 @@ export interface BootRunRecoveryDeps {
 
 async function recoverRunOnBoot(run: Run, deps: BootRunRecoveryDeps): Promise<void> {
   const now = deps.now()
+  const repair = repairTaskGraph(run)
+  if (repair.removed.length > 0 || repair.demoted.length > 0) {
+    deps.emit(run, 'task.graph_repaired', 'Boot graph repair: removed ' + String(repair.removed.length) + ' cycle edge(s) [' + repair.removed.join(', ') + '], demoted ' + String(repair.demoted.length) + ' ready task(s)', { removed: repair.removed, demoted: repair.demoted })
+  }
   const plan = planBootRecovery(run, now)
   if (plan.action === 'skip') return
   if (plan.action === 'complete') {

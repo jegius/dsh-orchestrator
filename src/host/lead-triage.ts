@@ -52,8 +52,47 @@ function buildTriageTask(input: { run: Run; source: Task; reason: string; now: s
 
 const JSON_FENCE = /(```json\s*)([\s\S]*?)(\s*```)/i
 
+interface TriageFollowUp {
+  key?: unknown
+  dependsOn?: unknown
+  roleId?: unknown
+  stage?: unknown
+  writeScopes?: unknown
+}
+
 interface TriageBlock {
-  followUpTasks?: { dependsOn?: unknown }[]
+  followUpTasks?: TriageFollowUp[]
+}
+
+function scopeWithin(outer: string, inner: string): boolean {
+  const a = outer.replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/\/+$/, '')
+  const b = inner.replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/\/+$/, '')
+  return b === a || b.startsWith(a + '/')
+}
+
+function duplicatesOpenTask(run: Run, triageTask: Task, source: Task, item: TriageFollowUp): boolean {
+  const key = typeof item.key === 'string' ? item.key : ''
+  if (run.tasks.some(task => task.id !== triageTask.id && task.key === key)) return true
+  const scopes = Array.isArray(item.writeScopes) ? item.writeScopes.filter((scope): scope is string => typeof scope === 'string') : []
+  if (scopes.length === 0) return false
+  return run.tasks.some(task => task.id !== triageTask.id && task.id !== source.id && !isLeadTriageTask(task) && task.status !== 'done' && task.status !== 'cancelled'
+    && task.roleId === item.roleId && task.stage === item.stage && task.writeScopes.length > 0 && task.writeScopes.every(scope => scopes.some(outer => scopeWithin(outer, scope))))
+}
+
+function dropDuplicateFollowUps(run: Run, triageTask: Task, source: Task, parsed: TriageBlock): boolean {
+  if (!Array.isArray(parsed.followUpTasks)) return false
+  const kept: NonNullable<TriageBlock['followUpTasks']> = []
+  const dropped = new Set<string>()
+  for (const item of parsed.followUpTasks) {
+    if (duplicatesOpenTask(run, triageTask, source, item)) { if (typeof item.key === 'string') dropped.add(item.key); continue }
+    kept.push(item)
+  }
+  if (kept.length === parsed.followUpTasks.length) return false
+  for (const item of kept) {
+    if (Array.isArray(item.dependsOn)) item.dependsOn = item.dependsOn.filter(dep => !(typeof dep === 'string' && dropped.has(dep)))
+  }
+  parsed.followUpTasks = kept
+  return true
 }
 
 function stripUnsafeDeps(parsed: TriageBlock, safe: ReadonlySet<string>): boolean {
@@ -73,7 +112,9 @@ function sanitizeBlock(input: { run: Run; triageTask: Task; source: Task; conten
   const { run, triageTask, source, content, match } = input
   try {
     const parsed = JSON.parse(match[2] ?? '') as TriageBlock
-    if (!stripUnsafeDeps(parsed, new Set(triageDependencyPolicy(run, source).safe))) return false
+    const deduped = dropDuplicateFollowUps(run, triageTask, source, parsed)
+    const stripped = stripUnsafeDeps(parsed, new Set(triageDependencyPolicy(run, source).safe))
+    if (!deduped && !stripped) return false
     const serialized = JSON.stringify(parsed)
     const artifact = triageTask.artifact
     if (artifact === undefined) return false

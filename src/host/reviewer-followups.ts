@@ -65,16 +65,33 @@ function emitPlanSkipped(deps: ReviewerFollowUpDeps, plan: ReturnType<typeof pla
   for (const skipped of plan.skipped) emitSkipped(deps, skipped.title, skipped.reason)
 }
 
+function downstreamKeys(run: Run, sourceId: string): Set<string> {
+  const ids = new Set<string>([sourceId])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const candidate of run.tasks) {
+      if (ids.has(candidate.id)) continue
+      if (candidate.dependsOn.some(dep => ids.has(dep))) { ids.add(candidate.id); grew = true }
+    }
+  }
+  return new Set(run.tasks.filter(task => ids.has(task.id) && task.id !== sourceId).map(task => task.key))
+}
+
 function appendPlanned(deps: ReviewerFollowUpDeps, plan: ReturnType<typeof planReviewerFollowUps>): { created: Task[]; errors: string[] } {
   if (plan.items.length === 0) return { created: [], errors: [] }
-  const block = '```json\n' + JSON.stringify({ followUpTasks: plan.items.map(entry => entry.item) }) + '\n```'
+  const blocked = deps.sourceTask === undefined ? new Set<string>() : downstreamKeys(deps.run, deps.sourceTask.id)
+  const items = plan.items.map(entry => ({ ...entry.item, dependsOn: entry.item.dependsOn.filter(key => !blocked.has(key)) }))
+  const block = '```json\n' + JSON.stringify({ followUpTasks: items }) + '\n```'
   const outcome = appendFollowUpTasks(deps.run, deps.roles, block, { allowEmptyDependencies: true, now: deps.now })
   return { created: outcome.added, errors: outcome.errors }
 }
 
 function linkDependencies(deps: ReviewerFollowUpDeps, plan: ReturnType<typeof planReviewerFollowUps>, created: readonly Task[]): { ids: string[]; keys: string[] } {
   const idByKey = new Map(created.map(task => [task.key, task.id]))
-  const ids = dependencyIdsFor(plan, idByKey, deps.run)
+  const sourceId = deps.sourceTask?.id
+  const downstream = new Set(sourceId === undefined ? [] : deps.run.tasks.filter(task => task.id !== sourceId && task.dependsOn.includes(sourceId)).map(task => task.id))
+  const ids = dependencyIdsFor(plan, idByKey, deps.run).filter(id => !downstream.has(id))
   if (deps.sourceTask !== undefined) {
     for (const id of ids) if (!deps.sourceTask.dependsOn.includes(id)) deps.sourceTask.dependsOn.push(id)
   }
