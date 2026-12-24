@@ -8,7 +8,7 @@ export const MAX_TRIAGE_ROUNDS = 2
 
 export type TriageMode = 'supersede' | 'retry'
 
-export type TriageTaskState = Task & { triageRounds?: number | undefined }
+export type TriageTaskState = Task & { triageRounds?: number | undefined; autoRetries?: number | undefined }
 
 export function isLeadTriageTask(task: Pick<Task, 'description'>): boolean {
   return task.description.startsWith(LEAD_TRIAGE_MARKER)
