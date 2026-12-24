@@ -99,11 +99,10 @@ await test('triage follow-up dependencies: safe = done/independent; unsafe = sou
   assert.equal(sanitizeTriageFollowUps(run, triage), true)
   const content = triage.artifact.content ?? ''
   const cleaned = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(content)?.[1] ?? '{}') as { followUpTasks: { key?: string; dependsOn: string[] }[] }
-  assert.equal(cleaned.followUpTasks.length, 2, 'duplicate open-scope docs follow-up is dropped; implementation chain remains')
-  assert.equal(cleaned.followUpTasks[0]?.key, 'fix-batch')
-  assert.deepEqual(cleaned.followUpTasks[0]?.dependsOn, ['plan'])
-  assert.equal(cleaned.followUpTasks[1]?.key, 'follow-b')
-  assert.deepEqual(cleaned.followUpTasks[1]?.dependsOn, ['fix-batch'], 'dependency on another new follow-up is kept; unsafe source dep is stripped')
+  assert.deepEqual(cleaned.followUpTasks.map(item => ({ key: item.key, dependsOn: item.dependsOn })), [
+    { key: 'fix-batch', dependsOn: ['plan'] },
+    { key: 'follow-b', dependsOn: ['fix-batch'] },
+  ], 'duplicate open-scope docs follow-up is dropped; implementation chain remains; new-follow-up dep is kept and unsafe source dep stripped')
   assert.match(content, /Guidance for source: verify/)
 })
 
