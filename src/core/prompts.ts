@@ -6,7 +6,7 @@ import { allowedScopesLabel, effectiveAllowedScopes } from './write-guard.ts'
 import { prAuthorBlock, prReadinessBlock, prReviewBlock } from './delivery.ts'
 import { finalEvidenceBlock, leadReviewEvidenceBlock } from './review-evidence.ts'
 import { taskContextBlock } from './task-context.ts'
-import { REVIEW_OUTPUT_SCHEMA } from './review.ts'
+import { REVIEW_OUTPUT_SCHEMA } from './review-schema.ts'
 
 function clip(text: string, max: number): string {
   if (text.length <= max) return text

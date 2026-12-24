@@ -12,6 +12,7 @@ import path from 'node:path'
 import { DESIGN_ONLY_STAGES, toolWritePath } from '../core/competencies.ts'
 import { traceWriteIntent, type WriteIntent } from '../core/bash-write-intent.ts'
 import { executionViolation } from '../core/execution-guard.ts'
+import { gitMutationFromToolArgs } from '../core/git-guard.ts'
 import { isScratchDataFile } from '../core/scratch-data.ts'
 import { boundaryViolationMessage, effectiveAllowedScopes, isWriteAllowed } from '../core/write-guard.ts'
 import type { AgentTraceEvent } from '../core/agent-trace.ts'
@@ -124,7 +125,19 @@ function throwSeen(seen: readonly string[]): void {
   if (message !== undefined) throw new Error(message)
 }
 
+function gitMutationMessage(rt: GuardRuntime, event: AgentTraceEvent): string | undefined {
+  if (!rt.enabled || rt.controller.signal.aborted || event.kind !== 'tool_call' || event.toolName !== 'bash') return undefined
+  const problem = gitMutationFromToolArgs(event.arguments)
+  return problem === undefined ? undefined : 'guard policy violation: shared git state is host-owned — ' + problem + '. Never run git stash/checkout/switch/reset/clean/restore/commit/push/branch/rebase/merge/cherry-pick in this shared repo (it wipes other tasks WIP and breaks the pipeline); the host commits and delivers PRs. Use read-only git (status/diff/log/show) only.'
+}
+
 function traceOnEvent(rt: GuardRuntime, event: AgentTraceEvent): void {
+  const gitMessage = gitMutationMessage(rt, event)
+  if (gitMessage !== undefined) {
+    rt.seen.push(gitMessage)
+    rt.controller.abort(new Error(gitMessage))
+    return
+  }
   if (rt.enabled && !rt.controller.signal.aborted) {
     const execution = executionViolation(event, rt.input.stage, rt.allowed)
     if (execution !== undefined) {

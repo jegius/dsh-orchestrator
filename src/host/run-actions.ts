@@ -98,7 +98,7 @@ async function retryTaskAction(context: ActionContext): Promise<Run> {
   const previous = task.status
   markStallFallback(task)
   task.status = 'ready'
-  Object.assign(task, { retryContext: retryContextOf(task, reason), blockedReason: undefined, error: undefined, inputRequestId: undefined, guardRedirects: 0, guardSignatures: [], artifactRejects: 0, autoRetries: 0, triageRounds: 0 })
+  Object.assign(task, { retryContext: retryContextOf(task, reason), blockedReason: undefined, error: undefined, inputRequestId: undefined, guardRedirects: 0, guardSignatures: [], artifactRejects: 0, autoRetries: 0, triageRounds: 0, recoveryRounds: 0, triageRecoveryRounds: 0, stallRetries: 0 })
   task.revisionsUsed = 0
   if (isTerminal(run.status) && run.status !== 'cancelled' && run.status !== 'failed') {
     run.status = 'running'
@@ -117,7 +117,7 @@ async function replanAction(context: ActionContext): Promise<Run> {
   for (const task of targets) {
     markStallFallback(task)
     task.status = 'ready'
-    Object.assign(task, { retryContext: retryContextOf(task, reason), blockedReason: undefined, error: undefined, inputRequestId: undefined, guardRedirects: 0, guardSignatures: [], artifactRejects: 0, autoRetries: 0, triageRounds: 0 })
+    Object.assign(task, { retryContext: retryContextOf(task, reason), blockedReason: undefined, error: undefined, inputRequestId: undefined, guardRedirects: 0, guardSignatures: [], artifactRejects: 0, autoRetries: 0, triageRounds: 0, recoveryRounds: 0, triageRecoveryRounds: 0, stallRetries: 0 })
     task.finishedAt = undefined
     task.revisionsUsed = 0
     task.updatedAt = nowIso()

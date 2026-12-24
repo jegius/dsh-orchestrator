@@ -5,7 +5,7 @@ import { buildTriageDescription, buildTriageRetryContext, MAX_TRIAGE_ROUNDS, tri
 import { taskContextBlock } from '../src/core/task-context.ts'
 import { eventTone } from '../src/client/model/reviews.ts'
 import { applyLeadTriage, finalizeLeadTriage, sanitizeTriageFollowUps } from '../src/host/lead-triage.ts'
-import { canRecoverBlockedTask, recoverBlockedTask } from '../src/host/blocked-recovery.ts'
+import { canRecoverBlockedTask, MAX_TRIAGE_RECOVERY_ROUNDS, recoverBlockedTask } from '../src/host/blocked-recovery.ts'
 import { recoverRunsOnBoot } from '../src/host/boot-recovery.ts'
 import { applyTaskFollowUps } from '../src/host/task-followups.ts'
 import { ensureDelivery } from '../src/host/pr-delivery.ts'
@@ -106,11 +106,33 @@ await test('triage follow-up dependencies: safe = done/independent; unsafe = sou
   assert.match(content, /Guidance for source: verify/)
 })
 
-await test('blocked triage with no auto-retry budget falls back to its source: triage cancelled, source resumed with fresh budgets and no endless triage loop', async () => {
+await test('blocked triage with no auto-retry budget recreates triage with a fresh model/round instead of resting blocked', async () => {
+  const run = codingRun('/tmp/triage-recreate'); const source = block(run, 'impl-backend', LOOP); const r = rec()
+  const triage = await applyLeadTriage({ run, now: NOW, emit: r.emit, persist: r.persist }, source, LOOP)
+  const reason = 'Execution failed: stalled: no activity for 184s (last: step 17, tool edit; 108 steps, 6.04M tokens)'
+  Object.assign(triage, { status: 'blocked', error: reason, blockedReason: reason, autoRetries: 3, forceFallbackModel: true, attempts: 13 })
+  assert.equal(canRecoverBlockedTask(run, triage), true, 'stuck triage is recoverable')
+  assert.equal(await recoverBlockedTask({ run, now: NOW, emit: r.emit, persist: r.persist }), true)
+  assert.equal(triage.status, 'cancelled')
+  const next = run.tasks.find(task => task.key.startsWith('triage-impl-backend-2'))
+  assert.ok(next !== undefined, 'a fresh triage task is created')
+  assert.equal(next.status, 'backlog'); assert.equal(source.status, 'backlog')
+  assert.equal(source.dependsOn.includes(triage.id), false)
+  assert.ok(source.dependsOn.includes(next.id), 'source is paused behind the new triage task')
+  assert.equal((source as TriageTaskState).triageRounds, 2)
+  const recovery = source as TriageTaskState & { triageRecoveryRounds?: number }
+  assert.equal(recovery.triageRecoveryRounds, 1)
+  assert.equal(next.forceFallbackModel, false, 'old fallback triage alternates to the primary model')
+  assert.ok(r.events.some(event => event.type === 'task.triage_failed'))
+  assert.ok(r.events.some(event => event.type === 'task.triage_retry' && event.message.includes('recovery round 1/4')))
+})
+
+await test('blocked triage after MAX_TRIAGE_RECOVERY_ROUNDS falls back to its source with fresh budgets and no endless triage loop', async () => {
   const run = codingRun('/tmp/triage-fallback'); const source = block(run, 'impl-backend', LOOP); const r = rec()
   const triage = await applyLeadTriage({ run, now: NOW, emit: r.emit, persist: r.persist }, source, LOOP)
   const reason = 'Execution failed: stalled: no activity for 184s (last: step 17, tool edit; 108 steps, 6.04M tokens)'
   Object.assign(triage, { status: 'blocked', error: reason, blockedReason: reason, autoRetries: 3, forceFallbackModel: true, attempts: 13 })
+  Object.assign(source, { triageRecoveryRounds: MAX_TRIAGE_RECOVERY_ROUNDS })
   assert.equal(canRecoverBlockedTask(run, triage), true, 'stuck triage is boot-recoverable')
   assert.equal(await recoverBlockedTask({ run, now: NOW, emit: r.emit, persist: r.persist }), true)
   assert.equal(triage.status, 'cancelled')

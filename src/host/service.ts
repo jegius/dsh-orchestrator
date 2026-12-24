@@ -113,7 +113,7 @@ import { recoverBlockedTask } from './blocked-recovery.ts'
 import { resolveRunGitContext } from './git-context.ts'
 import { applyGitPolicyToTasks } from '../core/git-policy.ts'
 import { leadFollowUpGateOptions } from '../core/followup-gate.ts'
-import { withDeadline } from './deadline.ts'
+import { withActivityDeadline } from './deadline.ts'
 import { initRunDelivery, onTaskPassed, prepareTaskPullRequests } from './pr-delivery.ts'
 import { completeDeliveryAfterGate } from './pr-merge.ts'
 import { buildRunArtifact } from '../core/run-artifact.ts'
@@ -678,7 +678,7 @@ export class OrchestratorService extends Service {
       })
       let artifact: Awaited<ReturnType<ExecutionAdapter['executeTask']>>
       try {
-        artifact = await withDeadline(signal, this.store.getSettings().review.taskTimeoutMs, 'task ' + task.key, async (taskSignal) => {
+        artifact = await withActivityDeadline(signal, { ms: this.store.getSettings().review.taskTimeoutMs, label: 'task ' + task.key, hardMs: Math.min(this.store.getSettings().review.taskTimeoutMs * 4, 3_600_000) }, async (taskSignal, touch) => {
           const currentRoles = this.store.getRoles()
           const resolvedRole = resolveRoleForRun(currentRoles, run, task.roleId)
           if (!resolvedRole) throw new Error('Role not found or disabled: ' + task.roleId)
@@ -691,8 +691,8 @@ export class OrchestratorService extends Service {
             ...(feedback !== undefined ? { feedback } : {}),
             signal: AbortSignal.any([taskSignal, progress.signal, guard.signal]),
             ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
-            onUsage: event => { usage.author.record(event); progress.onUsage() },
-            onTrace: event => { usage.author.trace(event); progress.onTrace(event); guard.onTrace(event) },
+            onUsage: event => { usage.author.record(event); progress.onUsage(); touch() },
+            onTrace: event => { usage.author.trace(event); progress.onTrace(event); guard.onTrace(event); touch() },
             comments: this.chatStore.commentsForRun(run.id),
           })
         })
@@ -727,7 +727,7 @@ export class OrchestratorService extends Service {
         await this.persist(run)
         let raw: ReviewRunOutput
         try {
-          raw = await withDeadline(signal, this.store.getSettings().review.reviewerTimeoutMs, 'review of ' + task.key, async (reviewSignal) => {
+          raw = await withActivityDeadline(signal, { ms: this.store.getSettings().review.reviewerTimeoutMs, label: 'review of ' + task.key, hardMs: Math.min(this.store.getSettings().review.reviewerTimeoutMs * 2, 900_000) }, async (reviewSignal, touch) => {
             return runner.reviewTask({
               run,
               task,
@@ -738,8 +738,8 @@ export class OrchestratorService extends Service {
               round,
               signal: reviewSignal,
               ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
-              onUsage: reviewUsage.record,
-              onTrace: reviewUsage.trace,
+              onUsage: event => { reviewUsage.record(event); touch() },
+              onTrace: event => { reviewUsage.trace(event); touch() },
               comments: this.chatStore.commentsForRun(run.id),
             })
           })
@@ -873,14 +873,14 @@ export class OrchestratorService extends Service {
         this.emit(run, 'run.final_review_started', copy.final.gateStart(role.id, attempt > 1), undefined, { attempt })
         await this.persist(run)
         try {
-          const raw = await withDeadline(signal, this.store.getSettings().review.reviewerTimeoutMs, 'final review', async (reviewSignal) => {
+          const raw = await withActivityDeadline(signal, { ms: this.store.getSettings().review.reviewerTimeoutMs, label: 'final review', hardMs: Math.min(this.store.getSettings().review.reviewerTimeoutMs * 2, 900_000) }, async (reviewSignal, touch) => {
             return await runner.reviewFinal({
               run,
               role,
               skills,
               signal: reviewSignal,
               ...(run.cwd !== undefined ? { cwd: run.cwd } : {}),
-              onUsage: finalGate.onUsage, onTrace: finalGate.onTrace,
+              onUsage: event => { finalGate.onUsage(event); touch() }, onTrace: event => { finalGate.onTrace(event); touch() },
               comments: this.chatStore.commentsForRun(run.id),
             })
           })
