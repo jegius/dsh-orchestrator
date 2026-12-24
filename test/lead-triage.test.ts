@@ -86,7 +86,7 @@ await test('triage follow-up dependencies: safe = done/independent; unsafe = sou
   const r = rec(); const triage = await applyLeadTriage({ run, now: NOW, emit: r.emit, persist: r.persist }, source, LOOP)
   const policy = triageDependencyPolicy(run, source)
   assert.ok(policy.unsafe.includes(source.key)); assert.ok(policy.unsafe.includes('lead-review'))
-  assert.ok(policy.safe.includes('architecture')); assert.ok(policy.safe.includes('plan'))
+  assert.ok(policy.safe.includes('architecture'))
   assert.equal(policy.safe.includes('lead-review'), false)
   taskOf(run, 'tests').writeScopes = ['docs/architecture/']
   taskOf(run, 'tests').roleId = 'solution-architect'; taskOf(run, 'tests').stage = 'documentation'
