@@ -166,6 +166,30 @@ await test('decision ask_lead renders a selector: radio options with description
   assert.match(html, /Выберите вариант ниже и отправьте его или напишите свой ответ в чате/)
 })
 
+await test('recommended choice: badge marks the recommended option only; single-select falls back to the first option, multi-select has none', () => {
+  const run = pendingRun()
+  run.inputRequests = [pendingRequest({ kind: 'decision', question: 'Что делать?', options: [
+    { label: 'A: перенести disable', description: 'Минимальное изменение' },
+    { label: 'B: рефакторить', description: 'Меняет контракт', recommended: true },
+    { label: 'C: отложить' },
+  ] })]
+  const html = renderThread(chatState(run, []), run, [], () => undefined)
+  assert.match(html, /data-recommended="true"/)
+  assert.match(html, /orch-chat-choice-rec[^>]*>.*?Рекомендуем/s)
+  assert.equal((html.match(/orch-chat-choice-rec/g) ?? []).length, 1, 'only one recommended badge')
+  assert.match(html, /aria-checked="false"[^>]*data-recommended="true"|data-recommended="true"[^>]*aria-checked="false"/)
+  const fallback = pendingRun()
+  fallback.inputRequests = [pendingRequest({ kind: 'decision', question: 'Что выбрать?', options: [{ label: 'A' }, { label: 'B' }] })]
+  const fallbackHtml = renderThread(chatState(fallback, []), fallback, [], () => undefined)
+  assert.match(fallbackHtml, /data-recommended="true"/)
+  assert.equal((fallbackHtml.match(/orch-chat-choice-rec/g) ?? []).length, 1, 'single-select fallback marks the first option')
+  const multi = pendingRun()
+  multi.inputRequests = [pendingRequest({ kind: 'decision', question: 'Что включить?', multiSelect: true, options: [{ label: 'README' }, { label: 'LICENSE' }] })]
+  const multiHtml = renderThread(chatState(multi, []), multi, [], () => undefined)
+  assert.doesNotMatch(multiHtml, /orch-chat-choice-rec/, 'multi-select does not guess a recommended option')
+  assert.doesNotMatch(multiHtml, /data-recommended="true"/)
+})
+
 await test('multi-select ask_lead uses checkboxes; legacy A/B question gets a selector; answered card shows the answer', () => {
   const multiRun = pendingRun()
   multiRun.inputRequests = [pendingRequest({ kind: 'decision', question: 'Что включить?', multiSelect: true, options: [{ label: 'README' }, { label: 'LICENSE' }] })]

@@ -1,6 +1,6 @@
 /** Teamlead question bubble: an agent's ask_lead request relayed to the user in the run chat, with an optional selector. */
 import { useState, type ReactElement } from 'react'
-import { legacyChoiceOptions, type InputRequest, type InputRequestOption } from '../../core/input-requests.ts'
+import { legacyChoiceOptions, recommendedOptionIndex, type InputRequest, type InputRequestOption } from '../../core/input-requests.ts'
 import type { OrchestratorState, Run } from '../../core/types.ts'
 import { Icon } from '../icons.tsx'
 import { formatClock } from '../model.ts'
@@ -98,15 +98,22 @@ function AnsweredRow({ request, t }: { request: InputRequest; t: Translate }): R
   )
 }
 
-function ChoiceButton({ option, active, multi, sending, onToggle }: { option: InputRequestOption; active: boolean; multi: boolean; sending: boolean; onToggle: (label: string) => void }): ReactElement {
+function ChoiceButton({ option, active, multi, sending, recommended, t, onToggle }: { option: InputRequestOption; active: boolean; multi: boolean; sending: boolean; recommended: boolean; t: Translate; onToggle: (label: string) => void }): ReactElement {
   return (
     <button
       type="button" className="orch-chat-choice" role={multi ? 'checkbox' : 'radio'} aria-checked={active} disabled={sending}
-      onClick={() => { onToggle(option.label); }}
+      data-recommended={recommended ? 'true' : undefined} onClick={() => { onToggle(option.label); }}
     >
       <span className="orch-chat-choice-mark" aria-hidden="true">{active ? <Icon name="check" size={10} /> : null}</span>
       <span className="orch-chat-choice-body">
-        <span className="orch-chat-choice-label">{option.label}</span>
+        <span className="orch-chat-choice-label-row">
+          <span className="orch-chat-choice-label">{option.label}</span>
+          {recommended ? (
+            <span className="orch-pill orch-pill-xs orch-chat-choice-rec" data-tone="success" title={t('chat.inputRequest.recommendedAria')}>
+              <Icon name="check" size={9} />{t('chat.inputRequest.recommended')}
+            </span>
+          ) : null}
+        </span>
         {option.description !== undefined ? <span className="orch-chat-choice-desc">{option.description}</span> : null}
       </span>
     </button>
@@ -123,10 +130,11 @@ function ChoiceList({ request, options, selected, sending, t, onToggle, onSubmit
   onSubmit: () => void
 }): ReactElement {
   const multi = request.multiSelect === true
+  const recommended = recommendedOptionIndex(options, multi)
   return (
     <div className="orch-chat-choices" role={multi ? 'group' : 'radiogroup'} aria-label={t('chat.inputRequest.choicesAria')}>
       {options.map((option, index) => (
-        <ChoiceButton key={option.label + ':' + String(index)} option={option} active={selected.includes(option.label)} multi={multi} sending={sending} onToggle={onToggle} />
+        <ChoiceButton key={option.label + ':' + String(index)} option={option} active={selected.includes(option.label)} multi={multi} sending={sending} recommended={index === recommended} t={t} onToggle={onToggle} />
       ))}
       <div className="orch-chat-choice-actions">
         <button type="button" className="orch-btn orch-btn-primary orch-btn-sm" disabled={sending || selected.length === 0} onClick={onSubmit}>

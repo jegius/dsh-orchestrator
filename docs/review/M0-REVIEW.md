@@ -896,3 +896,10 @@ run-a8533bb2 COMPLETED: final gate PASS on deepseek-account/deepseek-flash fallb
 - Fix: core/task-graph-repair.ts repairTaskGraph (boot + pre-review): removes bad cycle edges (reviewer added task/source → original downstream), keeps reviewer dependency edges + original plan edges, then fallback; demotes ready tasks with unfinished deps. deferTaskForFollowUps and reviewer-followups filter downstream deps; triage prompt lists existing open tasks/scopes and sanitizeTriageFollowUps drops follow-ups duplicating open tasks (scope-covered same role/stage or existing key) before the lead gate.
 - Verified on live run: graph_repaired removed impl-frontend->tests and fu-implem-backend-backend-lookup-i->tests, demoted tests; t19 running, t4/t5 deps acyclic. Tests: task-graph-repair (2) + triage dedupe; 563 tests; clean verify PASS 563/563, lint 0 new, arch PASS, 10 artifact checks.
 - Dedupe refinement: scope dedupe only for non-code stages; implementation chains kept (sync-arch-debt-baselines dropped, 6 refactor follow-ups kept with chain deps); tested.
+
+## Lead addendum 88 (2026-12-24 11:15 MSK): recommended-option badge in teamlead chat choices
+
+- Request: add a "recommended option" marker to the selector choices in the teamlead chat.
+- Model: InputRequestOption.recommended; normalizeInputOptions accepts explicit recommended: true or textual markers ((рекомендуется)/(recommended)/...) and strips them; recommendedOptionIndex resolves explicit → marker → first option for single-select fallback (none for multi-select); only one badge.
+- UI: ChatInputRequest ChoiceButton renders «Рекомендуем»/«Recommended» pill + data-recommended; CSS in styles/chat-input.ts; RU/EN strings; ask_lead schema and expert prompt instruct lead to mark the recommended option (first + recommended: true, or marker).
+- Tests: input-requests +1, input-request-ui +1 SSR; 565 tests; clean verify PASS 565/565, lint 0 new, arch PASS, 10 artifact checks.

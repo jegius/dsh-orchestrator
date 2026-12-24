@@ -8,6 +8,8 @@ export type InputRequestStatus = 'pending' | 'answered' | 'cancelled'
 export interface InputRequestOption {
   label: string
   description?: string
+  /** Teamlead's recommended choice: rendered as a «Рекомендуем» badge. */
+  recommended?: boolean
 }
 
 /** One question from an agent, relayed by the teamlead to the user who started the pipeline. */
@@ -54,18 +56,66 @@ export const INPUT_OPTIONS_MAX = 8
 export const INPUT_OPTION_LABEL_MAX = 120
 export const INPUT_OPTION_DESC_MAX = 240
 
-/** Normalize/clamp selector options; invalid or empty options are dropped. */
+const RECOMMENDED_PAREN = /\s*[\[(]\s*(?:рекомендуется|рекомендуем|рекомендую|рекомендовано|рекомендуемый(?:\s+вариант)?|recommended(?:\s+option)?)\s*[\])]/gi
+const RECOMMENDED_PREFIX = /^\s*(?:рекомендуемый\s+вариант|рекомендуется|рекомендуем|рекомендую|recommended(?:\s+option)?)\s*[:\-—–]\s*/i
+const RECOMMENDED_SUFFIX = /\s*[—–-]\s*(?:рекомендуется|рекомендуем|рекомендую|recommended(?:\s+option)?)\s*$/i
+const RECOMMENDED_TEST = /(?:рекомендуется|рекомендуем|рекомендую|рекомендовано|рекомендуемый(?:\s+вариант)?|recommended(?:\s+option)?)/i
+
+/** Strip textual «(рекомендуется)/(recommended)» markers from a label/description and report whether one was present. */
+export function stripRecommendedMarker(value: string): { text: string; marked: boolean } {
+  let text = value
+  let marked = false
+  if (RECOMMENDED_TEST.test(text)) {
+    const withoutParen = text.replace(RECOMMENDED_PAREN, ' ')
+    const withoutPrefix = withoutParen.replace(RECOMMENDED_PREFIX, '')
+    const withoutSuffix = withoutPrefix.replace(RECOMMENDED_SUFFIX, ' ')
+    if (withoutParen !== text || withoutPrefix !== withoutParen || withoutSuffix !== withoutPrefix) {
+      marked = true
+      text = withoutSuffix
+    }
+  }
+  return { text: text.replace(/\s+/g, ' ').trim(), marked }
+}
+
+/** Index of the recommended choice: explicit flag, textual marker, or convention (first option of a single-select list). */
+export function recommendedOptionIndex(options: readonly InputRequestOption[], multiSelect = false): number {
+  const explicit = options.findIndex(option => option.recommended === true)
+  if (explicit !== -1) return explicit
+  const marked = options.findIndex(option => stripRecommendedMarker(option.label).marked || stripRecommendedMarker(option.description ?? '').marked)
+  if (marked !== -1) return marked
+  return !multiSelect && options.length > 1 ? 0 : -1
+}
+
+function textField(record: Record<string, unknown>, name: string): string {
+  return typeof record[name] === 'string' ? record[name].trim() : ''
+}
+
+function optionRecommended(record: Record<string, unknown>, labelStripped: { marked: boolean }, descStripped: { marked: boolean }): boolean {
+  return record['recommended'] === true || labelStripped.marked || descStripped.marked
+}
+
+function normalizeOption(raw: unknown): InputRequestOption | undefined {
+  if (raw === null || typeof raw !== 'object') return undefined
+  const record = raw as Record<string, unknown>
+  const rawLabel = textField(record, 'label')
+  if (rawLabel === '') return undefined
+  const rawDescription = textField(record, 'description')
+  const labelStripped = stripRecommendedMarker(rawLabel)
+  const descStripped = stripRecommendedMarker(rawDescription)
+  const label = clip(labelStripped.text === '' ? rawLabel : labelStripped.text, INPUT_OPTION_LABEL_MAX)
+  const description = clip(descStripped.text, INPUT_OPTION_DESC_MAX)
+  const recommended = optionRecommended(record, labelStripped, descStripped)
+  return { label, ...(description !== '' ? { description } : {}), ...(recommended ? { recommended: true } : {}) }
+}
+
+/** Normalize/clamp selector options; invalid or empty options are dropped; recommended markers become a flag. */
 export function normalizeInputOptions(options: unknown): InputRequestOption[] {
   if (!Array.isArray(options)) return []
   const out: InputRequestOption[] = []
   for (const raw of options) {
     if (out.length >= INPUT_OPTIONS_MAX) break
-    if (raw === null || typeof raw !== 'object') continue
-    const record = raw as Record<string, unknown>
-    const label = typeof record['label'] === 'string' ? clip(record['label'].trim(), INPUT_OPTION_LABEL_MAX) : ''
-    if (label === '') continue
-    const description = typeof record['description'] === 'string' ? clip(record['description'].trim(), INPUT_OPTION_DESC_MAX) : ''
-    out.push({ label, ...(description !== '' ? { description } : {}) })
+    const option = normalizeOption(raw)
+    if (option !== undefined) out.push(option)
   }
   return out
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildExpertPrompt } from '../src/core/prompts.ts'
 import { BUILTIN_ROLES } from '../src/core/roles.ts'
-import { answerPendingInputRequests, hasPendingInputRequest, latestPendingInputRequest, pendingInputRequests, raiseInputRequest, visibleInputRequests } from '../src/core/input-requests.ts'
+import { answerPendingInputRequests, hasPendingInputRequest, latestPendingInputRequest, normalizeInputOptions, pendingInputRequests, raiseInputRequest, recommendedOptionIndex, stripRecommendedMarker, visibleInputRequests } from '../src/core/input-requests.ts'
 import { InputRequestStop, orchestratorChildFor, registerOrchestratorChild } from '../src/host/active-children.ts'
 import { askLeadOp } from '../src/host/lead-input.ts'
 import { codingRun, taskOf } from './pr-test-helpers.ts'
@@ -54,6 +54,30 @@ function harness(): Harness {
   } as unknown as Parameters<typeof askLeadOp>[0]
   return { run, task, deps, emitted, state }
 }
+
+await test('normalizeInputOptions: recommended flag and textual markers become recommended: true; markers are stripped; recommendedOptionIndex falls back to first single-select option', () => {
+  const options = normalizeInputOptions([
+    { label: 'A: перенести disable' },
+    { label: 'B: рефакторить (рекомендуется)', description: 'Меняет контракт — не советуем' },
+    { label: 'C', description: 'Recommended option: safest path', recommended: true },
+    { label: 'D (Recommended)', description: 'Works too' },
+  ])
+  assert.equal(options.length, 4)
+  assert.equal(options[1]?.label, 'B: рефакторить')
+  assert.equal(options[1]?.recommended, true)
+  assert.equal(options[2]?.description, 'safest path')
+  assert.equal(options[2]?.recommended, true)
+  assert.equal(options[3]?.label, 'D')
+  assert.equal(options[3]?.recommended, true)
+  assert.equal(options[0]?.recommended, undefined)
+  assert.deepEqual(stripRecommendedMarker('Вариант A (рекомендуется)'), { text: 'Вариант A', marked: true })
+  assert.deepEqual(stripRecommendedMarker('A — единственный путь'), { text: 'A — единственный путь', marked: false })
+  assert.equal(recommendedOptionIndex(options, false), 1, 'explicit recommended option wins')
+  assert.equal(recommendedOptionIndex([{ label: 'A' }, { label: 'B' }], false), 0, 'single-select fallback marks first option recommended')
+  assert.equal(recommendedOptionIndex([{ label: 'A' }, { label: 'B' }], true), -1, 'multi-select has no default recommendation')
+  assert.equal(recommendedOptionIndex([{ label: 'A' }, { label: 'B', description: 'Рекомендуется: быстрее' }], false), 1, 'stored legacy marker is still detected')
+  assert.equal(normalizeInputOptions([{ label: '   ' }, null, { label: 'ok', recommended: 'yes' }]).length, 1)
+})
 
 await test('raiseInputRequest pauses the task and exposes one pending, visible request', () => {
   const { run, task } = runningTask()

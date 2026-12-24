@@ -243,13 +243,14 @@ export function registerOrchestratorTools(ctx: Context, service: OrchestratorSer
       details: { type: 'string', description: 'Optional context: what was tried, the exact command/error, and what the user should do (e.g., gh auth login, export VAR=..., reply done).' },
       options: {
         type: 'array',
-        description: 'Optional selectable answer choices for decision/information questions; rendered as a selector in chat. The chosen label (or labels for multiSelect) is returned as the answer.',
+        description: 'Optional selectable answer choices for decision/information questions; rendered as a selector in chat. Put the recommended option first and set recommended: true (or append (Recommended)/(рекомендуется) to its label); the chosen label (or labels for multiSelect) is returned as the answer.',
         items: {
           type: 'object',
           additionalProperties: false,
           properties: {
             label: { type: 'string', required: true },
             description: { type: 'string' },
+            recommended: { type: 'boolean', description: 'Set true on the option you recommend (at most one; rendered with a «Рекомендуем» badge).' },
           },
         },
       },

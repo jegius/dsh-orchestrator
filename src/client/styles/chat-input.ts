@@ -112,6 +112,11 @@ export const CHAT_INPUT_CSS = `
 }
 .orch-chat-choice[aria-checked="true"] .orch-chat-choice-mark { border-color: var(--orch-accent); background: var(--orch-accent); }
 .orch-chat-choice[role="checkbox"] .orch-chat-choice-mark { border-radius: 4px; }
+.orch-chat-choice-label-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.orch-chat-choice-label-row .orch-chat-choice-label { min-width: 0; }
+.orch-chat-choice-rec { flex: none; font-size: 9.5px; padding: 1px 6px; gap: 3px; }
+.orch-chat-choice[data-recommended="true"] { border-color: var(--orch-accent-border); }
+.orch-chat-choice[data-recommended="true"]:not([aria-checked="true"]) { background: color-mix(in srgb, var(--orch-accent-soft) 45%, var(--orch-card-bg)); }
 .orch-chat-choice-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .orch-chat-choice-label { font-size: 12px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
 .orch-chat-choice-desc { font-size: 11px; line-height: 1.45; color: var(--orch-ink-2); overflow-wrap: anywhere; }
