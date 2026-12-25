@@ -1,7 +1,7 @@
 /** Host-owned shared git state: block agent-run mutating git commands (stash/checkout/reset/clean/commit/push/...). */
 import { commandSegments, maskProcessSubstitutions, maskSubstitutions, stripHeredocBodies, stripShellComments } from './execution-shell.ts'
 import { toolCallParts } from './execution-vars.ts'
-import { gitReadOnlyViolation } from './git-readonly.ts'
+import { gitReadOnlyViolation, parseGitInvocation } from './git-readonly.ts'
 
 const SHELLS: ReadonlySet<string> = new Set(['bash', 'sh', 'zsh'])
 
@@ -10,9 +10,17 @@ function shellCommand(args: readonly string[]): string | undefined {
   return index === -1 ? undefined : args[index + 1]
 }
 
+const UNSAFE_FETCH = /^(?:--?(?:upload-pack|exec|recurse-submodules|config|server-option)|-u)/
+
+/** git fetch only updates remote-tracking refs (safe for shared WIP; used to inspect upstream branches). */
+function safeFetch(args: readonly string[]): boolean {
+  const invocation = parseGitInvocation(args)
+  return invocation.problem === undefined && invocation.sub === 'fetch' && !invocation.rest.some(arg => UNSAFE_FETCH.test(arg))
+}
+
 function inspectSegment(segment: string): string | undefined {
   const { base, args } = toolCallParts(segment, new Map<string, string>())
-  if (base === 'git') return gitReadOnlyViolation(args)
+  if (base === 'git') return safeFetch(args) ? undefined : gitReadOnlyViolation(args)
   if (!SHELLS.has(base)) return undefined
   const nested = shellCommand(args)
   return nested === undefined ? undefined : gitMutationViolation(nested)

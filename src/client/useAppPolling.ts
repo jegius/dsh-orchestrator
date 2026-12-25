@@ -1,7 +1,7 @@
 /** Adaptive snapshot polling + request sequencing (business logic for the App shell). */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { OrchestratorState } from '../core/types.ts'
-import { isAbortError, type OrchestratorClient } from './api.ts'
+import type { OrchestratorClient } from './api.ts'
 import { isActiveRunStatus } from './model.ts'
 
 export type Connection = 'connecting' | 'online' | 'offline'
@@ -30,6 +30,15 @@ export function useAppPolling(client: OrchestratorClient): AppPolling {
   const requestSeqRef = useRef(0)
   const appliedSeqRef = useRef(0)
   const anyRunActive = (state?.runs.some(run => isActiveRunStatus(run.status))) ?? false
+
+  // Never leave the boot screen spinning forever: if the first snapshot does not arrive, show a retryable error.
+  useEffect(() => {
+    if (state !== null) return
+    const timer = window.setTimeout(() => {
+      setPollError((previous: unknown) => previous ?? new Error('The orchestrator state did not load within 15 seconds. Check the host and retry.'))
+    }, 15_000)
+    return () => { window.clearTimeout(timer) }
+  }, [state])
 
   const commitSnapshot = useCallback((next: OrchestratorState): void => {
     requestSeqRef.current += 1
@@ -64,7 +73,7 @@ export function useAppPolling(client: OrchestratorClient): AppPolling {
       setPollError(null)
     }
     const onFailure = (error: unknown): void => {
-      if (cancelled || isAbortError(error)) return
+      if (cancelled) return
       setConnection('offline')
       setPollError(error)
     }

@@ -13,9 +13,9 @@ export interface BlockedRecoveryDeps {
 }
 
 /** Recovery rounds re-queue a task with fresh budgets instead of resting in `blocked`. */
-export const MAX_TASK_RECOVERY_ROUNDS = 8
+export const MAX_TASK_RECOVERY_ROUNDS = 12
 export const MAX_TRIAGE_RECOVERY_ROUNDS = 4
-export const MAX_RUN_RECOVERY_ROUNDS = 32
+export const MAX_RUN_RECOVERY_ROUNDS = 48
 
 type RecoveryTaskState = Task & { recoveryRounds?: number | undefined; triageRecoveryRounds?: number | undefined }
 
@@ -87,13 +87,20 @@ function firstAutoRetry(run: Run, now: string): ReturnType<typeof applyTaskAutoR
   return undefined
 }
 
+function guardHint(reason: string): string | undefined {
+  if (/guard policy violation|shared git state is host-owned/i.test(reason)) {
+    return 'the host owns git state: do NOT run git stash/checkout/switch/reset/clean/restore/commit/add/push/branch/rebase/merge/cherry-pick; safe read-only git (status/diff/log/show/fetch/ls-remote) is allowed. Finish by editing files inside writeScopes; the host commits and delivers PRs.'
+  }
+  if (!/Guard redirect loop|role boundary violation/i.test(reason)) return undefined
+  const target = /repeated after a redirect \(([^)]*)\)/.exec(reason)?.[1]?.split('|').filter(Boolean).slice(2).join('|') ?? ''
+  return 'do NOT attempt the forbidden path/action again' + (target === '' ? '' : ' (' + target + ')') + '; skip it, stay inside writeScopes, and record a handoff/follow-up for the owner role if it is truly required.'
+}
+
 function recoveryHint(reason: string): string {
+  const guard = guardHint(reason)
+  if (guard !== undefined) return guard
   if (/Small PR limit/i.test(reason)) {
     return 'do NOT resubmit the whole WIP. Deliver at most 300 changed lines per non-exempt file and at most 5 files per PR: revert unrelated/large files to HEAD or leave them untouched, commit one smaller coherent slice, and record the rest as explicit follow-up tasks/requests. Split large per-file refactors across sequential tasks instead of forcing one PR.'
-  }
-  if (/Guard redirect loop|role boundary violation/i.test(reason)) {
-    const target = /repeated after a redirect \(([^)]*)\)/.exec(reason)?.[1]?.split('|').filter(Boolean).slice(2).join('|') ?? ''
-    return 'do NOT attempt the forbidden path/action again' + (target === '' ? '' : ' (' + target + ')') + '; skip it, stay inside writeScopes, and record a handoff/follow-up for the owner role if it is truly required.'
   }
   if (/timeout after \d+ms/i.test(reason)) {
     return 'the previous run hit the wall-clock cap after long active work: continue from the existing WIP, avoid redoing completed edits, keep the final response concise, and prioritize the smallest complete deliverable that can pass review.'

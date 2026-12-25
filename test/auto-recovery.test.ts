@@ -41,12 +41,12 @@ await test('small PR block: auto-recovery re-queues with fresh budgets, hints to
   assert.equal(task.autoRetries, 0); assert.equal(task.triageRounds, 0); assert.equal(task.revisionsUsed, 0)
   assert.equal(task.forceFallbackModel, true, 'primary → fallback on first recovery')
   assert.equal(run.counters.revisions, 0, 'run revision budget is refreshed for the recovery round')
-  assert.match(task.retryContext ?? '', /\[auto-recovery\] Automatic recovery round 1\/8/)
+  assert.match(task.retryContext ?? '', /\[auto-recovery\] Automatic recovery round 1\/12/)
   assert.match(task.retryContext ?? '', /300 changed lines per non-exempt file/)
   assert.match(task.retryContext ?? '', /300 changed lines per non-exempt file/)
   const event = r.events.find(item => item.type === 'task.auto_recovery')
   assert.ok(event !== undefined)
-  assert.match(event.message, /Auto-recovery impl-backend \(round 1\/8\)/)
+  assert.match(event.message, /Auto-recovery impl-backend \(round 1\/12\)/)
   assert.equal(event.data?.['round'], 1)
 })
 
@@ -69,6 +69,15 @@ await test('timeout block: recovery hints to continue from existing WIP and fini
   assert.match(task.retryContext ?? '', /existing WIP/)
 })
 
+await test('guard policy block: recovery explains host-owned git, allows read-only/fetch and forbids mutating commands', async () => {
+  const { run, task } = stuck('Execution failed: guard policy violation: shared git state is host-owned — git write/mutating command.')
+  const r = rec()
+  assert.equal(await recoverBlockedTask({ run, now: NOW, emit: r.emit, persist: r.persist }), true)
+  assert.match(task.retryContext ?? '', /host owns git state/)
+  assert.match(task.retryContext ?? '', /fetch/)
+  assert.match(task.retryContext ?? '', /do NOT run git stash/)
+})
+
 await test('second recovery toggles back to the primary model and increments the recovery round', async () => {
   const { run, task } = stuck(SMALL_PR)
   const r = rec()
@@ -77,7 +86,7 @@ await test('second recovery toggles back to the primary model and increments the
   assert.equal(await recoverBlockedTask({ run, now: NOW, emit: r.emit, persist: r.persist }), true)
   assert.equal(task.forceFallbackModel, false)
   assert.equal(task.recoveryRounds, 2)
-  assert.match(task.retryContext ?? '', /recovery round 2\/8/)
+  assert.match(task.retryContext ?? '', /recovery round 2\/12/)
 })
 
 await test('waiting for user input stays blocked and is never auto-recovered', async () => {
