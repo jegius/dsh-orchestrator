@@ -13,6 +13,7 @@ import type { CreateRunRequest as CreateRunInput } from '../core/protocol.ts'
 import type { OrchestratorService } from './service.ts'
 import { loadCommunityTools } from './community-tools.ts'
 import { registerOrchestratorSessionPrompt } from './session-prompt.ts'
+import { buildLookupInfoTool } from './lookup-tool.ts'
 
 const RUN_STATUSES: RunStatus[] = ['planning', 'running', 'needs_human', 'completed', 'failed', 'cancelled']
 const TASK_STATUSES: TaskStatus[] = ['backlog', 'ready', 'in_progress', 'in_review', 'changes_requested', 'blocked', 'done', 'failed', 'cancelled']
@@ -87,14 +88,14 @@ export function buildOrchestratorRunInput(args: OrchestratorRunToolArgs): Create
 export function registerOrchestratorTools(ctx: Context, service: OrchestratorService): void {
   ctx.tools.register(defineTool({
     name: 'orchestrator_run',
-    description: 'Run the DSH Orchestrator: a self-validating multi-agent pipeline with a teamlead, expert DSH subagents, an independent reviewer gate on every task and a final gate. Prefer it in an ordinary DSH session for substantial multi-step work (coding, fullstack, design, bugfix, research, reviews) instead of doing every step inline; use plain tools for trivial lookups or small edits. Playbooks: auto (Jev/heuristic) or explicit quick_answer, research, design, bugfix, coding, fullstack, review_only, skill_review, role_design, tool_pr (tool_pr opens a human-gated PR and never merges). Blocks until the run completes or needs human attention and returns the run id, status, summary, tasks and review count. Live mode requires a calling agent and uses DSH subagents; demo is deterministic. leadProvider+leadModel pin the teamlead model for this run (e.g. a local qwen-tailscale/qwen-station model); cwd defaults to the current session workspace. Coder runs in a clean git repo deliver small PRs (max 5 files, max 300 changed lines per file); humanGate=false disables the human review gate and auto-merges PRs after tests/reviews.',
+    description: 'Run the DSH Orchestrator: a self-validating multi-agent pipeline with a teamlead, expert DSH subagents, an independent reviewer gate on every task and a final gate. Prefer it in an ordinary DSH session for substantial multi-step work (coding, fullstack, design, bugfix, research, reviews) instead of doing every step inline; use plain tools for trivial lookups or small edits. Playbooks: auto (Jev/heuristic) or explicit quick_answer, research, design, bugfix, coding, fullstack, review_only, skill_review, role_design, tool_pr (tool_pr opens a human-gated PR and never merges). Blocks until the run completes or needs human attention and returns the run id, status, summary, tasks and review count. Live mode requires a calling agent and uses DSH subagents; demo is deterministic. leadProvider+leadModel pin the teamlead model for this run (any provider/model registered in the DSH catalog); cwd defaults to the current session workspace. Coder runs in a clean git repo deliver small PRs (max 5 files, max 300 changed lines per file); humanGate=false disables the human review gate and auto-merges PRs after tests/reviews.',
     parameters: {
       request: { type: 'string', required: true, description: 'The user request in full. Include relevant constraints, acceptance criteria and repository context the experts need.' },
       playbookId: { type: 'string', description: 'Optional explicit playbook: quick_answer, research, design, bugfix, coding, fullstack, review_only, skill_review, role_design, tool_pr. Omit to let Jev/heuristics route.' },
       mode: { type: 'string', enum: ['live', 'demo'], description: 'live (default): real DSH subagents and models. demo: deterministic simulation without models.' },
       cwd: { type: 'string', description: 'Optional working directory for the run; defaults to the current session workspace.' },
-      leadProvider: { type: 'string', description: 'Optional teamlead model provider for this run only (DSH catalogue, e.g. qwen-tailscale for a local model). Requires leadModel.' },
-      leadModel: { type: 'string', description: 'Optional teamlead model id for this run only (e.g. Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw). Requires leadProvider.' },
+      leadProvider: { type: 'string', description: 'Optional teamlead model provider for this run only (a provider registered in the DSH catalogue). Requires leadModel.' },
+      leadModel: { type: 'string', description: 'Optional teamlead model id for this run only (a model registered in the DSH catalogue). Requires leadProvider.' },
       humanGate: { type: 'boolean', description: 'Human review gate for small PRs (default true). false = full-access-style opt-out: PRs auto-merge into main after tests/reviews and the run completes without human approval.' },
     },
     output: {
@@ -234,6 +235,49 @@ export function registerOrchestratorTools(ctx: Context, service: OrchestratorSer
       return { runId: result.run.id, status: result.run.status }
     },
   }))
+  ctx.tools.register(defineTool({
+    name: 'ask_lead',
+    description: 'Ask the teamlead to request missing information, access or a decision from the user who launched the pipeline. Use ONLY inside an orchestrator task and ONLY when you cannot finish without it (e.g., invalid/missing credentials such as gh auth 401, missing token/access, a required user decision or information not present in the repo). Do not use for questions you can answer from the workspace, and never ask the user to paste secrets: for credentials ask them to configure the environment (e.g., gh auth login, an env var) and reply done. After calling ask_lead, STOP immediately: do not continue, guess or produce an artifact; the teamlead will ask the user in chat and restart you with the answer.',
+    parameters: {
+      question: { type: 'string', required: true, description: 'One concise, specific question or action needed from the user (what exactly is missing and why it blocks the task).' },
+      kind: { type: 'string', enum: ['credential', 'access', 'information', 'decision'], description: 'credential = token/login/API key; access = permissions/remote resource; information = facts/requirements/context; decision = choose an option.' },
+      details: { type: 'string', description: 'Optional context: what was tried, the exact command/error, and what the user should do (e.g., gh auth login, export VAR=..., reply done).' },
+      options: {
+        type: 'array',
+        description: 'Optional selectable answer choices for decision/information questions; rendered as a selector in chat. Put the recommended option first and set recommended: true (or append (Recommended)/(рекомендуется) to its label); the chosen label (or labels for multiSelect) is returned as the answer.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            label: { type: 'string', required: true },
+            description: { type: 'string' },
+            recommended: { type: 'boolean', description: 'Set true on the option you recommend (at most one; rendered with a «Рекомендуем» badge).' },
+          },
+        },
+      },
+      multiSelect: { type: 'boolean', description: 'Allow selecting several options (answer joins labels with ", "). Only used with options.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          requestId: { type: 'string', required: true },
+          status: { type: 'string', required: true, enum: ['waiting'] },
+          message: { type: 'string', required: true },
+        },
+      },
+      render: (_args, value) => [{ type: 'text', text: value.message }],
+    },
+    async execute(args, exec) {
+      const agentId = exec.agent?.id
+      if (agentId === undefined) throw new Error('ask_lead is only available to agents working inside an orchestrator task.')
+      return service.askLead(agentId, { question: args.question, ...(args.kind !== undefined ? { kind: args.kind } : {}), ...(args.details !== undefined ? { details: args.details } : {}), ...(args.options !== undefined ? { options: args.options } : {}), ...(args.multiSelect !== undefined ? { multiSelect: args.multiSelect } : {}) })
+    },
+    presentCall: args => ({ card: 'generic', title: 'Ask the teamlead: ' + clip(args.question, 80), kind: 'other', rawInput: args }),
+  }))
+  // lookup_info: global (root + child sessions); no run state, no orchestrator task required (ADR R17).
+  ctx.tools.register(buildLookupInfoTool())
   // Make ordinary DSH sessions aware of the orchestrator tools/policy (disposed on unload/HMR).
   ctx.effect(() => {
     const dispose = registerOrchestratorSessionPrompt(ctx)
