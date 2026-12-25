@@ -4,6 +4,7 @@ import { isLeadTriageTask, MAX_TRIAGE_ROUNDS, triageEligible, triageSourceId } f
 import type { Run, Task, TaskId } from '../core/types.ts'
 import { applyTaskAutoRetry } from './auto-retry.ts'
 import { applyLeadTriage } from './lead-triage.ts'
+import { snapshotWorkingTree } from './wip-snapshot.ts'
 
 export interface BlockedRecoveryDeps {
   run: Run
@@ -203,5 +204,9 @@ async function recoverRounds(deps: BlockedRecoveryDeps, remaining: number): Prom
 
 /** Recover every recoverable blocked task (bounded per pass) so no task waits behind another task's single recovery. */
 export async function recoverBlockedTask(deps: BlockedRecoveryDeps): Promise<boolean> {
+  if (deps.run.tasks.some(task => task.status === 'blocked')) {
+    const snapshot = await snapshotWorkingTree(deps.run.cwd, { runId: deps.run.id, label: 'before-recovery', now: deps.now })
+    if (snapshot !== undefined) deps.emit('git.wip_snapshot', 'WIP snapshot before recovery: ' + snapshot.commit.slice(0, 8) + ' @ ' + snapshot.ref, undefined, { ...snapshot, reason: 'recovery' })
+  }
   return (await recoverRounds(deps, MAX_RECOVERIES_PER_PASS)) > 0
 }

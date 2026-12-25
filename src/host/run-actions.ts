@@ -11,6 +11,7 @@ import { deleteRunRecord } from './run-delete.ts'
 import { approveMergeAction } from './pr-merge.ts'
 import { detectPrApprovalAction } from './pr-approval-actions.ts'
 import { markStallFallback } from './stall-recovery.ts'
+import { snapshotAction } from './wip-snapshot.ts'
 import type { ChatStore } from './chat-store.ts'
 import type { StateStore } from './store.ts'
 export interface RunActionDeps extends RunEventEmitter, RunPersister {
@@ -266,7 +267,6 @@ function dispatchRunAction(context: ActionContext): Promise<Run> {
   if (context.input.action === 'detect_pr_approval') return detectPrApprovalAction(context)
   return dispatchCoreAction(context)
 }
-
 function dispatchCoreAction(context: ActionContext): Promise<Run> {
   switch (context.input.action) {
   case 'delete_run':
@@ -295,5 +295,6 @@ export async function executeRunAction(deps: RunActionDeps, runId: RunId, input:
   if (input === null || typeof input !== 'object') throw badRequest('Expected a JSON object.')
   const run = deps.store.getRun(runId)
   if (!run) throw notFound('Unknown run: ' + runId)
+  await snapshotAction(run, input.action, deps)
   return dispatchRunAction({ deps, runId, run, input, reason: readReason(input) })
 }

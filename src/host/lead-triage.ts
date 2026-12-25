@@ -4,6 +4,7 @@ import { promoteReadyTasks } from '../core/run.ts'
 import type { Run, Task, TaskId } from '../core/types.ts'
 import { deleteRemoteBranches } from './git-push.ts'
 import { deletePrBranches } from './pr-git.ts'
+import { backupBranch, snapshotWorkingTree } from './wip-snapshot.ts'
 
 export interface LeadTriageDeps {
   run: Run
@@ -178,6 +179,10 @@ async function removeStaleSourcePrs(deps: LeadTriageDeps, source: Task): Promise
   for (const pr of stale) deps.emit('pr.superseded', 'Stale PR ' + pr.id + ' removed after lead triage superseded ' + source.key + ' (' + pr.branch + ')', source.id, { prId: pr.id, taskKey: source.key, branch: pr.branch })
   const root = delivery.baseline?.root
   if (root === undefined) return
+  await Promise.all(stale.map(async pr => {
+    const backup = await backupBranch(root, pr.branch, { runId: deps.run.id, label: 'pr-supersede-' + pr.id, now: deps.now })
+    if (backup !== undefined) deps.emit('git.branch_backup', 'Backed up PR branch ' + pr.branch + ' before deletion: ' + backup.commit.slice(0, 8) + ' @ ' + backup.ref, source.id, { ...backup, prId: pr.id, branch: pr.branch })
+  }))
   const branches = stale.map(pr => pr.branch)
   await deletePrBranches(root, branches)
   await deleteRemoteBranches(root, branches)
@@ -248,8 +253,11 @@ export async function finalizeLeadTriage(deps: LeadTriageDeps & { triageTask: Ta
   const content = triageTask.artifact?.content ?? triageTask.artifact?.summary ?? ''
   const mode = triageMode(content, added)
   prepareSource(source, { triage: triageTask, mode, guidance: triageGuidance(content), followUpKeys, addedIds, now })
-  if (mode === 'supersede') await applySupersede(deps, source, triageTask, followUpKeys)
-  else emitRetryTriage(deps, source, triageTask, followUpKeys)
+  if (mode === 'supersede') {
+    const snapshot = await snapshotWorkingTree(deps.run.cwd, { runId: deps.run.id, label: 'before-supersede-' + source.key, now: deps.now })
+    if (snapshot !== undefined) deps.emit('git.wip_snapshot', 'WIP snapshot before superseding ' + source.key + ': ' + snapshot.commit.slice(0, 8) + ' @ ' + snapshot.ref, source.id, { ...snapshot, reason: 'supersede' })
+    await applySupersede(deps, source, triageTask, followUpKeys)
+  } else emitRetryTriage(deps, source, triageTask, followUpKeys)
   promoteReadyTasks(run, now)
   Object.assign(run, { updatedAt: now })
   await deps.persist()
