@@ -16,6 +16,7 @@ export interface BlockedRecoveryDeps {
 export const MAX_TASK_RECOVERY_ROUNDS = 12
 export const MAX_TRIAGE_RECOVERY_ROUNDS = 4
 export const MAX_RUN_RECOVERY_ROUNDS = 48
+const MAX_RECOVERIES_PER_PASS = 6
 
 type RecoveryTaskState = Task & { recoveryRounds?: number | undefined; triageRecoveryRounds?: number | undefined }
 
@@ -165,7 +166,7 @@ async function fallbackFromTriage(deps: BlockedRecoveryDeps, triageTask: Task): 
 }
 
 /** Recover the first recoverable blocked task: stuck triage → triage/auto retry → auto-recovery round; returns false only for user-input/config/cap blocks. */
-export async function recoverBlockedTask(deps: BlockedRecoveryDeps): Promise<boolean> {
+async function recoverOne(deps: BlockedRecoveryDeps): Promise<boolean> {
   const stuck = deps.run.tasks.find(task => isStuckTriageTask(deps.run, task))
   if (stuck !== undefined) {
     const source = triageSource(deps.run, stuck)
@@ -192,4 +193,15 @@ export async function recoverBlockedTask(deps: BlockedRecoveryDeps): Promise<boo
     return true
   }
   return false
+}
+
+async function recoverRounds(deps: BlockedRecoveryDeps, remaining: number): Promise<number> {
+  if (remaining <= 0) return 0
+  if (!(await recoverOne(deps))) return 0
+  return 1 + await recoverRounds(deps, remaining - 1)
+}
+
+/** Recover every recoverable blocked task (bounded per pass) so no task waits behind another task's single recovery. */
+export async function recoverBlockedTask(deps: BlockedRecoveryDeps): Promise<boolean> {
+  return (await recoverRounds(deps, MAX_RECOVERIES_PER_PASS)) > 0
 }

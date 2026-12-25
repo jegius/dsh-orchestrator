@@ -89,6 +89,19 @@ await test('second recovery toggles back to the primary model and increments the
   assert.match(task.retryContext ?? '', /recovery round 2\/12/)
 })
 
+await test('one recover pass recovers every recoverable blocked task (no task waits behind another)', async () => {
+  const { run, task } = stuck(SMALL_PR)
+  const second = taskOf(run, 'tests') as RecoveryState
+  second.status = 'blocked'; second.error = TIMEOUT; second.blockedReason = TIMEOUT
+  second.autoRetries = 3; second.triageRounds = 2
+  const r = rec()
+  assert.equal(await recoverBlockedTask({ run, now: NOW, emit: r.emit, persist: r.persist }), true)
+  assert.equal(task.status, 'ready')
+  assert.equal(second.status, 'ready', 'a second blocked task is recovered in the same pass')
+  assert.equal(r.events.filter(event => event.type === 'task.auto_recovery').length, 2)
+  assert.match(second.retryContext ?? '', /wall-clock cap/)
+})
+
 await test('waiting for user input stays blocked and is never auto-recovered', async () => {
   const { run, task } = stuck("Waiting for the user's answer in chat: Which option?")
   task.inputRequestId = 'input-1'
